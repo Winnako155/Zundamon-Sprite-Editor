@@ -9,7 +9,7 @@ function tip(content, time = 2000,color){
     tipView.innerHTML = '<div></div><p>' + content + '</p>';
     tipView.style.borderLeftColor = color;
     tipView.querySelector('div').style.backgroundColor = color;
-    tipList.appendChild(tipView); 
+    tipList.appendChild(tipView);
     index++;
     setTimeout(function(){
         tipView.style.transform = 'translateX(0)';
