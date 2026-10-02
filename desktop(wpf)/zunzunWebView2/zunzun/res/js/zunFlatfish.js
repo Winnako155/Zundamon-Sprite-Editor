@@ -4,7 +4,8 @@ canvasSizeX = 750;
 canvasSizeY = 1000;
 nowActor = "(平鱼)俊达萌";
 document.body.dataset.actor = nowActor;
-var readMe = `当前立绘为测试版内容，可能会有图层显示BUG，请见谅。
+var readMe = `我不太清楚这种方式是否属于二次配布，如果侵犯到您的利益的话请立刻联系我 我会第一时间删除的！
+邮箱:ywang155@outlook.com；非常抱歉！
 立绘素材readme:
 今回の素材についていろいろ
 ------------------------------
