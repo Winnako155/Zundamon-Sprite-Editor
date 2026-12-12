@@ -37,10 +37,13 @@ ${color.bold("用法")}
 ${color.bold("命令")}
   list                    列出全部内置立绘（id / 名称 / 画师）
   parts <id>              列出某个立绘的分组与素材，并给出当前预设码
+  info                    读取立绘元信息：画布、预设码、勾选数、缺失素材
+  preset                  只输出或解析预设码，不渲染图片
   render                  渲染一张立绘（或按预设码还原一张）
-  batch <jobs.json>       按任务文件批量渲染
+  batch <jobs.json>       按任务文件批量出图（render / anim / bqb 三类任务）
   sheet                   把某个分组里的素材逐个渲染并拼成一张网格图
-  anim                    用音频驱动口型，合成一段 GIF 动画（编辑器的朗读对口型模式）
+  anim                    用音频驱动口型，合成 GIF / 视频 / PNG 序列帧
+  bqb                     表情包合成：人物层 + 图片图层 + 字幕，输出 PNG
   doctor                  体检：依赖、浏览器、仓库结构
   serve                   只起本地服务器，用浏览器手动打开编辑器调试
   setup-browser           安装/更新 Chromium（playwright install chromium）
@@ -83,7 +86,26 @@ ${color.bold("anim 选项")}
   --no-bob                关掉浮动
   --bob-amp <百分比>      浮动幅度 0~100，默认 50
   --bob-freq <数值x10>    浮动频率，10~60 表示 1.0~6.0Hz，默认 30
+  --format <gif|mp4|webm> 输出格式，默认 gif；视频走编辑器 MediaRecorder 实时录制
+  --frames-dir <目录>     额外导出 PNG 序列帧（离线、可复现，可用 ffmpeg 再封装）
   --out, -o <文件>        输出路径，默认 ./<id>.gif
+
+${color.bold("bqb 选项")}
+  --char, -c <id>         立绘 id
+  --preset <码>           预设码（静态层）
+  --set "分组=素材"       预选静态层，可重复
+  --layers-file <JSON>    图层/字幕/人物层变换配置（见 jobs.example.json 的 bqb 示例）
+  --bg <颜色>             画板底色，默认编辑器底色
+  --out, -o <文件>        输出路径，默认 ./<id>-bqb.png
+  --trim / --pad / --size 与 render 相同的后处理选项
+
+${color.bold("preset 选项")}
+  --decode <码>           只解析预设码语法，输出 actorKey 与 picks，不改页面
+  --preset-file <文件>    从文件读预设码（decode 或 compose 都可用）
+  --char / --set          compose 模式：按点选结果输出等效预设码
+
+${color.bold("通用输出")}
+  --manifest              输出旁写一份 <输出文件>.manifest.json 清单（预设码、参数、版本、缺失素材）
 
 ${color.bold("sheet 选项")}
   --char, -c <id>         必填，立绘 id
@@ -97,10 +119,14 @@ ${color.bold("sheet 选项")}
 ${color.bold("示例")}
   zse list
   zse parts ankomon
+  zse info -c ankomon --json
+  zse preset --decode "zun2.3|2.2,4.1,9.4"
   zse render -c ankomon --set "眼睛=闭眼" --set "嘴巴=微笑" -o smile.png
   zse render --preset "zun2.3|2.2,4.1,9.4" -o out.png
   zse sheet -c ankomon -l 嘴巴 --cols 5 -o mouths.png
   zse anim -c ankomon --audio 台词.wav --set "眼睛=睁开" -o 说话.gif
+  zse anim -c ankomon --audio 台词.wav --format webm --frames-dir frames
+  zse bqb -c ankomon --layers-file sticker.json -o sticker.png
   zse batch jobs.json --outdir ./小剧场
 `;
 
@@ -149,6 +175,12 @@ const OPTIONS = {
   port: { type: "string" },
   open: { type: "boolean" },
   force: { type: "boolean" },
+
+  decode: { type: "string" },
+  "layers-file": { type: "string" },
+  format: { type: "string" },
+  "frames-dir": { type: "string" },
+  manifest: { type: "boolean" },
 };
 
 /**
@@ -238,6 +270,255 @@ async function readPresetText(opts) {
   return "";
 }
 
+/** 读 JSON 配置文件（bqb 图层/字幕配置、batch 任务文件复用） */
+async function readJsonConfig(file) {
+  const raw = await fsp.readFile(path.resolve(file), "utf8");
+  try {
+    return JSON.parse(raw);
+  } catch (err) {
+    throw new Error("配置文件不是合法 JSON：" + err.message);
+  }
+}
+
+/** 本地图片 → dataURL，供页面内 Image 直接加载（不走文件选择框） */
+async function readImageDataUrl(file) {
+  const abs = path.resolve(file);
+  const buf = await fsp.readFile(abs);
+  const ext = path.extname(abs).toLowerCase().replace(/^\./, "");
+  const mime = ext === "jpg" ? "jpeg" : ext || "png";
+  return `data:image/${mime};base64,${buf.toString("base64")}`;
+}
+
+/** 把 batch 任务 / 单条命令的结果包一层清单元数据；导出 Buffer 不进 JSON 清单 */
+function envelope(result, job) {
+  const { buffer, ...rest } = result || {};
+  return {
+    cliVersion: cliVersion(),
+    generatedAt: new Date().toISOString(),
+    params: job || {},
+    ...rest,
+  };
+}
+
+/** 写旁挂清单：<输出文件>.manifest.json */
+async function writeManifest(outFile, result) {
+  const manifest = outFile + ".manifest.json";
+  await fsp.writeFile(manifest, JSON.stringify(result, null, 2));
+  return manifest;
+}
+
+/** 公共的“选立绘 + 预设码 + 点静态层”准备步骤，render / info / bqb 共用 */
+async function prepareActor(engine, job) {
+  const presetText = job.preset || "";
+  const key = job.char || (presetText ? actorKeyFromPreset(presetText) : "");
+  if (!key) throw new Error("需要 --char <立绘id> 或 --preset <预设码>。先跑 zse list 看看有哪些。");
+
+  const info = await engine.loadActor(key);
+  if (presetText) {
+    const parsed = await engine.applyPreset(presetText);
+    if (job.char && parsed.actorKey && parsed.actorKey !== job.char) {
+      log.warn(`预设码里的立绘是 ${parsed.actorKey}，与 --char ${job.char} 不一致，按预设码为准`);
+    }
+  }
+  if (job.sets && job.sets.length) {
+    if (job.direct) await applySetsDirect(engine, job.sets);
+    else await engine.applySets(job.sets);
+  }
+  return { key, info };
+}
+
+/** 退出到立绘模式：batch 里 anim/bqb 跑完后，下一条 render 任务需要干净模式 */
+async function resetMode(engine) {
+  await engine.resetMode();
+}
+
+/** 读音频并校验非空；失败时给人话提示 */
+async function readAudioFile(file) {
+  const abs = path.resolve(file);
+  let audio;
+  try {
+    audio = await fsp.readFile(abs);
+  } catch {
+    throw new Error("读不到音频文件：" + abs);
+  }
+  if (!audio.length) throw new Error("音频文件是空的：" + abs);
+  return { abs, audio };
+}
+
+/** dataURL → Buffer（PNG 序列帧写盘用） */
+function bufferFromDataUrl(dataUrl) {
+  return Buffer.from(String(dataUrl).replace(/^data:image\/\w+;base64,/, ""), "base64");
+}
+
+/** 写 PNG 序列帧，返回清单信息 */
+async function writeFrames(frames, dir) {
+  const abs = path.resolve(dir);
+  await fsp.mkdir(abs, { recursive: true });
+  for (let i = 0; i < frames.frames.length; i++) {
+    const name = `frame_${String(i + 1).padStart(4, "0")}.png`;
+    await fsp.writeFile(path.join(abs, name), bufferFromDataUrl(frames.frames[i]));
+  }
+  return { dir: abs, count: frames.count, width: frames.width, height: frames.height };
+}
+
+/** 视频 MIME → 扩展名 */
+function extFromMime(mime) {
+  return /mp4|h264|avc1/i.test(String(mime)) ? "mp4" : "webm";
+}
+
+/**
+ * anim 任务执行体：cmdAnim 与 batch 共用。
+ * 复用已经 start 的 Engine 会话；输出格式 GIF / MP4 / WebM，可选导出 PNG 序列帧。
+ */
+async function animJob(engine, j, ctx = {}) {
+  const presetText = j.preset || "";
+  const key = j.char || (presetText ? actorKeyFromPreset(presetText) : "");
+  if (!key) throw new Error("anim 任务需要 char 或 preset");
+  if (!j.audio) throw new Error("anim 任务需要 audio 音频文件");
+
+  const { abs: audioAbs, audio } = await readAudioFile(j.audio);
+  const format = String(j.format || "gif").toLowerCase();
+  if (!["gif", "mp4", "webm"].includes(format)) {
+    throw new Error(`未知 format=${format}，可选 gif / mp4 / webm`);
+  }
+
+  const started = timer();
+  const { info } = await prepareActor(engine, {
+    char: j.char,
+    preset: presetText,
+    sets: j.sets || [],
+    direct: !!j.direct,
+  });
+
+  const lipOpt = {
+    audio,
+    audioName: path.basename(audioAbs),
+    width: num(j.width, 480, "width"),
+    fps: num(j.fps, 30, "fps"),
+    sensitivity: j.sensitivity === undefined ? undefined : num(j.sensitivity, 100, "sensitivity"),
+    smooth: j.smooth === undefined ? undefined : num(j.smooth, 40, "smooth"),
+    bob: j.bob !== undefined ? !!j.bob : j["no-bob"] ? false : undefined,
+    bobAmp: j["bob-amp"] === undefined ? undefined : num(j["bob-amp"], 50, "bob-amp"),
+    bobFreq: j["bob-freq"] === undefined ? undefined : num(j["bob-freq"], 30, "bob-freq"),
+    timeout: num(j["encode-timeout"], 600000, "encode-timeout"),
+  };
+
+  let result;
+  if (format === "gif") {
+    result = await engine.exportLipGif(lipOpt);
+  } else {
+    result = await engine.exportLipVideo(lipOpt);
+  }
+
+  const ext = format === "gif" ? "gif" : extFromMime(result.mime);
+  // 编辑器会按浏览器能力选择 MP4 或 WebM；即使任务里写了另一个扩展名，也按实际 MIME 改后缀，避免后缀和容器不一致
+  const outName = j.out
+    ? path.extname(j.out)
+      ? j.out.replace(/\.[^.]+$/, `.${ext}`)
+      : `${j.out}.${ext}`
+    : `${key}.${ext}`;
+  const outAbs = path.isAbsolute(outName) ? outName : path.join(ctx.outdir || process.cwd(), outName);
+  const finalOut = await ensureOut(outAbs);
+  await fsp.writeFile(finalOut, result.buffer);
+
+  let frames;
+  if (j["frames-dir"]) {
+    const collected = await engine.collectLipFrames();
+    frames = await writeFrames(collected, j["frames-dir"]);
+  }
+
+  return {
+    file: finalOut,
+    bytes: result.bytes,
+    kind: "anim",
+    format: ext,
+    mime: result.mime || "image/gif",
+    actorKey: key,
+    actor: info.name,
+    audio: audioAbs,
+    seconds: Number(result.duration.toFixed(2)),
+    fps: result.fps,
+    frames: result.frames,
+    size: `${result.width}x${result.height}`,
+    regions: result.regions,
+    mouthFrames: result.mouthFrames,
+    missing: result.missing,
+    framesDir: frames,
+    ms: Math.round(started() * 1000),
+  };
+}
+
+/**
+ * bqb 任务执行体：cmdBqb 与 batch 共用。
+ * 先在主画布选好静态层，再把主画布作为人物层、图片图层和字幕合成到 bqbCanvas。
+ */
+async function bqbJob(engine, j, ctx = {}) {
+  const presetText = j.preset || "";
+  const key = j.char || (presetText ? actorKeyFromPreset(presetText) : "");
+  if (!key) throw new Error("bqb 任务需要 char 或 preset");
+
+  const started = timer();
+  const { info } = await prepareActor(engine, {
+    char: j.char,
+    preset: presetText,
+    sets: j.sets || [],
+    direct: !!j.direct,
+  });
+
+  // 人物层来源是主画布；先按当前勾选渲染一次，保证主画布不是上一条任务的残留
+  const base = await engine.renderPng();
+
+  const layers = await Promise.all(
+    (j.layers || []).map(async (l, i) => {
+      const layer = { ...l };
+      if (layer.file && !layer.dataUrl) {
+        layer.dataUrl = await readImageDataUrl(
+          ctx.configDir ? path.isAbsolute(layer.file) ? layer.file : path.join(ctx.configDir, layer.file) : layer.file
+        );
+      }
+      if (!layer.dataUrl) throw new Error(`图层 #${i + 1} 缺少 dataUrl 或 file`);
+      layer.name = layer.name || `图层${i + 2}`;
+      delete layer.file;
+      return layer;
+    })
+  );
+
+  const composed = await engine.bqbCompose({
+    actor: j.actor,
+    layers,
+    subtitle: j.subtitle,
+    bg: j.bg,
+  });
+  const finalUrl = await engine.transform(composed.dataUrl, {
+    scale: num(j.scale, 1, "scale"),
+    bg: j.bg,
+    trim: !!j.trim,
+    pad: num(j.pad, 0, "pad"),
+    size: typeof j.size === "string" ? parseSize(j.size) : j.size,
+  });
+
+  const outName = j.out || `${key}-bqb.png`;
+  const outAbs = path.isAbsolute(outName) ? outName : path.join(ctx.outdir || process.cwd(), outName);
+  const abs = await ensureOut(outAbs);
+  const bytes = await writePng(abs, finalUrl);
+  const parts = await engine.parts();
+
+  return {
+    file: abs,
+    bytes,
+    kind: "bqb",
+    actorKey: key,
+    actor: info.name,
+    canvas: "512x512",
+    preset: parts.preset,
+    missing: [...(base.missing || []), ...(composed.missing || [])],
+    empty: composed.empty || base.empty,
+    layers: layers.length,
+    subtitle: j.subtitle && j.subtitle.text ? String(j.subtitle.text) : "",
+    ms: Math.round(started() * 1000),
+  };
+}
+
 // ---------------------------------------------------------------- 命令实现
 
 async function cmdList(opts, paths) {
@@ -301,6 +582,80 @@ async function cmdParts(opts, paths) {
     }
     out("");
     out(color.dim("渲染示例： zse render -c " + key + ' --set "' + parts.lists[0].title + "=" + parts.lists[0].items[0].name + '"'));
+  } finally {
+    await engine.close();
+  }
+}
+
+async function cmdInfo(opts, paths) {
+  const presetText = await readPresetText(opts);
+  const sets = (opts.set || []).map(parseSetArg);
+  const engine = new Engine(engineOpts(opts, paths));
+  try {
+    await engine.start();
+    const { key, info } = await prepareActor(engine, { char: opts.char, preset: presetText, sets, direct: !!opts.direct });
+    const parts = await engine.parts();
+    const rendered = await engine.renderPng();
+    const selected = parts.lists.reduce((n, l) => n + l.items.filter((it) => it.selected).length, 0);
+
+    const result = {
+      actorKey: parts.actorKey || key,
+      actor: info.name,
+      canvas: parts.canvas,
+      mode: parts.mode,
+      preset: parts.preset,
+      lists: parts.lists.length,
+      selected,
+      missing: rendered.missing,
+      empty: rendered.empty,
+    };
+
+    if (opts.json) {
+      emit(JSON.stringify(result, null, 2));
+    } else {
+      out("");
+      out(color.bold(`${result.actor}（${result.actorKey}）  ${result.canvas.width}×${result.canvas.height}`));
+      out(`模式：${result.mode}    分组：${result.lists}    已选：${result.selected}`);
+      out(color.dim(`预设码：${result.preset || "（空）"}`));
+      if (result.missing.length) out(color.yellow(`缺失素材：${result.missing.length} 个`));
+      if (result.empty) out(color.red("当前勾选会渲染成全透明"));
+    }
+  } finally {
+    await engine.close();
+  }
+}
+
+async function cmdPreset(opts, paths) {
+  const presetText = await readPresetText(opts);
+  const raw = opts.decode || opts._[1] || presetText;
+  const isDecode = !!(opts.decode || opts._[1] || (!opts.char && !(opts.set || []).length && presetText));
+
+  const engine = new Engine(engineOpts(opts, paths));
+  try {
+    await engine.start();
+
+    if (isDecode) {
+      if (!raw) throw new Error("decode 需要预设码： zse preset --decode \"actor|1.1,2.2\"");
+      const parsed = await engine.parsePreset(raw);
+      const result = { decode: true, ...parsed, picks: parsed.picks, count: parsed.picks.length };
+      if (opts.json) emit(JSON.stringify(result, null, 2));
+      else {
+        out("");
+        out(color.bold(`立绘：${result.actorKey}`));
+        out(`素材点选：${result.count} 项`);
+        for (const p of result.picks) out(`  列表 ${p.list} → 素材 ${p.item}`);
+      }
+      return;
+    }
+
+    const sets = (opts.set || []).map(parseSetArg);
+    const { key, info } = await prepareActor(engine, { char: opts.char, preset: presetText, sets, direct: !!opts.direct });
+    const parts = await engine.parts();
+    const parsed = parts.preset ? await engine.parsePreset(parts.preset) : { actorKey: parts.actorKey, picks: [] };
+    const result = { actorKey: parts.actorKey || key, actor: info.name, preset: parts.preset, picks: parsed.picks, count: parsed.picks.length };
+
+    if (opts.json) emit(JSON.stringify(result, null, 2));
+    else emit(result.preset);
   } finally {
     await engine.close();
   }
@@ -420,11 +775,13 @@ async function cmdRender(opts, paths) {
   try {
     await engine.start();
     const result = await renderOne(engine, job);
+    const reported = envelope(result, job);
+    if (opts.manifest) reported.manifest = await writeManifest(result.file, reported);
 
     if (opts["print-preset"]) emit(result.preset);
 
     if (opts.json) {
-      emit(JSON.stringify(result, null, 2));
+      emit(JSON.stringify(reported, null, 2));
     } else {
       log.ok(`${result.actor} → ${result.file}`);
       log.step(`${result.canvas}  ${(result.bytes / 1024).toFixed(0)} KB  用时 ${fmtDuration(started())}`);
@@ -443,18 +800,23 @@ async function cmdRender(opts, paths) {
   }
 }
 
+/** batch 任务里的 set 兼容对象与数组两种写法 */
+function normalizeJobSets(j) {
+  return j.sets
+    ? j.sets.map((s) => (typeof s === "string" ? parseSetArg(s) : s))
+    : j.set
+    ? Object.entries(j.set).map(([list, item]) => {
+        const { listTitle, listIndex } = parseListArg(list);
+        return { list: listTitle, index: listIndex, item: String(item) };
+      })
+    : [];
+}
+
 async function cmdBatch(opts, paths) {
   const file = opts._[1];
   if (!file) throw new Error("用法：zse batch <jobs.json>");
 
-  const rawText = await fsp.readFile(path.resolve(file), "utf8");
-  let conf;
-  try {
-    conf = JSON.parse(rawText);
-  } catch (err) {
-    throw new Error("任务文件不是合法 JSON：" + err.message);
-  }
-
+  const conf = await readJsonConfig(file);
   const jobs = Array.isArray(conf) ? conf : conf.jobs;
   if (!Array.isArray(jobs) || !jobs.length) throw new Error("任务文件里没有 jobs 数组");
 
@@ -471,39 +833,47 @@ async function cmdBatch(opts, paths) {
     await engine.start();
     for (let i = 0; i < jobs.length; i++) {
       const j = { ...defaults, ...jobs[i] };
-      const label = `[${i + 1}/${jobs.length}] ${j.char || actorKeyFromPreset(j.preset || "")} ${j.out || ""}`;
+      j.sets = normalizeJobSets(j);
+      const type = String(j.type || "render").toLowerCase();
+      const label = `[${i + 1}/${jobs.length}] ${type} ${j.char || actorKeyFromPreset(j.preset || "")} ${j.out || ""}`;
       log.step(label);
 
-      // 兼容 set（对象）与 sets（数组）两种写法
-      const sets = j.sets
-        ? j.sets.map((s) => (typeof s === "string" ? parseSetArg(s) : s))
-        : j.set
-        ? Object.entries(j.set).map(([list, item]) => {
-            const { listTitle, listIndex } = parseListArg(list);
-            return { list: listTitle, index: listIndex, item: String(item) };
-          })
-        : [];
-
-      const outName = j.out || `${j.char || actorKeyFromPreset(j.preset || "")}-${i + 1}.png`;
       try {
-        const result = await renderOne(engine, {
-          char: j.char,
-          preset: j.preset || "",
-          sets,
-          direct: !!j.direct,
-          out: path.isAbsolute(outName) ? outName : path.join(outdir, outName),
-          scale: j.scale ?? 1,
-          bg: j.bg,
-          trim: !!j.trim,
-          pad: j.pad || 0,
-          size: typeof j.size === "string" ? parseSize(j.size) : j.size,
-        });
-        results.push(result);
+        let result;
+        if (type === "render") {
+          const outName = j.out || `${j.char || actorKeyFromPreset(j.preset || "")}-${i + 1}.png`;
+          result = await renderOne(engine, {
+            char: j.char,
+            preset: j.preset || "",
+            sets: j.sets,
+            direct: !!j.direct,
+            out: path.isAbsolute(outName) ? outName : path.join(outdir, outName),
+            scale: j.scale ?? 1,
+            bg: j.bg,
+            trim: !!j.trim,
+            pad: j.pad || 0,
+            size: typeof j.size === "string" ? parseSize(j.size) : j.size,
+          });
+        } else if (type === "anim") {
+          result = await animJob(engine, j, { outdir });
+        } else if (type === "bqb") {
+          result = await bqbJob(engine, j, { outdir });
+        } else {
+          throw new Error(`未知任务类型 type=${type}，可选 render / anim / bqb`);
+        }
+
+        const reported = envelope(result, { ...j, type });
+        const writeManifestSidecar = j.manifest === undefined ? !!opts.manifest : !!j.manifest;
+        if (writeManifestSidecar && result.file) reported.manifest = await writeManifest(result.file, reported);
+        results.push(reported);
         log.ok(`  ${path.basename(result.file)}  ${(result.bytes / 1024).toFixed(0)} KB  ${result.ms}ms`);
       } catch (err) {
         failures.push({ job: j, error: cleanError(err) });
         log.error(`  ${cleanError(err)}`);
         if (opts["fail-fast"]) throw err;
+      } finally {
+        // 每条任务结束后退出特殊模式，避免影响下一条复用同一会话的任务
+        await resetMode(engine).catch(() => {});
       }
     }
   } finally {
@@ -516,6 +886,7 @@ async function cmdBatch(opts, paths) {
     failed: failures.length,
     outdir,
     elapsed: fmtDuration(started()),
+    cliVersion: cliVersion(),
     results,
     failures,
   };
@@ -582,77 +953,46 @@ async function cmdAnim(opts, paths) {
   const sets = (opts.set || []).map(parseSetArg);
   const key = opts.char || (presetText ? actorKeyFromPreset(presetText) : "");
   if (!key) throw new Error("需要 --char <立绘id> 或 --preset <预设码>。先跑 zse list 看看有哪些。");
-
   if (!opts.audio) throw new Error("需要 --audio <音频文件>（mp3 / wav / m4a / ogg 都行）");
-  const audioAbs = path.resolve(opts.audio);
-  let audio;
-  try {
-    audio = await fsp.readFile(audioAbs);
-  } catch {
-    throw new Error("读不到音频文件：" + audioAbs);
-  }
-  if (!audio.length) throw new Error("音频文件是空的：" + audioAbs);
 
-  const outAbs = await ensureOut(opts.out || `${key}.gif`);
+  const job = {
+    char: opts.char,
+    preset: presetText,
+    sets,
+    direct: !!opts.direct,
+    audio: opts.audio,
+    out: opts.out,
+    format: opts.format || "gif",
+    "frames-dir": opts["frames-dir"],
+    width: num(opts.width, 480, "width"),
+    fps: num(opts.fps, 30, "fps"),
+    sensitivity: opts.sensitivity === undefined ? undefined : num(opts.sensitivity, 100, "sensitivity"),
+    smooth: opts.smooth === undefined ? undefined : num(opts.smooth, 40, "smooth"),
+    bob: opts.bob !== undefined ? !!opts.bob : opts["no-bob"] ? false : undefined,
+    "bob-amp": opts["bob-amp"] === undefined ? undefined : num(opts["bob-amp"], 50, "bob-amp"),
+    "bob-freq": opts["bob-freq"] === undefined ? undefined : num(opts["bob-freq"], 30, "bob-freq"),
+    "encode-timeout": num(opts["encode-timeout"], 600000, "encode-timeout"),
+  };
+
   const engine = new Engine(engineOpts(opts, paths));
   const started = timer();
-
   try {
     await engine.start();
-    const info = await engine.loadActor(key);
-
-    if (presetText) {
-      const parsed = await engine.applyPreset(presetText);
-      if (opts.char && parsed.actorKey && parsed.actorKey !== opts.char) {
-        log.warn(`预设码里的立绘是 ${parsed.actorKey}，与 --char ${opts.char} 不一致，按预设码为准`);
-      }
-    }
-    // 眼睛/腮红这类静态层先选好，再进对口型模式（模式切换时才会拍快照）
-    if (sets.length) await engine.applySets(sets);
-
-    log.step(`合成动画：${info.name} ${path.basename(audioAbs)}`);
-
-    const result = await engine.exportLipGif({
-      audio,
-      audioName: path.basename(audioAbs),
-      width: num(opts.width, 480, "width"),
-      fps: num(opts.fps, 30, "fps"),
-      sensitivity: opts.sensitivity === undefined ? undefined : num(opts.sensitivity, 100, "sensitivity"),
-      smooth: opts.smooth === undefined ? undefined : num(opts.smooth, 40, "smooth"),
-      bob: opts.bob === undefined ? opts["no-bob"] ? false : undefined : true,
-      bobAmp: opts["bob-amp"] === undefined ? undefined : num(opts["bob-amp"], 50, "bob-amp"),
-      bobFreq: opts["bob-freq"] === undefined ? undefined : num(opts["bob-freq"], 30, "bob-freq"),
-      timeout: num(opts["encode-timeout"], 600000, "encode-timeout"),
-    });
-
-    await fsp.writeFile(outAbs, result.buffer);
-
-    const summary = {
-      file: outAbs,
-      bytes: result.bytes,
-      actorKey: key,
-      actor: info.name,
-      audio: audioAbs,
-      seconds: Number(result.duration.toFixed(2)),
-      fps: result.fps,
-      frames: result.frames,
-      size: `${result.width}x${result.height}`,
-      regions: result.regions,
-      mouthFrames: result.mouthFrames,
-      missing: result.missing,
-      ms: Math.round(started() * 1000),
-    };
+    const result = await animJob(engine, job, { outdir: process.cwd() });
+    const reported = envelope(result, job);
+    if (opts.manifest) reported.manifest = await writeManifest(result.file, reported);
 
     if (opts.json) {
-      emit(JSON.stringify(summary, null, 2));
+      emit(JSON.stringify(reported, null, 2));
     } else {
-      log.ok(`${summary.actor} → ${summary.file}`);
+      log.ok(`${result.actor} → ${result.file}`);
       log.step(
-        `${summary.size}  ${summary.fps}fps  ${summary.frames} 帧  ${summary.seconds}s  ` +
-          `${(summary.bytes / 1024).toFixed(0)} KB  用时 ${fmtDuration(started())}`
+        `${result.size}  ${result.fps}fps  ${result.frames} 帧  ${result.seconds}s  ${result.format}  ` +
+          `${(result.bytes / 1024).toFixed(0)} KB  用时 ${fmtDuration(started())}`
       );
-      if (summary.missing.length) {
-        log.warn(`有 ${summary.missing.length} 个素材缺失，已按透明处理（连嘴都可能缺）`);
+      if (result.framesDir) log.step(`序列帧：${result.framesDir.count} 张 → ${result.framesDir.dir}`);
+      if (result.missing.length) {
+        log.warn(`有 ${result.missing.length} 个素材缺失，已按透明处理（连嘴都可能缺）`);
       }
     }
   } finally {
@@ -660,11 +1000,65 @@ async function cmdAnim(opts, paths) {
   }
 }
 
+async function cmdBqb(opts, paths) {
+  const presetText = await readPresetText(opts);
+  const cfg = opts["layers-file"] ? await readJsonConfig(opts["layers-file"]) : {};
+  const configDir = opts["layers-file"] ? path.dirname(path.resolve(opts["layers-file"])) : process.cwd();
+
+  const cfgSets = cfg.sets
+    ? cfg.sets.map((s) => (typeof s === "string" ? parseSetArg(s) : s))
+    : cfg.set
+    ? Object.entries(cfg.set).map(([list, item]) => {
+        const { listTitle, listIndex } = parseListArg(list);
+        return { list: listTitle, index: listIndex, item: String(item) };
+      })
+    : [];
+  const sets = (opts.set || []).map(parseSetArg).length
+    ? (opts.set || []).map(parseSetArg)
+    : cfgSets;
+
+  const job = {
+    char: opts.char || cfg.char,
+    preset: presetText || cfg.preset || "",
+    sets,
+    direct: !!opts.direct,
+    out: opts.out || cfg.out,
+    layers: cfg.layers || [],
+    actor: cfg.actor,
+    subtitle: cfg.subtitle,
+    bg: opts.bg || cfg.bg,
+    scale: num(opts.scale ?? cfg.scale, 1, "scale"),
+    trim: !!opts.trim || !!cfg.trim,
+    pad: num(opts.pad ?? cfg.pad, 0, "pad"),
+    size: parseSize(opts.size) || (typeof cfg.size === "string" ? parseSize(cfg.size) : cfg.size),
+  };
+
+  const engine = new Engine(engineOpts(opts, paths));
+  try {
+    await engine.start();
+    const result = await bqbJob(engine, job, { outdir: process.cwd(), configDir });
+    const reported = envelope(result, job);
+    if (opts.manifest) reported.manifest = await writeManifest(result.file, reported);
+
+    if (opts.json) {
+      emit(JSON.stringify(reported, null, 2));
+    } else {
+      log.ok(`${result.actor} → ${result.file}`);
+      log.step(`${result.canvas}  ${result.layers} 个图层  ${(result.bytes / 1024).toFixed(0)} KB  ${result.ms}ms`);
+      if (result.missing.length) log.warn(`有 ${result.missing.length} 个素材缺失，已按透明处理`);
+      if (result.empty) log.error("表情包合成结果为空：检查人物静态层和图片图层是否都加载成功");
+    }
+  } finally {
+    await engine.close();
+  }
+}
+
 async function cmdDoctor(opts, paths) {
-  const lines = [];
-  const ok = (label, detail = "") => lines.push([color.green("✓"), label, detail]);
-  const bad = (label, detail = "") => lines.push([color.red("✗"), label, detail]);
-  const warn = (label, detail = "") => lines.push([color.yellow("!"), label, detail]);
+  const entries = [];
+  const add = (status, label, detail = "") => entries.push({ status, label, detail });
+  const ok = (label, detail = "") => add("ok", label, detail);
+  const bad = (label, detail = "") => add("bad", label, detail);
+  const warn = (label, detail = "") => add("warn", label, detail);
 
   // Node
   const major = Number(process.versions.node.split(".")[0]);
@@ -680,7 +1074,8 @@ async function cmdDoctor(opts, paths) {
   else warn("内置立绘", "静态解析为 0，可能 decideView.js 改了写法");
 
   const jsDirCount = fs.existsSync(paths.jsDir) ? fs.readdirSync(paths.jsDir).length : 0;
-  ok("结构脚本", `${jsDirCount} 个文件`);
+  if (jsDirCount) ok("结构脚本", `${jsDirCount} 个文件`);
+  else warn("结构脚本", `目录里没有文件：${paths.jsDir}`);
 
   // playwright
   try {
@@ -688,9 +1083,9 @@ async function cmdDoctor(opts, paths) {
     ok("playwright", "已安装");
     const exe = pw.chromium.executablePath();
     if (fs.existsSync(exe)) ok("Chromium", exe);
-    else bad("Chromium", `未找到 ${exe}\n     执行： zse setup-browser`);
+    else bad("Chromium", `未找到 ${exe}；执行： zse setup-browser`);
   } catch (err) {
-    bad("playwright", err.message.replace(/\n/g, "\n     "));
+    bad("playwright", err.message.replace(/\n/g, "; "));
   }
 
   // 端口
@@ -706,13 +1101,25 @@ async function cmdDoctor(opts, paths) {
     warn("PLAYWRIGHT_BROWSERS_PATH", process.env.PLAYWRIGHT_BROWSERS_PATH);
   }
 
+  const counts = entries.reduce(
+    (acc, e) => ({ ...acc, [e.status]: (acc[e.status] || 0) + 1 }),
+    { ok: 0, warn: 0, bad: 0 }
+  );
+  const summary = {
+    ...counts,
+    // bad 是运行不起来的硬问题；warn 只是提示，不判失败
+    exitCode: counts.bad ? 1 : 0,
+  };
+
   if (opts.json) {
-    emit(JSON.stringify(lines.map(([s, l, d]) => ({ status: s, label: l, detail: d })), null, 2));
-    return;
+    emit(JSON.stringify({ summary, entries }, null, 2));
+  } else {
+    const marks = { ok: color.green("✓"), warn: color.yellow("!"), bad: color.red("✗") };
+    for (const e of entries) out(`${marks[e.status]} ${e.label.padEnd(16)} ${color.dim(e.detail)}`);
+    out("");
+    out(color.dim(`ok ${summary.ok} / warn ${summary.warn} / bad ${summary.bad}；退出码 ${summary.exitCode}`));
   }
-  for (const [mark, label, detail] of lines) {
-    out(`${mark} ${label.padEnd(16)} ${color.dim(detail)}`);
-  }
+  if (summary.exitCode) process.exitCode = summary.exitCode;
 }
 
 async function cmdServe(opts, paths) {
@@ -791,6 +1198,12 @@ async function main() {
       case "parts":
         await cmdParts(opts, paths);
         break;
+      case "info":
+        await cmdInfo(opts, paths);
+        break;
+      case "preset":
+        await cmdPreset(opts, paths);
+        break;
       case "render":
         await cmdRender(opts, paths);
         break;
@@ -803,6 +1216,9 @@ async function main() {
       case "anim":
         await cmdAnim(opts, paths);
         break;
+      case "bqb":
+        await cmdBqb(opts, paths);
+        break;
       case "doctor":
         await cmdDoctor(opts, paths);
         break;
@@ -811,7 +1227,7 @@ async function main() {
         break;
       default:
         log.error(`未知命令：${command}`);
-        log.plain(color.dim("可用命令：list / parts / render / batch / sheet / doctor / serve / setup-browser"));
+        log.plain(color.dim("可用命令：list / parts / info / preset / render / batch / sheet / anim / bqb / doctor / serve / setup-browser"));
         process.exit(1);
     }
   } catch (err) {

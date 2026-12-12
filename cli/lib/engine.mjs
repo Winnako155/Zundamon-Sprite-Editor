@@ -250,6 +250,94 @@ export class Engine {
     }, code);
   }
 
+  /** 只解析预设码语法，不改页面勾选；用于 `zse preset --decode` 校验和转储 */
+  async parsePreset(code) {
+    return this.page.evaluate((raw) => {
+      const parsed = window.parsePresetCode(raw);
+      if (!parsed) throw new Error("预设码格式不正确：" + raw);
+      return { actorKey: parsed.actorKey, picks: parsed.picks };
+    }, code);
+  }
+
+  /**
+   * 表情包（bqb）合成：人物层来自已经渲染好的主画布，图片图层按数组顺序从下到上叠放，
+   * 字幕直接写编辑器的全局字幕变量。全程只调用页面已有的 switchMode / drawBqbResult。
+   *
+   * @param {object} opt
+   * @param {{x?:number,y?:number,size?:number,rotation?:number,flipX?:boolean}} [opt.actor] 人物层变换
+   * @param {Array<{dataUrl:string,name?:string,x?:number,y?:number,size?:number,rotation?:number,flipX?:boolean}>} [opt.layers] 图片图层
+   * @param {{text?:string,color?:string,strokeColor?:string,strokeSize?:number,fontSize?:number,bottomMargin?:number}} [opt.subtitle]
+   * @param {string} [opt.bg] 画板底色（对应编辑器背景色控件）
+   */
+  async bqbCompose(opt = {}) {
+    const dataUrl = await this.page.evaluate(async (o) => {
+      // 进入表情包模式；介绍弹窗/提示已在启动补丁里静音
+      window.switchMode("bqb");
+
+      // 重置图层栈：只保留人物层，清掉同一会话上一条 bqb 任务注入的图片层
+      const actor = o.actor || {};
+      window.bqbLayers = [
+        {
+          id: "layer_actor",
+          name: "图层1",
+          type: "actor",
+          image: null,
+          thumb: "",
+          size: actor.size ?? 100,
+          positionX: actor.x ?? 256,
+          positionY: actor.y ?? 256,
+          rotation: actor.rotation ?? 0,
+          flipX: !!actor.flipX,
+        },
+      ];
+      window.selectedLayerId = "layer_actor";
+
+      const bgInput = document.getElementById("backgroundColorWell");
+      if (bgInput && o.bg) bgInput.value = o.bg;
+
+      const layers = [];
+      for (let i = 0; i < (o.layers || []).length; i++) {
+        const l = o.layers[i] || {};
+        const img = await new Promise((res, rej) => {
+          const im = new Image();
+          im.onload = () => res(im);
+          im.onerror = () => rej(new Error("图层图片加载失败：" + (l.name || `#${i + 1}`)));
+          im.src = l.dataUrl;
+        });
+        layers.push({
+          id: "layer_" + (i + 2),
+          name: l.name || "图层" + (i + 2),
+          type: "image",
+          image: img,
+          thumb: l.dataUrl,
+          size: l.size ?? 100,
+          positionX: l.x ?? 256,
+          positionY: l.y ?? 256,
+          rotation: l.rotation ?? 0,
+          flipX: !!l.flipX,
+        });
+      }
+      window.bqbLayers.push(...layers);
+
+      if (o.subtitle && o.subtitle.text) {
+        window.subtitleText = String(o.subtitle.text);
+        window.subtitleColor = o.subtitle.color ?? "#FFFFFF";
+        window.subtitleStrokeColor = o.subtitle.strokeColor ?? "#000000";
+        window.subtitleStrokeSize = o.subtitle.strokeSize ?? 8;
+        window.subtitleFontSize = o.subtitle.fontSize ?? 46;
+        window.subtitleBottomMargin = o.subtitle.bottomMargin ?? 26;
+      } else {
+        window.subtitleText = "";
+      }
+
+      window.drawBqbResult();
+      return window.bqbCanvas.toDataURL("image/png");
+    }, opt);
+
+    const missing = await this.page.evaluate(() => (window.__zseMissing || []).slice());
+    return { dataUrl, missing, empty: false };
+  }
+
   /**
    * 按「分组=素材」点选。
    * 走真实的 click 事件，这样立绘自带的联动钩子（例如"抱臂"要关掉"右臂"层）
@@ -557,7 +645,11 @@ export class Engine {
    * @param {number} [opt.bobFreq] 浮动频率 ×10（10~60 即 1.0~6.0Hz）
    * @param {number} [opt.timeout] 编码超时
    */
-  async exportLipGif(opt) {
+  /**
+   * 对口型导出的公共准备阶段：进 lip 模式 → 喂音频 → 等包络 → 应用参数 → 等图层就绪。
+   * GIF 离线编码、视频实时录制、PNG 序列帧三种输出共用这一段。
+   */
+  async _prepareLip(opt) {
     const {
       audio,
       audioName = "audio.wav",
@@ -589,13 +681,20 @@ export class Engine {
     const b64 = audio.toString("base64");
     await this.page.evaluate(
       async ({ b64, name }) => {
-        // 截获保存链路，只留 Blob
+        // 截获保存链路，只留 Blob；GIF / 视频分别挂在不同的全局键上
         window.__zseGif = null;
         window.__zseGifName = "";
-        window.lipDownloadBlob = function (blob, filename, onDone) {
-          window.__zseGif = blob;
-          window.__zseGifName = filename || "";
+        window.__zseVideo = null;
+        window.__zseVideoName = "";
+        window.__zseExportKind = "gif";
+        window.lipDownloadBlob = function (blob, filename, onDone, onFail) {
+          // 由调用方在导出前设置 __zseExportKind；不能靠 recording 判断，
+          // 因为视频保存前 lipExportMp4 会先把 recording 置回 false。
+          const key = window.__zseExportKind === "video" ? "__zseVideo" : "__zseGif";
+          window[key] = blob;
+          window[key + "Name"] = filename || "";
           if (onDone) onDone();
+          if (onFail) onFail();
         };
         const bin = atob(b64);
         const bytes = new Uint8Array(bin.length);
@@ -662,6 +761,7 @@ export class Engine {
       { timeout: this.opts.timeout }
     );
 
+    const canvas = await this.canvasSize();
     const info = await this.page.evaluate(() => ({
       duration: window.lipState.duration,
       fps: window.lipGetExportFps(),
@@ -669,9 +769,32 @@ export class Engine {
       regions: window.lipState.regions.length,
       mouthFrames: window.lipState.mouthFrames.length,
     }));
+    info.height = Math.max(2, Math.round((info.width * canvas.h) / canvas.w));
+    return info;
+  }
+
+  /** 从页面取回被截获的导出 Blob（base64 + 文件名 + MIME） */
+  async _readBlob(winKey) {
+    return this.page.evaluate(async (key) => {
+      const blob = window[key];
+      if (!blob) throw new Error("没有拿到导出 Blob：" + key);
+      const buf = new Uint8Array(await blob.arrayBuffer());
+      let s = "";
+      const CH = 0x8000;
+      for (let i = 0; i < buf.length; i += CH) {
+        s += String.fromCharCode.apply(null, buf.subarray(i, i + CH));
+      }
+      return { b64: btoa(s), name: window[key + "Name"] || "", mime: blob.type || "" };
+    }, winKey);
+  }
+
+  async exportLipGif(opt) {
+    const { timeout = 600000 } = opt;
+    const info = await this._prepareLip(opt);
 
     // 6) 开编。lipExportGif 是「每两帧让一次主线程」的分片循环，只能轮询等结果
     await this.page.evaluate(() => {
+      window.__zseExportKind = "gif";
       window.lipState.exporting = false;
       window.lipExportGif();
     });
@@ -719,7 +842,6 @@ export class Engine {
     });
 
     const buffer = Buffer.from(out.b64, "base64");
-    const canvas = await this.canvasSize();
     return {
       buffer,
       bytes: buffer.length,
@@ -727,12 +849,99 @@ export class Engine {
       duration: info.duration,
       fps: info.fps,
       width: info.width,
-      height: Math.max(2, Math.round((info.width * canvas.h) / canvas.w)),
+      height: info.height,
       frames: Math.max(1, Math.round(info.duration * info.fps)),
       regions: info.regions,
       mouthFrames: info.mouthFrames,
       missing: await this.page.evaluate(() => (window.__zseMissing || []).slice()),
     };
+  }
+
+  /**
+   * 用编辑器现有的 MediaRecorder 路径导出视频（MP4 优先，环境不支持时退 WebM）。
+   * 与离线 GIF 不同：这是实时录制，时长约等于音频长度；画面是编辑器的蓝底视频。
+   */
+  async exportLipVideo(opt) {
+    const info = await this._prepareLip(opt);
+
+    const supported = await this.page.evaluate(
+      () =>
+        typeof MediaRecorder !== "undefined" &&
+        !!HTMLCanvasElement.prototype.captureStream &&
+        typeof window.lipExportMp4 === "function"
+    );
+    if (!supported) {
+      throw new Error("当前环境不支持视频录制（MediaRecorder 或 canvas.captureStream 不可用）");
+    }
+
+    await this.page.evaluate(() => {
+      window.__zseExportKind = "video";
+      window.lipExportMp4();
+    });
+
+    // 录制在音频播完后自动 stop；轮询等被截获的视频 Blob
+    const deadline = Date.now() + Math.round((info.duration + 15) * 1000);
+    for (;;) {
+      const st = await this.page.evaluate(() => ({
+        done: window.__zseVideo !== null,
+        exporting: !!window.lipState.exporting,
+        status: (document.getElementById("text_lipExportStatus") || {}).textContent || "",
+      }));
+      if (st.done) break;
+      if (!st.exporting && /失败|错误/.test(st.status)) {
+        throw new Error("视频导出失败" + (st.status ? "：" + st.status : ""));
+      }
+      if (Date.now() > deadline) {
+        throw new Error(`视频录制超时（约 ${Math.round(info.duration + 15)} 秒），可改用 --format gif 或 --frames-dir`);
+      }
+      await new Promise((r) => setTimeout(r, 300));
+    }
+
+    const out = await this._readBlob("__zseVideo");
+    const dims = await this.page.evaluate((fallback) => ({
+      w: window.lipState.exportW || fallback.width,
+      h: window.lipState.exportH || fallback.height,
+    }), info);
+    const buffer = Buffer.from(out.b64, "base64");
+    return {
+      buffer,
+      bytes: buffer.length,
+      mime: out.mime,
+      videoName: out.name,
+      duration: info.duration,
+      fps: info.fps,
+      width: dims.w,
+      height: dims.h,
+      frames: Math.max(1, Math.round(info.duration * info.fps)),
+      regions: info.regions,
+      mouthFrames: info.mouthFrames,
+      missing: await this.page.evaluate(() => (window.__zseMissing || []).slice()),
+    };
+  }
+
+  /**
+   * 导出 PNG 序列帧（离线、可复现，不依赖实时录制）。
+   * 返回每帧的 PNG dataURL，由调用方写盘；后续可用 ffmpeg 自行封装 MP4/WebM/GIF。
+   */
+  async collectLipFrames() {
+    return this.page.evaluate(() => {
+      const st = window.lipState;
+      const fps = window.lipGetExportFps();
+      const width = Math.min(480, Number(document.getElementById("input_lipExportSize").value) || 360);
+      const height = Math.max(2, Math.round((width * window.canvasSizeY) / window.canvasSizeX));
+      const total = Math.max(1, Math.round(st.duration * fps));
+      const oc = document.createElement("canvas");
+      oc.width = width;
+      oc.height = height;
+      const octx = oc.getContext("2d");
+      const frames = [];
+      for (let i = 0; i < total; i++) {
+        const t = i / fps;
+        window.lipDrawScene(octx, width, height, window.lipOpennessAt(t), null, t);
+        frames.push(oc.toDataURL("image/png"));
+      }
+      return { width, height, count: total, frames };
+    });
   }
 
   /** 画布尺寸（结构脚本写入的 canvasSizeX/Y） */
@@ -745,6 +954,13 @@ export class Engine {
     const list = this.pageErrors.slice();
     this.pageErrors = [];
     return list;
+  }
+
+  /** 切回普通立绘模式（batch 复用同一页面时调用，避免上一条 anim/bqb 残留模式） */
+  async resetMode() {
+    await this.page.evaluate(() => {
+      if (window.nowMode && window.nowMode !== "sprite") window.switchMode("sprite");
+    });
   }
 
   async close() {
