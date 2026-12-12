@@ -201,7 +201,7 @@ zse sheet -c ankomon -l 嘴巴 --cols 5 --thumb 0.15 [--items 1,3,5] [--label] [
 | `PLAYWRIGHT_BROWSERS_PATH` | Chromium 存放路径 |
 | `NO_COLOR` | 关掉 ANSI 颜色 |
 
-CLI 自身的日志一律走 **stderr**，`--json` 时 stdout 只有 JSON，可以安全地 `| jq`。
+**输出分流**：进度、警告这类日志走 **stderr**；`list` / `parts` / `doctor` 的表格和 `--json` 的 JSON 走 **stdout**。所以 `zse list | head`、`zse parts ankomon --json | jq` 都能正常工作，不会混进彩色日志。
 
 ---
 

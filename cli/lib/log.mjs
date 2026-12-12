@@ -49,6 +49,11 @@ export const log = {
   },
 };
 
+/** stdout 输出：结果类内容（表格、JSON、路径）。不做 quiet 过滤，因为这就是结果本身 */
+export function out(text) {
+  process.stdout.write(String(text) + "\n");
+}
+
 /** stdout 输出：JSON 或结果路径，永远不带装饰 */
 export function emit(text) {
   process.stdout.write(String(text) + "\n");

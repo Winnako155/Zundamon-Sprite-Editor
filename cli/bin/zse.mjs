@@ -27,7 +27,7 @@ import { resolvePaths, cliVersion, EDITOR_DIRNAME } from "../lib/paths.mjs";
 import { readCatalog, matchActors } from "../lib/catalog.mjs";
 import { Engine, loadPlaywright } from "../lib/engine.mjs";
 import { startServer } from "../lib/server.mjs";
-import { log, setQuiet, emit, timer, fmtDuration, color } from "../lib/log.mjs";
+import { log, out, setQuiet, emit, timer, fmtDuration, color } from "../lib/log.mjs";
 
 const HELP = `${color.bold("zse")} —— 俊达萌立绘编辑器命令行工具 v${cliVersion()}
 
@@ -233,14 +233,14 @@ async function cmdList(opts, paths) {
   }
 
   const pad = Math.max(...catalog.map((a) => a.key.length), 3);
-  log.plain(color.bold(`${"id".padEnd(pad)}  名称            角色            画师`));
+  out(color.bold(`${"id".padEnd(pad)}  名称            角色            画师`));
   for (const a of catalog) {
-    log.plain(
+    out(
       `${a.key.padEnd(pad)}  ${a.name.padEnd(14)}  ${(a.character || "").padEnd(14)}  ${a.painter || ""}`
     );
   }
-  log.plain("");
-  log.plain(color.dim(`共 ${catalog.length} 个。用 zse parts <id> 看某个立绘的分组与素材。`));
+  out("");
+  out(color.dim(`共 ${catalog.length} 个。用 zse parts <id> 看某个立绘的分组与素材。`));
 }
 
 async function cmdParts(opts, paths) {
@@ -258,21 +258,21 @@ async function cmdParts(opts, paths) {
       return;
     }
 
-    log.plain("");
-    log.plain(color.bold(`${parts.actor}（${parts.actorKey}）  ${parts.canvas.width}×${parts.canvas.height}`));
-    log.plain(color.dim(`当前预设码：${parts.preset || "（空）"}`));
-    log.plain("");
+    out("");
+    out(color.bold(`${parts.actor}（${parts.actorKey}）  ${parts.canvas.width}×${parts.canvas.height}`));
+    out(color.dim(`当前预设码：${parts.preset || "（空）"}`));
+    out("");
     for (const l of parts.lists) {
       const tags = [l.multi ? "多选" : "单选"];
       if (!l.visible) tags.push("当前隐藏");
-      log.plain(`${color.bold(String(l.index).padStart(2) + ". " + l.title)} ${color.dim("[" + tags.join("/") + "]")}`);
+      out(`${color.bold(String(l.index).padStart(2) + ". " + l.title)} ${color.dim("[" + tags.join("/") + "]")}`);
       const line = l.items
         .map((it) => (it.selected ? color.green(`[${it.index}]${it.name}`) : color.dim(`[${it.index}]${it.name}`)))
         .join("  ");
-      log.plain("    " + line);
+      out("    " + line);
     }
-    log.plain("");
-    log.plain(color.dim("渲染示例： zse render -c " + key + ' --set "' + parts.lists[0].title + "=" + parts.lists[0].items[0].name + '"'));
+    out("");
+    out(color.dim("渲染示例： zse render -c " + key + ' --set "' + parts.lists[0].title + "=" + parts.lists[0].items[0].name + '"'));
   } finally {
     await engine.close();
   }
@@ -600,7 +600,7 @@ async function cmdDoctor(opts, paths) {
     return;
   }
   for (const [mark, label, detail] of lines) {
-    log.plain(`${mark} ${label.padEnd(16)} ${color.dim(detail)}`);
+    out(`${mark} ${label.padEnd(16)} ${color.dim(detail)}`);
   }
 }
 
