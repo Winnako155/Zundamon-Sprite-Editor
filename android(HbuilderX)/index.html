@@ -656,8 +656,8 @@
             <button type="button" id="button_externalSpriteImport" onclick="chooseExternalSpritePsd()">导入</button>
             <button type="button" id="button_externalSpriteClose" onclick="hideExternalSpriteView()">关闭</button>
         </div>
-        <!-- 用户自行下载后解压出来的 PSD 文件 -->
-        <input type="file" accept=".psd" id="input_externalSpritePsd" style="display: none;" />
+        <!-- 用户自行下载后解压出来的 PSD 文件；accept 用 */*，避免部分 Android WebView 把未知扩展名当成图片只给相机 -->
+        <input type="file" accept="*/*" id="input_externalSpritePsd" style="display: none;" />
     </div>
 
     <!-- 立绘管理：查看已安装的本地立绘，并卸载（删除本地数据） -->

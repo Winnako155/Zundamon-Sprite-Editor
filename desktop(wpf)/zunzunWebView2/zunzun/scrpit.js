@@ -709,11 +709,9 @@ function panelNavModeView(){
     return null;
 }
 
-// 当前是否纵向布局：直接读 #mainView 的排列方向，和样式断点保持一致
+// 当前是否纵向布局：和样式里的 768px 断点保持一致，按窗口宽度判断
 function panelNavIsPortrait(){
-    var mainViewEl = document.getElementById("mainView");
-    if(!mainViewEl){ return true; }
-    return getComputedStyle(mainViewEl).flexDirection == "column";
+    return window.innerWidth <= 768;
 }
 
 // 是否启用“一次只显示一块面板 + 底部导航条”的紧凑布局
@@ -725,14 +723,20 @@ function panelNavIsCompact(){
     return mainViewEl.clientWidth < PANEL_NAV_ROW_MIN;
 }
 
-// 把导航条贴到当前面板的底部居中：横向窄屏时面板只占右半边，不能按整屏居中
-// 这里用 offsetLeft/offsetWidth 逐层累加算中心，不能用 getBoundingClientRect：
-// 面板滑入动画带 translateX，动画期间 rect 是偏移过的，快速连点会让导航条被甩到屏幕两边
+// 把导航条贴到当前面板的底部居中
+// 纵向布局：面板就是整行宽度，直接用样式里的 left:50% 居中，不做像素计算，避免任何误差
+// 横向布局：面板只占右半边，按面板中心定位，并把结果夹在视口内
 function panelNavPosition(){
     var nav = document.getElementById("panelNav");
     if(!nav || nav.style.display == "none"){ return; }
+    if(panelNavIsPortrait()){
+        nav.style.left = ""; //交回样式的 left:50%
+        return;
+    }
     var active = (panelNavIndex == 0) ? panelNavModeView() : document.getElementById("setView");
     if(!active || getComputedStyle(active).display == "none"){ return; }
+    // 用 offsetLeft/offsetWidth 逐层累加算中心，不能用 getBoundingClientRect：
+    // 面板滑入动画带 translateX，动画期间 rect 是偏移过的，快速连点会让导航条被甩到屏幕两边
     var centerX = 0;
     var node = active;
     while(node){
@@ -741,6 +745,10 @@ function panelNavPosition(){
     }
     centerX += active.offsetWidth / 2;
     if(centerX <= 0){ return; }
+    // 夹在视口内：导航条既不能跑到屏幕外，也不能因为定位值过大把页面撑宽
+    var half = nav.offsetWidth / 2 + 6;
+    var maxCenter = window.innerWidth - half;
+    centerX = Math.min(Math.max(centerX, half), Math.max(maxCenter, half));
     nav.style.left = centerX + "px";
 }
 

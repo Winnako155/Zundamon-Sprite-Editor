@@ -10,6 +10,8 @@
 .tipList{
     position: fixed;
     right: 0;
+    /* 整体下移：落在 50px 高的顶部栏下方，留出 12px 间距 */
+    top: 62px;
     z-index: 9999;
     pointer-events: none;
 }

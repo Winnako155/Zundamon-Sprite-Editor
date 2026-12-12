@@ -244,6 +244,10 @@ function hideExternalSpriteView(){
 function chooseExternalSpritePsd(){
     var input = document.getElementById("input_externalSpritePsd");
     if(!input){ return; }
+    //部分 WebView 会把 .psd 这种未知扩展名当成图片类型，只弹出相机；
+    //这里统一放宽为任意文件，选完再按大小和哈希校验是不是目标 PSD
+    input.setAttribute("accept", "*/*");
+    input.removeAttribute("capture");
     input.value = "";
     input.click();
 }

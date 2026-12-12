@@ -132,6 +132,10 @@ body[data-actor="雨衣"]{
     padding: 0;
     font-family: 'xs';
 }
+/* 整页不滚动：手机 WebView 一旦出现横向溢出会把页面缩放/撑宽，导致布局跳变 */
+html{
+    overflow: hidden;
+}
 body{
     -webkit-tap-highlight-color: transparent;
     user-select: none;
@@ -149,6 +153,9 @@ body{
     flex-direction: row;
     gap: 10px;
     height: calc(100vh - 50px);
+    /* 裁剪面板滑入动画的横向溢出：动画把面板平移到自身宽度之外时，
+       不能让它撑宽文档（手机 WebView 会因此缩放页面，导航条和顶栏都会错位） */
+    overflow: hidden;
 }
 @media screen and (max-width: 768px) {
     #mainView{
