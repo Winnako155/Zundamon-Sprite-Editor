@@ -1,10 +1,10 @@
-// 平鱼切蒲英（东北切蒲英）侧坐立绘脚本
+// 平鱼切蒲英侧坐立绘脚本
 // 结构按きりたん.psd 生成：画布 900 x 1000，27 组 / 150 个图层
 // 画师禁止二次配布，因此仓库不内置 PNG 素材，只登记结构、默认选中和联动逻辑；
 // 用户自行导入 PSD 后，运行时会把解析出的图层图片按 psdName/位置贴到下面的图层项上
 canvasSizeX = 900;
 canvasSizeY = 1000;
-nowActor = "(平鱼)东北切蒲英";
+nowActor = "(平鱼)东北切蒲英侧坐";
 var painter = "平鱼"; // 画师名：显示在立绘介绍界面
 document.body.dataset.actor = nowActor;
 var readMe = `东北切蒲英立绘（平鱼绘）禁止二次配布

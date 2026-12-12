@@ -51,10 +51,10 @@ var externalSpriteConfigs = {
         ],
         importedHint: "已导入本地平鱼绘，仅限个人使用，请遵守原作者规约。"
     },
-    //平鱼切蒲英（东北切蒲英，侧坐）：结构脚本按きりたん.psd 生成，同样禁止二次配布
+    //平鱼切蒲英侧坐（东北切蒲英）：结构脚本按きりたん.psd 生成，同样禁止二次配布
     kiritanFlatfish: {
         actorKey: "kiritanFlatfish",
-        name: "平鱼切蒲英",
+        name: "平鱼切蒲英侧坐",
         character: "东北切蒲英",
         painter: "平鱼",
         ico: "res/kiritanFlatfish/ico.png",
@@ -63,11 +63,11 @@ var externalSpriteConfigs = {
         psdFileName: "きりたん.psd",
         psdSize: 8722926,
         psdSHA256: "e6dbc2d4e94ba897e7500497e90fbc510d38ac23d5a22b49c8a8b33d72541089",
-        noticeText: "由于平鱼绘禁止二次配布，所以小工具不会内置该立绘（东北切蒲英·侧坐），请自行下载，下载完成后把其中的 psd 文件导入进来即可。(注意需要梯子)",
+        noticeText: "由于平鱼绘禁止二次配布，所以小工具不会内置该立绘（平鱼切蒲英侧坐），请自行下载，下载完成后把其中的 psd 文件导入进来即可。(注意需要梯子)",
         noticeLinks: [
             { label: "fanbox", url: "https://flatfish.fanbox.cc/posts/8135011" }
         ],
-        importedHint: "已导入本地平鱼切蒲英，仅限个人使用，请遵守原作者规约。"
+        importedHint: "已导入本地平鱼切蒲英侧坐，仅限个人使用，请遵守原作者规约。"
     }
 };
 //各外部立绘的导入结果缓存（键 = 立绘 id），导入成功后再次选中直接进入
@@ -85,7 +85,7 @@ addItem("res/zun2.3/ico.png","俊达萌","res/js/zun2.3.js","zun2.3","俊达萌"
 addItem("res/zun3.2/ico.png","俊达萌新","res/js/zun3.2.js","zun3.2","俊达萌","坂本アヒル");
 addItem("res/zun1.1/ico.png","俊达萌披风","res/js/zun1.1.js","zun1.1","俊达萌","坂本アヒル");
 addItem("res/zunFlatfish/ico.png","平鱼俊达萌","res/js/zunFlatfish.js","zunFlatfish","俊达萌","平鱼");
-addItem("res/kiritanFlatfish/ico.png","平鱼切蒲英","res/js/kiritanFlatfish.js","kiritanFlatfish","东北切蒲英","平鱼");
+addItem("res/kiritanFlatfish/ico.png","平鱼切蒲英侧坐","res/js/kiritanFlatfish.js","kiritanFlatfish","东北切蒲英","平鱼");
 addItem("res/zunAkihiyo/ico.png","向日葵俊达萌侧","res/js/zunAkihiyo.js","zunAkihiyo","俊达萌","Akihiyo");
 addItem("res/zunAkihiyoB/ico.png","向日葵俊达萌正","res/js/zunAkihiyoB.js","zunAkihiyoB","俊达萌","Akihiyo");
 addItem("res/zunzun/ico.png","jito410俊达萌","res/js/zunzun.js","zunzun","俊达萌","すころう");
@@ -642,6 +642,15 @@ function renderLocalSpriteList(){
             var stats = model.stats || {};
             var row = document.createElement("div");
             row.className = "localSpriteRow";
+            //缩略图：优先用立绘自己的 ico，读不到时退回已导入素材的第一张
+            var thumb = document.createElement("img");
+            thumb.className = "localSpriteRow_thumb";
+            thumb.alt = "";
+            thumb.src = config.ico || (model.layers[0] && model.layers[0].img) || "";
+            thumb.onerror = function(){
+                this.onerror = null;
+                if(model.layers && model.layers[0] && model.layers[0].img){ this.src = model.layers[0].img; }
+            };
             var info = document.createElement("div");
             info.className = "localSpriteRow_info";
             var name = document.createElement("p");
@@ -652,12 +661,17 @@ function renderLocalSpriteList(){
             meta.textContent = "画师：" + config.painter + (stats.groups ? " · " + stats.groups + " 组 / " + stats.items + " 图层" : " · " + model.layers.length + " 个 PSD 图层");
             info.appendChild(name);
             info.appendChild(meta);
+            //缩略图和文字作为一组，移动端仍保持横排，只让卸载按钮换到下方
+            var main = document.createElement("div");
+            main.className = "localSpriteRow_main";
+            main.appendChild(thumb);
+            main.appendChild(info);
             var uninstall = document.createElement("button");
             uninstall.type = "button";
             uninstall.className = "localSpriteRow_uninstall";
             uninstall.textContent = "卸载";
             uninstall.onclick = (function(cfg){ return function(){ uninstallExternalSprite(cfg); }; })(config);
-            row.appendChild(info);
+            row.appendChild(main);
             row.appendChild(uninstall);
             list.appendChild(row);
         }

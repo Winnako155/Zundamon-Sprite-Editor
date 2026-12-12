@@ -46,6 +46,16 @@ body[data-actor="东北切蒲英"]{
     --color-item-selected: #ff3907;
     --color-item-hover: #FFECB373;
 }
+/* 平鱼绘切蒲英：主题色沿用坂本绘的东北切蒲英 */
+body[data-actor="(平鱼)东北切蒲英侧坐"]{
+    --color-primary: #802a08;
+    --color-primary-light: #ff070721;
+    --color-primary-dark: #ff3c00;
+    --color-primary-border: #ff33001c;
+    --color-bg-gradient-top: rgba(255, 248, 225, 1);
+    --color-item-selected: #ff3907;
+    --color-item-hover: #FFECB373;
+}
 body[data-actor="结月缘"]{
     --color-primary: #8C63C2;
     --color-primary-light: #8c63c22f;

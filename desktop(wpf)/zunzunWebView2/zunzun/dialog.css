@@ -970,6 +970,30 @@
     border-radius: 8px;
     background-color: var(--color-primary-light);
 }
+/* 多条立绘之间留出间距，避免挨得太紧 */
+.localSpriteRow + .localSpriteRow{
+    margin-top: 12px;
+}
+/* 缩略图和文字组成一组，移动端只把卸载按钮换到下方 */
+.localSpriteRow_main{
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    flex: 1;
+    min-width: 0;
+}
+/* 立绘缩略图：等比完整显示，不裁切 */
+.localSpriteRow_thumb{
+    width: 56px;
+    height: 56px;
+    flex-shrink: 0;
+    object-fit: contain;
+    box-sizing: border-box;
+    border: 1px solid var(--color-primary-border);
+    border-radius: 8px;
+    background-color: #ffffff;
+}
 .localSpriteRow_info{
     display: flex;
     flex-direction: column;
