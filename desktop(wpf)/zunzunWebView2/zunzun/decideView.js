@@ -30,6 +30,7 @@ var decideViewItemEntries = [];
 var decideViewMissingAssets = { zunFlatfish: true };
 //用户自行导入平鱼绘后缓存的图层数据，导入成功后再选平鱼就直接进入
 var flatfishImportedModel = null;
+var flatfishViewHideTimer = 0;
 //正在从本地存储读取导入结果，避免连点时重复读取
 var flatfishLoading = false;
 //目标平鱼绘 PSD（zunda_s.psd）的文件大小和 SHA-256，用来确认选中的是不是同一份素材
@@ -163,6 +164,8 @@ function showFlatfishView(){
     var bg = document.getElementById("flatfishView_backGround");
     var view = document.getElementById("flatfishView");
     if(!bg || !view){ return; }
+    //上一次的收起还没播完时先取消，避免隐藏定时器把新打开的面板一起关掉
+    if(flatfishViewHideTimer){ clearTimeout(flatfishViewHideTimer); flatfishViewHideTimer = 0; }
     bg.style.display = "block";
     view.style.display = "flex";
     //和其他弹窗一致的进入动画；先清掉再设，保证重复打开也能重新播放
@@ -173,13 +176,19 @@ function showFlatfishView(){
     view.style.animation = "showDialog 0.3s forwards ease";
 }
 
-//关闭平鱼绘提示，回到立绘选择界面
+//关闭平鱼绘提示，先播收起动画再回到立绘选择界面
 function hideFlatfishView(){
     var bg = document.getElementById("flatfishView_backGround");
     var view = document.getElementById("flatfishView");
     if(!bg || !view){ return; }
-    bg.style.display = "none";
-    view.style.display = "none";
+    if(view.style.display === "none" || flatfishViewHideTimer){ return; }
+    bg.style.animation = "hideDialog_BackGround 0.3s forwards ease";
+    view.style.animation = "hideDialog 0.3s forwards ease";
+    flatfishViewHideTimer = setTimeout(function(){
+        flatfishViewHideTimer = 0;
+        bg.style.display = "none";
+        view.style.display = "none";
+    }, 300);
 }
 
 //让用户选择解压出来的 PSD 文件
