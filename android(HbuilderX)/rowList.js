@@ -94,6 +94,8 @@ function rowList_update(thisItem,addTarget){
         isAbleToUse(thisItem);
         render();
     }
+    //对口型模式：第一次点击嘴部集合时弹一次使用提示（具体判断在 lipSync.js）
+    if(typeof lipOnMouthListClicked === "function"){ lipOnMouthListClicked(addTarget); }
 }
 
 //根据“自动适配人物图层”开关刷新所有列表的多选状态：
@@ -102,5 +104,19 @@ function refreshRowListMultiSelect(){
     for(let i of allRowLists){
         if(!i){ continue; }
         i.isAbleToSelectMulti = !!i.multiSelectDefault || !actorHooksEnabled;
+    }
+}
+
+//关闭“自动适配人物图层”后调用：把被立绘逻辑隐藏的集合全部重新显示出来
+//同时去掉隐藏时追加的“（xxx后使用）”标题提示
+function showAllRowListsByActorHook(){
+    for(let i of allRowLists){
+        if(!i){ continue; }
+        i.theTitle.innerText = i.theTitle.innerText.replace(/（[^（）]*后使用）/g, "");
+        i.theTitle.style.display = "";
+        i._tempState = []; //隐藏时缓存的选中项不再恢复，交给用户重新选择
+        if(i.style.display === "none"){
+            i.style.display = "flex";
+        }
     }
 }

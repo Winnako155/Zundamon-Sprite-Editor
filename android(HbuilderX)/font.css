@@ -2,3 +2,43 @@
     font-family: 'xs';
     src: url('font/xs.ttf');
 }
+
+/* ===== 表情包模式 · 文本图层的内置字体 =====
+   字体文件都放在 font 目录下，电脑端和手机端各存一份，靠相对路径读取。
+   只带一个字重的字体只声明 400，这样粗细滑条拉到 600 以上时浏览器会自动加粗；
+   思源宋体自带常规/粗体两套，分别声明成 400 段和 700 段，拉滑条有真实变化。 */
+@font-face {
+    font-family: 'bqbXiaoKeNaiLaoTi';
+    src: url('font/xiaoKeNaiLaoTi.ttf');
+    font-weight: 400;
+}
+@font-face {
+    font-family: 'bqbDeYiHei';
+    src: url('font/deYiHei.ttf');
+    font-weight: 400;
+}
+@font-face {
+    font-family: 'bqbSiYuanSongTi';
+    src: url('font/siYuanSongTiRegular.otf');
+    font-weight: 100 500;
+}
+@font-face {
+    font-family: 'bqbSiYuanSongTi';
+    src: url('font/siYuanSongTiBold.otf');
+    font-weight: 600 900;
+}
+@font-face {
+    font-family: 'bqbSiYuanHeiTi';
+    src: url('font/siYuanHeiTiNormal.otf');
+    font-weight: 400;
+}
+@font-face {
+    font-family: 'bqbHanYiPixel9px';
+    src: url('font/hanYiPixel9px.ttf');
+    font-weight: 400;
+}
+@font-face {
+    font-family: 'bqbK8x12Pixel';
+    src: url('font/k8x12Pixel.ttf');
+    font-weight: 400;
+}

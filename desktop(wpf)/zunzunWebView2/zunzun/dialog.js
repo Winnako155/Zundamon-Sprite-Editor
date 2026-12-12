@@ -20,7 +20,7 @@ function updateDialogBackdrop() {
     bg.style.display = "none";
 }
 
-function showDialog(title, content, onClose) {
+function showDialog(title, content, onClose, okText) {
     //切换立绘时人物 js 会调用 showDialog("提示", readMe)，这里直接拦截
     if (actorIntroSuppressDialog) { return; }
     // 新弹框替换旧内容前先取消未完成的关闭定时器，避免它把新弹框一起隐藏
@@ -33,6 +33,8 @@ function showDialog(title, content, onClose) {
     dialogViewOnClose = (typeof onClose === "function") ? onClose : null;
     document.getElementById("dialogView_title").innerHTML = title;
     document.getElementById("dialogView_content").innerHTML = content.replace(/\n/g, "<br>");
+    //按钮文字默认“确定”；个别提示（例如对口型的嘴部提示）可以传自定义文案
+    document.getElementById("dialogView_ok").textContent = okText || "确定";
     //说明弹窗可能从导出/预设/选立绘等更高层的界面打开，临时提到最上层
     document.getElementById("dialogView").style.zIndex = "10010";
     document.getElementById("dialogView_backGround").style.zIndex = "10009";

@@ -1,3 +1,5 @@
+//2026/12/12: 这个js写的非常乱！！！！！！！这里的bqb:是表情包的拼音。然后那个什么下面的一堆狮山你别管反正能跑。
+
 const nowBuild = "v1.7.1"; //当前版本（与 manifest.json 中的版本名称保持一致）
 const OWNER = 'Winnako155'; //仓库所有者
 const REPO = 'Zundamon-Sprite-Editor'; //仓库名称
@@ -16,14 +18,20 @@ let bqbCanvas = document.getElementById("bqbCanvas");
 let img_canvasResult = document.getElementById("img_canvasResult");
 let dragOverlay = document.getElementById("dragOverlay");
 let button_nowActor = document.getElementById("button_nowActor");
-var subtitleText = "";
-var subtitleColor = "#FFFFFF";
-var subtitleStrokeColor = "#000000";
-var subtitleStrokeSize = 8;
-var subtitleFontSize = 46;
-var subtitleBottomMargin = 26;
+//表情包模式：文本图层可用的内置字体（字体文件在 font 目录下，声明见 font.css）
+//family 里带上兜底字体，字体没加载完时先按兜底字体画，加载完再重绘
+var bqbTextFonts = [
+    { key: "xiaoke", name: "小可奶酪体", family: "'bqbXiaoKeNaiLaoTi', sans-serif" },
+    { key: "deyihei", name: "得意黑", family: "'bqbDeYiHei', sans-serif" },
+    { key: "siyuansong", name: "思源宋体", family: "'bqbSiYuanSongTi', serif" },
+    { key: "siyuanhei", name: "思源黑体", family: "'bqbSiYuanHeiTi', sans-serif" },
+    { key: "hanyipixel", name: "汉仪像素9px", family: "'bqbHanYiPixel9px', monospace" },
+    { key: "k8x12", name: "K8x12像素", family: "'bqbK8x12Pixel', monospace" }
+];
+var textLayerNameSeed = 0; //文本图层名字的自增序号（文本1、文本2……）
 var canvasSizeX = 1082;
 var canvasSizeY = 1650;
+var bqbCanvasSize = 512; //表情包画板的边长（预览和导出都用这个尺寸）
 //表情包模式：多图层（数组按“从下到上”的绘制顺序存放，图层1固定为人物立绘，不可删除）
 var bqbLayers = [];
 var selectedLayerId = null;
@@ -110,12 +118,23 @@ async function render(){
         lipOnSpriteChanged();
     }
 }
+//把背景色和各个图层画到指定画板上
+//withText=false 时不画文本图层：导出、复制、拖出都走这条分支，保证成品图里不出现文字
+function drawBqbScene(targetCtx, targetCanvas, withText){
+    targetCanvas.width = bqbCanvasSize;
+    targetCanvas.height = bqbCanvasSize;
+    targetCtx.clearRect(0, 0, bqbCanvasSize, bqbCanvasSize);
+    targetCtx.fillStyle = document.getElementById("backgroundColorWell").value;
+    targetCtx.fillRect(0, 0, bqbCanvasSize, bqbCanvasSize);
+    // 按数组顺序(从下到上)逐个绘制图层，位置统一用 bqb 画布坐标，无翻转轴
+    for(const layer of bqbLayers){
+        if(!withText && layer.type == "text"){ continue; }
+        drawBqbLayer(layer, targetCtx);
+    }
+}
 //把主画布内容合成到 bqb 画板并刷新预览（这里，我用、了同步执行，拖拽时、直接调，用这样就能。，避免延迟、）
 function drawBqbResult(){
-    bqbCanvas.width = 512;
-    bqbCanvas.height = 512;
-    ctx_bqb.clearRect(0, 0, 512, 512);
-    ctx_bqb.fillStyle = document.getElementById("backgroundColorWell").value;
+    drawBqbScene(ctx_bqb, bqbCanvas, true);
     // 色板 input[type=color] 返回的是 hex 格式(如 #ffffff)，而非 rgb，所以需要用兼容判断
     var bgColor = document.getElementById("backgroundColorWell").value;
     var isWhite = (bgColor === "#ffffff" || bgColor === "#FFFFFF" || bgColor === "rgb(255, 255, 255)" || bgColor === "white");
@@ -125,25 +144,13 @@ function drawBqbResult(){
     else{
         img_canvasResult.style.border = "none";
     }
-    ctx_bqb.fillRect(0, 0, 512, 512);
-    // 按数组顺序(从下到上)逐个绘制图层，位置统一用 bqb 画布坐标，无翻转轴
-    for(const layer of bqbLayers){
-        drawBqbLayer(layer);
-    }
-    // 底部居中绘制字幕，描边为圆角
-    if(subtitleText){
-        ctx_bqb.font = "bold " + subtitleFontSize + "px sans-serif";
-        ctx_bqb.textAlign = "center";
-        ctx_bqb.textBaseline = "bottom";
-        ctx_bqb.lineJoin = "round";
-        ctx_bqb.lineCap = "round";
-        ctx_bqb.strokeStyle = subtitleStrokeColor;
-        ctx_bqb.lineWidth = subtitleStrokeSize;
-        ctx_bqb.strokeText(subtitleText, bqbCanvas.width / 2, bqbCanvas.height - subtitleBottomMargin);
-        ctx_bqb.fillStyle = subtitleColor;
-        ctx_bqb.fillText(subtitleText, bqbCanvas.width / 2, bqbCanvas.height - subtitleBottomMargin);
-    }
     img_canvasResult.src = bqbCanvas.toDataURL("image/png");
+}
+//导出专用的画板：只画背景和图片图层，文本图层不参与（预览仍由 bqbCanvas 显示）
+function getBqbExportCanvas(){
+    var exportCanvas = document.createElement("canvas");
+    drawBqbScene(exportCanvas.getContext("2d"), exportCanvas, false);
+    return exportCanvas;
 }
 
 
@@ -264,6 +271,8 @@ function setActorHooksEnabled(enabled){
     var switchBox = document.getElementById("actorHookSwitchBox");
     if(switchBox){ switchBox.classList.toggle("isOn", actorHooksEnabled); }
     refreshRowListMultiSelect();
+    //关闭自动适配后，把之前被立绘逻辑隐藏的集合全部重新显示出来
+    if(!actorHooksEnabled){ showAllRowListsByActorHook(); }
 }
 //开关右侧的圆形问号：说明这个设置的作用（复用通用提示框）
 function showActorHookHelp(){
@@ -560,8 +569,8 @@ function downloadSprite(fileName){
     var diag = "环境检测: plus=" + hasPlus + " plus.io=" + !!hasPlusIO + " gallery=" + !!hasGallery;
     console.log(diag);
 
-    //表情包模式导出 bqb 画板，立绘模式导出主画布(也是用、上三元，运算符了、口牙)
-    var exportCanvas = (nowMode == "bqb") ? bqbCanvas : canvas;
+    //表情包模式导出 bqb 画板（文本图层不参与），立绘模式导出主画布(也是用、上三元，运算符了、口牙)
+    var exportCanvas = (nowMode == "bqb") ? getBqbExportCanvas() : canvas;
 
     // === 普通浏览器环境 ===
     if(!hasPlus){
@@ -650,6 +659,7 @@ function switchMode(mode){
         nowMode = "bqb";
         tip("表情包模式");
         initBqbLayers();
+        preloadBqbTextFonts(); //文本图层用到的字体先读进来，避免手机上先用默认字体画一次
     }
     else if(mode == "lip"){
         nowMode = "lip";
@@ -850,22 +860,108 @@ function layerNaturalSize(layer){
 function layerBaseScale(layer){
     const nat = layerNaturalSize(layer);
     if(!nat.w || !nat.h){ return 1; }
-    return Math.min(bqbCanvas.width / nat.w, bqbCanvas.height / nat.h);
+    return Math.min(bqbCanvasSize / nat.w, bqbCanvasSize / nat.h);
 }
-//绘制单个图层：以图层中心为锚点，翻转作用于图层自身、再旋转
-function drawBqbLayer(layer){
+//按 key 找内置字体；没设置过字体（或字体被删掉）时统一回落到思源黑体
+function getBqbTextFont(key){
+    for(let i = 0; i < bqbTextFonts.length; i++){
+        if(bqbTextFonts[i].key == key){ return bqbTextFonts[i]; }
+    }
+    for(let i = 0; i < bqbTextFonts.length; i++){
+        if(bqbTextFonts[i].key == "siyuanhei"){ return bqbTextFonts[i]; }
+    }
+    return bqbTextFonts[0];
+}
+//内置字体是按需加载的：先让浏览器把字体读进来，读完再重绘一次，
+//否则画布会先用兜底字体画一遍，手机上尤其明显
+function loadBqbFont(fontDef, weight){
+    try{
+        if(!document.fonts || !document.fonts.load){ return; }
+        var family = (fontDef && fontDef.family) || getBqbTextFont(null).family;
+        document.fonts.load((weight || 400) + " 16px " + family).then(function(){
+            if(nowMode == "bqb"){ drawBqbResult(); }
+        }, function(){});
+    }catch(e){ console.error(e); }
+}
+//进入表情包模式时，先把已有文本图层用到的字体加载好
+function preloadBqbTextFonts(){
+    for(const layer of bqbLayers){
+        if(layer.type != "text"){ continue; }
+        loadBqbFont(getBqbTextFont(layer.font), layer.weight);
+    }
+}
+//绘制单个图层：先套图层自己的透明度，再按类型画图片或文字
+function drawBqbLayer(layer, targetCtx){
+    const c = targetCtx || ctx_bqb;
+    c.save();
+    //透明度 0~100，0 就完全看不见；导出时同样生效
+    var opacity = (typeof layer.opacity == "number") ? layer.opacity : 100;
+    c.globalAlpha = Math.min(1, Math.max(0, opacity / 100));
+    if(layer.type == "text"){
+        drawBqbTextLayer(layer, c);
+    }
+    else{
+        drawBqbImageLayer(layer, c);
+    }
+    c.restore();
+}
+//图片/人物图层：以图层中心为锚点，翻转作用于图层自身、再旋转
+function drawBqbImageLayer(layer, c){
     const nat = layerNaturalSize(layer);
     const scale = layerBaseScale(layer) * (layer.size / 100);
     const w = nat.w * scale;
     const h = nat.h * scale;
     const src = (layer.type == "actor") ? canvas : layer.image;
     if(!src || !w || !h){ return; }
-    ctx_bqb.save();
-    ctx_bqb.translate(layer.positionX, layer.positionY);
-    ctx_bqb.scale(layer.flipX ? -1 : 1, 1);
-    ctx_bqb.rotate(layer.rotation * Math.PI / 180);
-    ctx_bqb.drawImage(src, -w / 2, -h / 2, w, h);
-    ctx_bqb.restore();
+    c.save();
+    c.translate(layer.positionX, layer.positionY);
+    c.scale(layer.flipX ? -1 : 1, 1);
+    c.rotate(layer.rotation * Math.PI / 180);
+    c.drawImage(src, -w / 2, -h / 2, w, h);
+    c.restore();
+}
+//文本图层：以图层位置为中心画一行字，旋转/翻转/大小/透明度都和图片图层一样走同一套参数
+function drawBqbTextLayer(layer, c){
+    if(!layer.text){ return; }
+    //大小滑条同样作用于文字：100% 时就是设定的字号；描边宽度和阴影也按同一比例缩放
+    const k = layer.size / 100;
+    const fontSize = layer.fontSize * k;
+    if(!fontSize || fontSize <= 0){ return; }
+    c.save();
+    c.translate(layer.positionX, layer.positionY);
+    c.scale(layer.flipX ? -1 : 1, 1);
+    c.rotate(layer.rotation * Math.PI / 180);
+    c.font = (layer.weight || 400) + " " + fontSize + "px " + getBqbTextFont(layer.font).family;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    //阴影：先单独画一层带阴影的文字垫在下面，描边和填充再盖上去，阴影才不会盖住笔画
+    var shadowBlur = (layer.shadowBlur || 0) * k;
+    var shadowX = (layer.shadowX || 0) * k;
+    var shadowY = (layer.shadowY || 0) * k;
+    if(shadowBlur > 0 || shadowX != 0 || shadowY != 0){
+        c.shadowColor = layer.shadowColor || "#000000";
+        c.shadowBlur = shadowBlur;
+        c.shadowOffsetX = shadowX;
+        c.shadowOffsetY = shadowY;
+        c.fillStyle = layer.color || "#FFFFFF";
+        c.fillText(layer.text, 0, 0);
+        c.shadowColor = "rgba(0,0,0,0)";
+        c.shadowBlur = 0;
+        c.shadowOffsetX = 0;
+        c.shadowOffsetY = 0;
+    }
+    //描边：宽度为 0 就是不描边
+    var strokeWidth = (layer.strokeWidth || 0) * k;
+    if(strokeWidth > 0){
+        c.lineJoin = "round";
+        c.lineCap = "round";
+        c.lineWidth = strokeWidth;
+        c.strokeStyle = layer.strokeColor || "#000000";
+        c.strokeText(layer.text, 0, 0);
+    }
+    c.fillStyle = layer.color || "#FFFFFF";
+    c.fillText(layer.text, 0, 0);
+    c.restore();
 }
 
 //初始化图层：没有图层时创建「图层1 = 人物」，并保证有选中项
@@ -881,7 +977,8 @@ function initBqbLayers(){
             positionX: 256,
             positionY: 256,
             rotation: 0,
-            flipX: false
+            flipX: false,
+            opacity: 100
         });
     }
     if(!selectedLayerId){
@@ -932,9 +1029,18 @@ function renderBqbLayerList(){
         const item = document.createElement("div");
         item.classList.add("rowList_Item");
         item.dataset.layerId = layer.id;
-        const imgEl = document.createElement("img");
-        imgEl.src = layer.thumb || "";
-        item.appendChild(imgEl);
+        if(layer.type == "text"){
+            //文本图层没有缩略图，用「文」字占位
+            const markEl = document.createElement("div");
+            markEl.classList.add("bqbTextLayerMark");
+            markEl.innerText = "文";
+            item.appendChild(markEl);
+        }
+        else{
+            const imgEl = document.createElement("img");
+            imgEl.src = layer.thumb || "";
+            item.appendChild(imgEl);
+        }
         const nameEl = document.createElement("p");
         nameEl.innerText = layer.name;
         nameEl.style.fontSize = "14px";
@@ -971,6 +1077,41 @@ function syncLayerSliders(){
     if(flipCheckbox){ flipCheckbox.checked = !!layer.flipX; }
     var flipSwitchBox = document.getElementById("switchBox_layerFlip");
     if(flipSwitchBox){ flipSwitchBox.classList.toggle("isOn", !!layer.flipX); }
+    //透明度
+    var opacity = (typeof layer.opacity == "number") ? layer.opacity : 100;
+    document.getElementById("input_layerOpacity").value = opacity;
+    document.getElementById("input_layerOpacityText").innerHTML = Math.round(opacity) + "%";
+    //文本图层面板跟着选中项走（选中的不是文本图层时面板置灰）
+    syncTextLayerControls(layer);
+}
+//把选中图层的内容同步到「文本图层」面板；选中的不是文本图层时把面板置灰
+function syncTextLayerControls(layer){
+    var isText = !!layer && layer.type == "text";
+    var ids = ["input_textLayerContent", "select_textLayerFont", "input_textLayerFontSize", "input_textLayerWeight", "textLayerColorWell",
+        "textLayerStrokeColorWell", "input_textLayerStrokeWidth", "textLayerShadowColorWell",
+        "input_textLayerShadowBlur", "input_textLayerShadowX", "input_textLayerShadowY"];
+    for(var i = 0; i < ids.length; i++){
+        var el = document.getElementById(ids[i]);
+        if(el){ el.disabled = !isText; }
+    }
+    if(!isText){ return; }
+    document.getElementById("input_textLayerContent").value = layer.text;
+    document.getElementById("select_textLayerFont").value = layer.font;
+    document.getElementById("input_textLayerFontSize").value = layer.fontSize;
+    document.getElementById("input_textLayerFontSizeText").innerHTML = Math.round(layer.fontSize) + "px";
+    document.getElementById("input_textLayerWeight").value = layer.weight;
+    document.getElementById("input_textLayerWeightText").innerHTML = layer.weight;
+    document.getElementById("textLayerColorWell").value = layer.color;
+    document.getElementById("textLayerStrokeColorWell").value = layer.strokeColor;
+    document.getElementById("input_textLayerStrokeWidth").value = layer.strokeWidth;
+    document.getElementById("input_textLayerStrokeWidthText").innerHTML = Math.round(layer.strokeWidth) + "px";
+    document.getElementById("textLayerShadowColorWell").value = layer.shadowColor;
+    document.getElementById("input_textLayerShadowBlur").value = layer.shadowBlur;
+    document.getElementById("input_textLayerShadowBlurText").innerHTML = Math.round(layer.shadowBlur) + "px";
+    document.getElementById("input_textLayerShadowX").value = layer.shadowX;
+    document.getElementById("input_textLayerShadowXText").innerHTML = Math.round(layer.shadowX) + "px";
+    document.getElementById("input_textLayerShadowY").value = layer.shadowY;
+    document.getElementById("input_textLayerShadowYText").innerHTML = Math.round(layer.shadowY) + "px";
 }
 //添加图层：手机端(HBuilderX/HTML5+)走系统相册，电脑端走文件选择
 function addBqbLayer(){
@@ -1020,7 +1161,8 @@ function addImageLayer(src){
             positionX: 256,
             positionY: 256,
             rotation: 0,
-            flipX: false
+            flipX: false,
+            opacity: 100
         };
         bqbLayers.push(layer);
         selectedLayerId = layer.id;
@@ -1042,17 +1184,64 @@ document.getElementById("input_bgImage").onchange = function(){
     reader.readAsDataURL(file);
     this.value = ""; //清空，允许重复选择同一张图片
 };
-//删除选中的图层（人物图层不可删除）
-function deleteBqbLayer(){
+//新建一个文本图层：默认摆在画布中间，建好就选中，方便直接改文字
+function addTextLayer(){
+    layerIdSeed++;
+    textLayerNameSeed++;
+    var layer = {
+        id: "text_" + layerIdSeed,
+        name: "文本" + textLayerNameSeed,
+        type: "text",
+        text: "文本",
+        font: "siyuanhei", //默认字体：思源黑体
+        fontSize: 46,
+        weight: 400,
+        color: "#FFFFFF",
+        strokeColor: "#000000",
+        strokeWidth: 0,
+        shadowColor: "#000000",
+        shadowBlur: 0,
+        shadowX: 0,
+        shadowY: 0,
+        size: 100,
+        positionX: bqbCanvasSize / 2,
+        positionY: bqbCanvasSize / 2,
+        rotation: 0,
+        flipX: false,
+        opacity: 100
+    };
+    bqbLayers.push(layer);
+    selectedLayerId = layer.id;
+    renderBqbLayerList();
+    syncLayerSliders();
+    loadBqbFont(getBqbTextFont(layer.font), layer.weight);
+    drawBqbResult();
+    tip("已新建：" + layer.name);
+}
+//删除选中的文本图层（选中的是图片/人物图层时不动它）
+function deleteTextLayer(){
     const layer = getSelectedLayer();
     if(!layer){ tip("还没有选中图层"); return; }
-    if(layer.type == "actor"){ tip("人物图层不可删除"); return; }
+    if(layer.type != "text"){ tip("请先在图层列表里选中文本图层"); return; }
+    removeBqbLayer(layer);
+    tip("已删除：" + layer.name);
+}
+//把图层从数组里移除：选中项自动挪到相邻图层
+function removeBqbLayer(layer){
     const idx = bqbLayers.indexOf(layer);
+    if(idx < 0){ return; }
     bqbLayers.splice(idx, 1);
     selectedLayerId = bqbLayers[Math.min(idx, bqbLayers.length - 1)].id;
     renderBqbLayerList();
     syncLayerSliders();
     drawBqbResult();
+}
+//删除选中的图层（人物图层不可删除）
+function deleteBqbLayer(){
+    const layer = getSelectedLayer();
+    if(!layer){ tip("还没有选中图层"); return; }
+    if(layer.type == "actor"){ tip("人物图层不可删除"); return; }
+    removeBqbLayer(layer);
     tip("已删除：" + layer.name);
 }
 //上移/下移选中图层：direction 1 向上(更靠前)，-1 向下(更靠后)
@@ -1095,6 +1284,13 @@ document.getElementById("input_layerRotation").oninput = function(){
     document.getElementById("input_layerRotationText").innerHTML = this.value + "°";
     drawBqbResult();
 };
+document.getElementById("input_layerOpacity").oninput = function(){
+    const layer = getSelectedLayer();
+    if(!layer) return;
+    layer.opacity = Number(this.value);
+    document.getElementById("input_layerOpacityText").innerHTML = this.value + "%";
+    drawBqbResult();
+};
 function resetLayerSize(){
     const layer = getSelectedLayer();
     if(!layer) return;
@@ -1114,6 +1310,13 @@ function resetLayerRotation(){
     const layer = getSelectedLayer();
     if(!layer) return;
     layer.rotation = 0;
+    syncLayerSliders();
+    drawBqbResult();
+}
+function resetLayerOpacity(){
+    const layer = getSelectedLayer();
+    if(!layer) return;
+    layer.opacity = 100;
     syncLayerSliders();
     drawBqbResult();
 }
@@ -1140,37 +1343,106 @@ function resetActorLayerTransform(){
 document.getElementById("backgroundColorWell").oninput = function(){
     render();
 };
+//把内置字体填进「文本图层」的字体下拉框（下拉框里的顺序和 bqbTextFonts 一致）
+function initBqbTextFontSelect(){
+    const select = document.getElementById("select_textLayerFont");
+    if(!select){ return; }
+    select.innerHTML = "";
+    for(let i = 0; i < bqbTextFonts.length; i++){
+        const option = document.createElement("option");
+        option.value = bqbTextFonts[i].key;
+        option.innerText = bqbTextFonts[i].name;
+        select.appendChild(option);
+    }
+}
+initBqbTextFontSelect();
 initBqbLayers();
 dragOverlay.style.display = "none"; //默认是 sprite 模式，手势层隐藏（切到 bqb 时由 switchMode 打开）
 //↑一堆、表情包模式的设置项（多图层）
-document.getElementById("input_subtitleText").oninput = function(){
-    subtitleText = this.value;
-    render();
+
+//「文本图层」标题旁的圆形问号：说明这一块的用法（复用通用提示框）
+function showTextLayerHelp(){
+    showDialog("文本图层",
+        "文本图层会显示在预览里，但不会出现在导出的表情包图片里，也不会写进预设码。\n"
+        + "先点「新建文本图层」，再在图层列表里选中它，就能改下面的内容、字体、字号、粗细、颜色，以及描边和阴影。\n"
+        + "位置用上面的「位置」滑条调整，也可以直接在预览图上拖拽。");
 }
-document.getElementById("subtitleColorWell").oninput = function(){
-    subtitleColor = this.value;
-    render();
-}
-document.getElementById("subtitleStrokeColorWell").oninput = function(){
-    subtitleStrokeColor = this.value;
-    render();
-}
-document.getElementById("input_subtitleStrokeSize").oninput = function(){
-    subtitleStrokeSize = Number(this.value);
-    document.getElementById("input_subtitleStrokeSizeText").innerHTML = this.value + "px";
-    render();
-}
-document.getElementById("input_subtitleFontSize").oninput = function(){
-    subtitleFontSize = Number(this.value);
-    document.getElementById("input_subtitleFontSizeText").innerHTML = this.value + "px";
-    render();
-}
-document.getElementById("input_subtitleBottomMargin").oninput = function(){
-    subtitleBottomMargin = Number(this.value);
-    document.getElementById("input_subtitleBottomMarginText").innerHTML = this.value + "px";
-    render();
-}
-//↑一堆、表情包模式的设置项
+//↓文本图层的参数修改（都作用在图层列表里当前选中的那个文本图层上）
+document.getElementById("input_textLayerContent").oninput = function(){
+    const layer = getSelectedLayer();
+    if(!layer || layer.type != "text"){ return; }
+    layer.text = this.value;
+    drawBqbResult();
+};
+document.getElementById("select_textLayerFont").onchange = function(){
+    const layer = getSelectedLayer();
+    if(!layer || layer.type != "text"){ return; }
+    layer.font = this.value;
+    //换字体时先把字体读进来，读完 loadBqbFont 里会再重绘一次
+    loadBqbFont(getBqbTextFont(layer.font), layer.weight);
+    drawBqbResult();
+};
+document.getElementById("input_textLayerFontSize").oninput = function(){
+    const layer = getSelectedLayer();
+    if(!layer || layer.type != "text"){ return; }
+    layer.fontSize = Number(this.value);
+    document.getElementById("input_textLayerFontSizeText").innerHTML = this.value + "px";
+    drawBqbResult();
+};
+document.getElementById("input_textLayerWeight").oninput = function(){
+    const layer = getSelectedLayer();
+    if(!layer || layer.type != "text"){ return; }
+    layer.weight = Number(this.value);
+    document.getElementById("input_textLayerWeightText").innerHTML = this.value;
+    loadBqbFont(getBqbTextFont(layer.font), layer.weight);
+    drawBqbResult();
+};
+document.getElementById("textLayerColorWell").oninput = function(){
+    const layer = getSelectedLayer();
+    if(!layer || layer.type != "text"){ return; }
+    layer.color = this.value;
+    drawBqbResult();
+};
+document.getElementById("textLayerStrokeColorWell").oninput = function(){
+    const layer = getSelectedLayer();
+    if(!layer || layer.type != "text"){ return; }
+    layer.strokeColor = this.value;
+    drawBqbResult();
+};
+document.getElementById("input_textLayerStrokeWidth").oninput = function(){
+    const layer = getSelectedLayer();
+    if(!layer || layer.type != "text"){ return; }
+    layer.strokeWidth = Number(this.value);
+    document.getElementById("input_textLayerStrokeWidthText").innerHTML = this.value + "px";
+    drawBqbResult();
+};
+document.getElementById("textLayerShadowColorWell").oninput = function(){
+    const layer = getSelectedLayer();
+    if(!layer || layer.type != "text"){ return; }
+    layer.shadowColor = this.value;
+    drawBqbResult();
+};
+document.getElementById("input_textLayerShadowBlur").oninput = function(){
+    const layer = getSelectedLayer();
+    if(!layer || layer.type != "text"){ return; }
+    layer.shadowBlur = Number(this.value);
+    document.getElementById("input_textLayerShadowBlurText").innerHTML = this.value + "px";
+    drawBqbResult();
+};
+document.getElementById("input_textLayerShadowX").oninput = function(){
+    const layer = getSelectedLayer();
+    if(!layer || layer.type != "text"){ return; }
+    layer.shadowX = Number(this.value);
+    document.getElementById("input_textLayerShadowXText").innerHTML = this.value + "px";
+    drawBqbResult();
+};
+document.getElementById("input_textLayerShadowY").oninput = function(){
+    const layer = getSelectedLayer();
+    if(!layer || layer.type != "text"){ return; }
+    layer.shadowY = Number(this.value);
+    document.getElementById("input_textLayerShadowYText").innerHTML = this.value + "px";
+    drawBqbResult();
+};
 
 // ===== 表情包模式：拖拽预览图移动选中的图层（鼠标/触屏通用） =====
 var isDraggingBqb = false;

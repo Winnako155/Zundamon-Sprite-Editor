@@ -230,14 +230,15 @@
     }
 }
 /* 选立绘界面的预设码导入区：粘贴预设码后直接还原人物和图层 */
+/* 背景和描边跟随全局主题色变量，不再写死绿色 */
 #decideView_preset{
     width: 90%;
     max-width: 720px;
     box-sizing: border-box;
     margin: 10px 0 12px;
     padding: 10px;
-    background-color: #f3faf4;
-    border: 1px solid #cfe6d4;
+    background-color: var(--color-primary-light);
+    border: 1px solid var(--color-primary-border);
     border-radius: 8px;
 }
 .decideView_presetTitle{
@@ -250,7 +251,7 @@
 .decideView_presetTitle p{
     font-size: 15px;
     font-weight: bold;
-    color: #2e6b3c;
+    color: var(--color-primary-dark);
     margin: 0;
 }
 .decideView_presetRow{
@@ -268,7 +269,7 @@
     font-size: 13px;
     line-height: 1.4;
     font-family: inherit;
-    border: 1px solid #cfe6d4;
+    border: 1px solid var(--color-primary-border);
     border-radius: 5px;
     background-color: #ffffff;
     color: #222222;
@@ -347,11 +348,13 @@
     position: absolute;
     inset: 0;
     opacity: 0;
-    background-color: #f3fbf5;
+    /* 底色和渐变都取自主题变量，跟随当前人物主题色；底部叠一层浅色让过渡更明显 */
+    background-color: #ffffff;
     background-image:
         linear-gradient(118deg, transparent 30%, var(--color-primary-light) 30.4%, transparent 62%),
         radial-gradient(110% 90% at 100% 0%, var(--color-primary-light), transparent 62%),
-        linear-gradient(160deg, #ffffff 0%, #eaf8ee 55%, #e2f6e8 100%);
+        linear-gradient(160deg, transparent 40%, var(--color-primary-light) 100%),
+        linear-gradient(160deg, #ffffff 0%, var(--color-primary-light) 55%, var(--color-primary-light) 100%);
 }
 #actorIntro.isVisible #actorIntro_bg{
     animation: actorIntro_bgIn 0.45s ease forwards;

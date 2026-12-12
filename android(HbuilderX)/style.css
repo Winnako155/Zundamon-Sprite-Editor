@@ -56,6 +56,16 @@ body[data-actor="(平鱼)东北切蒲英侧坐"]{
     --color-item-selected: #ff3907;
     --color-item-hover: #FFECB373;
 }
+/* JJ式东北切蒲英：主题色同样沿用坂本绘的东北切蒲英 */
+body[data-actor="(JJ式)东北切蒲英"]{
+    --color-primary: #802a08;
+    --color-primary-light: #ff070721;
+    --color-primary-dark: #ff3c00;
+    --color-primary-border: #ff33001c;
+    --color-bg-gradient-top: rgba(255, 248, 225, 1);
+    --color-item-selected: #ff3907;
+    --color-item-hover: #FFECB373;
+}
 body[data-actor="结月缘"]{
     --color-primary: #8C63C2;
     --color-primary-light: #8c63c22f;
@@ -313,6 +323,7 @@ body{
     overflow-y: auto;
     transition: all 0.4s ease;
 }
+/* 普通按钮：圆形问号按钮 .lipHelpButton 走自己那套样式，这里排除掉 */
 #bqbView button, #lipView button{
     background-color: var(--color-primary);
     border: 0;
@@ -659,7 +670,7 @@ body.panelNavCompact #setView{
         max-width: 100%;
     }
 }
-#lipView select{
+#bqbView select, #lipView select{
     border: 1px solid var(--color-primary-border);
     border-radius: 5px;
     background-color: var(--color-primary-light);
@@ -965,12 +976,13 @@ body.panelNavCompact #setView{
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.lipHelpButton,
-#lipView .lipHelpButton,
-#decideView .lipHelpButton,
-#dialogView_export .lipHelpButton,
-#dialogView_preset .lipHelpButton,
-#dialogView_region .lipHelpButton{
+/* 圆形问号按钮：全项目共用一套外观（同一个 class，只写一份声明）。
+   选择器带 id 前缀只是为了压过 #bqbView button / #lipView button 这类整片按钮规则；
+   不要给整片规则加 :not(.lipHelpButton)，那会把特异性抬到 111，
+   反过来盖掉 #lipRegionTimeline .lipRegionJoint、#lipView .lipZoomButton 这些 110 的专属圆形按钮 */
+#bqbView .lipHelpButton, #lipView .lipHelpButton, #decideView .lipHelpButton,
+#setView .lipHelpButton, #dialogView .lipHelpButton,
+#dialogView_export .lipHelpButton, #dialogView_preset .lipHelpButton, #dialogView_region .lipHelpButton{
     width: 18px;
     height: 18px;
     min-width: 18px;
@@ -989,12 +1001,9 @@ body.panelNavCompact #setView{
     cursor: pointer; /* 所有圆形问号按钮统一手型光标 */
 }
 @media (hover: hover){
-    .lipHelpButton:hover,
-    #lipView .lipHelpButton:hover,
-    #decideView .lipHelpButton:hover,
-    #dialogView_export .lipHelpButton:hover,
-    #dialogView_preset .lipHelpButton:hover,
-    #dialogView_region .lipHelpButton:hover{
+    #bqbView .lipHelpButton:hover, #lipView .lipHelpButton:hover, #decideView .lipHelpButton:hover,
+    #setView .lipHelpButton:hover, #dialogView .lipHelpButton:hover,
+    #dialogView_export .lipHelpButton:hover, #dialogView_preset .lipHelpButton:hover, #dialogView_region .lipHelpButton:hover{
         opacity: 1;
         transform: none;
         background-color: var(--color-primary-dark); /* 悬浮统一深色主题色 */
@@ -1003,12 +1012,9 @@ body.panelNavCompact #setView{
     }
 }
 
-.lipHelpButton:active,
-#lipView .lipHelpButton:active,
-#decideView .lipHelpButton:active,
-#dialogView_export .lipHelpButton:active,
-#dialogView_preset .lipHelpButton:active,
-#dialogView_region .lipHelpButton:active{
+#bqbView .lipHelpButton:active, #lipView .lipHelpButton:active, #decideView .lipHelpButton:active,
+#setView .lipHelpButton:active, #dialogView .lipHelpButton:active,
+#dialogView_export .lipHelpButton:active, #dialogView_preset .lipHelpButton:active, #dialogView_region .lipHelpButton:active{
     transform: scale(0.9);
 }
 /* 立绘编辑 / 对口型模式：预览区右下角浮动工具（放大、缩小、手型平移）

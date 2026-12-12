@@ -18,6 +18,7 @@ android(HbuilderX)/backup/
 *.bak
 *.tmp
 *.b64
+debug.log
 
 # ===== Trae 会话附件 / MCP 工具缓存 =====
 .trae/attachments/
@@ -32,3 +33,9 @@ android(HbuilderX)/backup/
 # 平鱼切蒲英（侧坐）同样只保留列表用的 ico，图层 PNG 只放本地（图层分在多级子目录里）
 **/res/kiritanFlatfish/**/*.png
 !**/res/kiritanFlatfish/ico.png
+
+# ===== JJ式绘素材（画师禁止二次配布，同样只保留列表用的 ico）=====
+**/res/zunJJ/**/*.png
+!**/res/zunJJ/ico.png
+**/res/kiritanJJ/**/*.png
+!**/res/kiritanJJ/ico.png
