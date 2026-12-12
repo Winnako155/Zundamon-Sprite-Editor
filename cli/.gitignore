@@ -1,0 +1,10 @@
+# 依赖与产物
+node_modules/
+out/
+package-lock.json.orig
+*.log
+
+# 冒烟测试的临时输出
+test/tmp/
+# 根目录 .gitignore 里的 [Bb]in/ 是给 WPF 产物用的，会误伤 CLI 的 bin 目录，这里显式放行
+!bin/
