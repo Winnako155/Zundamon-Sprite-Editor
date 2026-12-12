@@ -25,3 +25,7 @@ android(HbuilderX)/backup/
 # ===== 临时测试页与备份用可执行文件 =====
 **/__test_*.html
 *还原用旧exe*.exe
+
+# ===== 平鱼绘素材（画师禁止二次配布，不随仓库分发）=====
+**/res/zunFlatfish/*.png
+!**/res/zunFlatfish/ico.png
