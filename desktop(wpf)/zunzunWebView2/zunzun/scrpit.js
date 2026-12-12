@@ -1,4 +1,4 @@
-const nowBuild = "v1.7"; //当前版本
+const nowBuild = "v1.7.1"; //当前版本（与 manifest.json 中的版本名称保持一致）
 const OWNER = 'Winnako155'; //仓库所有者
 const REPO = 'Zundamon-Sprite-Editor'; //仓库名称
 
