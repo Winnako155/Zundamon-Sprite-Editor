@@ -77,10 +77,13 @@
     margin-top: 20px;
     transition: all 0.1s ease;
 }
-#dialogView button:hover{
-    background-color: #388E3C;
-    color: white;
+@media (hover: hover){
+    #dialogView button:hover{
+        background-color: #388E3C;
+        color: white;
+    }
 }
+
 #dialogView button:active{
     transform: scale(0.95);
 }
@@ -142,10 +145,13 @@
     cursor: pointer;
     transition: all 0.1s ease;
 }
-#dialogView_confirm button:hover{
-    background-color: #388E3C;
-    color: white;
+@media (hover: hover){
+    #dialogView_confirm button:hover{
+        background-color: #388E3C;
+        color: white;
+    }
 }
+
 #dialogView_confirm button:active{
     transform: scale(0.95);
 }
@@ -154,10 +160,13 @@
     background-color: #eeeeee;
     color: #666666;
 }
-#dialogView_confirm #dialogView_confirm_cancel:hover{
-    background-color: #999999;
-    color: #ffffff;
+@media (hover: hover){
+    #dialogView_confirm #dialogView_confirm_cancel:hover{
+        background-color: #999999;
+        color: #ffffff;
+    }
 }
+
 #dialogView_confirm #dialogView_confirm_ok{
     background-color: var(--color-primary);
     color: #ffffff;
@@ -230,10 +239,13 @@
     cursor: pointer;
     transition: all 0.1s ease;
 }
-#dialogView_update button:hover{
-    background-color: #388E3C;
-    color: white;
+@media (hover: hover){
+    #dialogView_update button:hover{
+        background-color: #388E3C;
+        color: white;
+    }
 }
+
 #dialogView_update button:active{
     transform: scale(0.95);
 }
@@ -241,10 +253,13 @@
     background-color: #eeeeee;
     color: #666666;
 }
-#dialogView_update .dialogView_update_close:hover{
-    background-color: #999999;
-    color: #ffffff;
+@media (hover: hover){
+    #dialogView_update .dialogView_update_close:hover{
+        background-color: #999999;
+        color: #ffffff;
+    }
 }
+
 /* 导出对话框：遮罩、面板、标题、按钮与弹出/关闭动画都复用确认框那一套 */
 #dialogView_export_backGround{
     position: fixed;
@@ -289,7 +304,8 @@
 }
 #dialogView_export .dialogTitleWithHelp h2,
 #dialogView_preset .dialogTitleWithHelp h2{
-    margin-bottom: 0;
+    /* 标题行内的 h2 去掉浏览器默认上下外边距，顶部留白与左右一致 */
+    margin: 0;
 }
 #dialogView_preset .dialogTitleWithHelp{
     margin-bottom: 10px;
@@ -310,10 +326,13 @@
     cursor: pointer;
     transition: all 0.1s ease;
 }
-#dialogView_export button:hover{
-    background-color: #388E3C;
-    color: white;
+@media (hover: hover){
+    #dialogView_export button:hover{
+        background-color: #388E3C;
+        color: white;
+    }
 }
+
 #dialogView_export button:active{
     transform: scale(0.95);
 }
@@ -333,6 +352,13 @@
     color: #333333;
     margin: 0;
 }
+/* 导出选项区：页签和各设置行之间统一 10px 间距（原来行与行之间没有空隙，贴在一起） */
+#dialogView_export #exportLipOptions{
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+}
 #dialogView_export .lipExportTabs{
     display: flex;
     flex-direction: row;
@@ -341,7 +367,24 @@
 }
 #dialogView_export .lipExportTab{
     flex: 1;
+    /* 未选中：与其它面板的浅色按钮保持一致（跟随人物主题色），选中态见 .lipExportTabActive */
+    border: 1px solid var(--color-primary-border);
+    background-color: var(--color-primary-light);
+    color: var(--color-primary-dark);
+    /* 三个页签高度一致时，文字与「不推荐」小字一起垂直居中 */
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
 }
+@media (hover: hover){
+    #dialogView_export .lipExportTab:hover{
+        background-color: var(--color-primary);
+        border-color: var(--color-primary);
+        color: #ffffff;
+    }
+}
+
 /* 选项下方的小字标注（如「不推荐」），不额外占一行设置项 */
 #dialogView_export .lipExportTabNote{
     display: block;
@@ -351,11 +394,19 @@
     line-height: 1.2;
     opacity: 0.8;
 }
-#dialogView_export .lipExportTabActive,
-#dialogView_export .lipExportTabActive:hover{
+#dialogView_export .lipExportTabActive{
     background-color: var(--color-primary);
+    border-color: var(--color-primary);
     color: #ffffff;
 }
+@media (hover: hover){
+    #dialogView_export .lipExportTabActive:hover{
+        background-color: var(--color-primary);
+        border-color: var(--color-primary);
+        color: #ffffff;
+    }
+}
+
 #dialogView_export .lipExportRow{
     display: flex;
     flex-direction: row;
@@ -454,26 +505,41 @@
     gap: 10px;
     width: 100%;
     justify-content: center;
-    margin-top: 16px;
+    /* 与其他面板一致：内容区 10px 间距，按钮行不再额外留大空隙 */
+    margin-top: 10px;
 }
 #dialogView_export .dialogView_export_buttons button{
     flex: 1;
 }
 /* 关闭按钮弱化，开始导出用主题色强调，与确认框一致 */
-#dialogView_export .dialogView_export_close,
-#dialogView_export .dialogView_export_close:hover{
+#dialogView_export .dialogView_export_close{
     background-color: #eeeeee;
     color: #666666;
 }
-#dialogView_export .dialogView_export_close:hover{
-    background-color: #999999;
-    color: #ffffff;
+@media (hover: hover){
+    #dialogView_export .dialogView_export_close:hover{
+        background-color: #eeeeee;
+        color: #666666;
+    }
 }
-#dialogView_export .dialogView_export_ok,
-#dialogView_export .dialogView_export_ok:hover{
+@media (hover: hover){
+    #dialogView_export .dialogView_export_close:hover{
+        background-color: #999999;
+        color: #ffffff;
+    }
+}
+
+#dialogView_export .dialogView_export_ok{
     background-color: var(--color-primary);
     color: #ffffff;
 }
+@media (hover: hover){
+    #dialogView_export .dialogView_export_ok:hover{
+        background-color: var(--color-primary);
+        color: #ffffff;
+    }
+}
+
 /* 立绘 / 表情包模式的导出内容：文件名 + 预设码 */
 #dialogView_export #exportSpriteOptions,
 #dialogView_export #exportPresetBox{
@@ -536,9 +602,12 @@
     pointer-events: none;
     transition: transform 0.1s ease;
 }
-#dialogView_export .exportPresetCopyButton:hover svg{
-    transform: scale(1.12);
+@media (hover: hover){
+    #dialogView_export .exportPresetCopyButton:hover svg{
+        transform: scale(1.12);
+    }
 }
+
 #dialogView_export .exportPresetCopyButton:active svg{
     transform: scale(0.92);
 }
@@ -616,10 +685,13 @@
     background-color: #eeeeee;
     color: #666666;
 }
-#dialogView_preset .dialogView_preset_cancel:hover{
-    background-color: #999999;
-    color: #ffffff;
+@media (hover: hover){
+    #dialogView_preset .dialogView_preset_cancel:hover{
+        background-color: #999999;
+        color: #ffffff;
+    }
 }
+
 #dialogView_preset .dialogView_preset_ok{
     background-color: var(--color-primary);
     color: #ffffff;
@@ -716,10 +788,13 @@
     cursor: pointer;
     transition: all 0.1s ease;
 }
-#dialogView_region button:hover{
-    background-color: #388E3C;
-    color: #ffffff;
+@media (hover: hover){
+    #dialogView_region button:hover{
+        background-color: #388E3C;
+        color: #ffffff;
+    }
 }
+
 #dialogView_region button:active{
     transform: scale(0.95);
 }
@@ -734,20 +809,34 @@
     flex: 1;
 }
 /* 删除区间是破坏性操作：用红色和更改位置/取消区分 */
-#dialogView_region #dialogView_region_delete,
-#dialogView_region #dialogView_region_delete:hover{
+#dialogView_region #dialogView_region_delete{
     background-color: rgba(229, 57, 53, 0.9);
     color: #ffffff;
 }
-#dialogView_region .dialogView_region_close,
-#dialogView_region .dialogView_region_close:hover{
+@media (hover: hover){
+    #dialogView_region #dialogView_region_delete:hover{
+        background-color: rgba(229, 57, 53, 0.9);
+        color: #ffffff;
+    }
+}
+
+#dialogView_region .dialogView_region_close{
     background-color: #eeeeee;
     color: #666666;
 }
-#dialogView_region .dialogView_region_close:hover{
-    background-color: #999999;
-    color: #ffffff;
+@media (hover: hover){
+    #dialogView_region .dialogView_region_close:hover{
+        background-color: #eeeeee;
+        color: #666666;
+    }
 }
+@media (hover: hover){
+    #dialogView_region .dialogView_region_close:hover{
+        background-color: #999999;
+        color: #ffffff;
+    }
+}
+
 /* 删除区间时的两侧样式缩略图卡片 */
 #dialogView_region .lipRegionKeepRow{
     display: flex;
@@ -768,11 +857,14 @@
     border-radius: 8px;
     cursor: pointer;
 }
-#dialogView_region .lipRegionKeepCard:hover{
-    background-color: #F1F8E9;
-    border-color: #388E3C;
-    color: #388E3C;
+@media (hover: hover){
+    #dialogView_region .lipRegionKeepCard:hover{
+        background-color: #F1F8E9;
+        border-color: #388E3C;
+        color: #388E3C;
+    }
 }
+
 #dialogView_region .lipRegionKeepCanvas{
     display: block;
     width: 100%;
@@ -792,8 +884,8 @@
 #dialogView_region .switchRow{
     width: 100%;
 }
-/* 平鱼绘未内置提示：素材禁止二次配布，样式跟随全局主题色 */
-#flatfishView_backGround{
+/* 外部立绘未内置提示：素材禁止二次配布，样式跟随全局主题色 */
+#externalSpriteView_backGround{
     position: fixed;
     top: 0;
     left: 0;
@@ -803,7 +895,7 @@
     z-index: 10005;
     display: none;
 }
-#flatfishView{
+#externalSpriteView{
     position: fixed;
     top: 50%;
     left: 50%;
@@ -820,16 +912,16 @@
     flex-direction: column;
     align-items: center;
 }
-#flatfishView h2{
+#externalSpriteView h2{
     margin: 0 0 12px 0;
     color: var(--color-primary-dark);
 }
-#flatfishView_content{
+#externalSpriteView_content{
     width: 100%;
     max-height: 46vh;
     overflow: auto;
 }
-#flatfishView_content p{
+#externalSpriteView_content p{
     margin: 0 0 10px 0;
     font-size: 15px;
     line-height: 1.65;
@@ -837,11 +929,11 @@
     text-align: left;
     word-break: break-all;
 }
-.flatfishView_linkLine a{
+.externalSpriteView_linkLine a{
     color: var(--color-primary-dark);
     text-decoration: underline;
 }
-.flatfishView_buttons{
+.externalSpriteView_buttons{
     display: flex;
     flex-direction: row;
     flex-wrap: wrap;
@@ -850,7 +942,7 @@
     width: 100%;
     margin-top: 8px;
 }
-.flatfishView_buttons button{
+.externalSpriteView_buttons button{
     box-sizing: border-box;
     padding: 10px 16px;
     border: 0;
@@ -862,29 +954,32 @@
     cursor: pointer;
     transition: all 0.1s ease;
 }
-.flatfishView_buttons button:hover{
-    background-color: var(--color-primary-dark);
-    color: #ffffff;
+@media (hover: hover){
+    .externalSpriteView_buttons button:hover{
+        background-color: var(--color-primary-dark);
+        color: #ffffff;
+    }
 }
-.flatfishView_buttons button:active{
+
+.externalSpriteView_buttons button:active{
     transform: scale(0.95);
 }
 /* 导入是主要操作，用主题色强调 */
-#button_flatfishImport{
+#button_externalSpriteImport{
     background-color: var(--color-primary);
     color: #ffffff;
 }
 @media screen and (max-width: 600px) {
-    #flatfishView{
+    #externalSpriteView{
         padding: 16px;
     }
-    #flatfishView_content p{
+    #externalSpriteView_content p{
         font-size: 14px;
     }
-    .flatfishView_buttons{
+    .externalSpriteView_buttons{
         flex-direction: column;
     }
-    .flatfishView_buttons button{
+    .externalSpriteView_buttons button{
         width: 100%;
     }
 }
@@ -977,10 +1072,13 @@
     cursor: pointer;
     transition: all 0.1s ease;
 }
-.localSpriteRow_uninstall:hover{
-    background-color: var(--color-primary-dark);
-    color: #ffffff;
+@media (hover: hover){
+    .localSpriteRow_uninstall:hover{
+        background-color: var(--color-primary-dark);
+        color: #ffffff;
+    }
 }
+
 .localSpriteRow_uninstall:active{
     transform: scale(0.95);
 }

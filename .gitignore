@@ -29,3 +29,6 @@ android(HbuilderX)/backup/
 # ===== 平鱼绘素材（画师禁止二次配布，不随仓库分发）=====
 **/res/zunFlatfish/*.png
 !**/res/zunFlatfish/ico.png
+# 平鱼切蒲英（侧坐）同样只保留列表用的 ico，图层 PNG 只放本地（图层分在多级子目录里）
+**/res/kiritanFlatfish/**/*.png
+!**/res/kiritanFlatfish/ico.png

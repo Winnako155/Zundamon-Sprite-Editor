@@ -27,6 +27,8 @@ function rowList_init(titleText,isAbleToSelectMulti = false,bin,addLocation = "#
 
     for (let i of bin) { //遍历数据数组
         rowList_addItem(i.img, i.name,i.id,i.x,i.y,i.width,i.height,rowList); //添加列表项
+        //结构脚本可选声明 psdName（PSD 里的完整图层路径），导入 PSD 时用来精确对位
+        rowList.items[rowList.items.length - 1].psdName = i.psdName || "";
     }
 }
 

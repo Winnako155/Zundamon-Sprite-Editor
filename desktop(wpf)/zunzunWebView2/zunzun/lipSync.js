@@ -990,7 +990,7 @@ function lipShowRegionChoiceStage() {
     lipSyncJointTransUi(); // 面板里的衔接参数来自两侧区间，打开时同步一次
 }
 
-// 第二阶段：删除区间时，列出分界两侧区间的立绘样式缩略图，让用户选保留哪一个
+// 第二阶段：选择要保留的区间，列出分界两侧区间的立绘样式缩略图，让用户点选保留哪一侧
 function lipShowRegionDeleteStage() {
     var idx = lipJointPanelIndex;
     if (idx <= 0 || idx >= lipState.regions.length) { return; }
@@ -1001,9 +1001,9 @@ function lipShowRegionDeleteStage() {
     var left = lipState.regions[idx - 1];
     var right = lipState.regions[idx];
     var title = document.getElementById("dialogView_region_title");
-    if (title) { title.innerHTML = "删除区间"; }
+    if (title) { title.innerHTML = "选择要保留的区间"; }
     var timeEl = document.getElementById("dialogView_region_time");
-    if (timeEl) { timeEl.innerHTML = "选择要保留的立绘样式"; }
+    if (timeEl) { timeEl.innerHTML = "点选要保留的那一侧，另一侧的时间会合并进来"; }
     var lt = document.getElementById("text_lipRegionKeepLeft");
     var rt = document.getElementById("text_lipRegionKeepRight");
     if (lt) { lt.innerHTML = "区间 " + idx + " · " + (left.end - left.start).toFixed(1) + "s"; }
@@ -2013,20 +2013,21 @@ function lipGifLzwBlocks(indices, minCodeSize) {
 }
 
 // 读取导出帧率设置（GIF / MP4 共用）：合法值直接用，非法值退回上次的有效值
+// MP4 最高支持 120fps；GIF 在导出时仍按 60fps 上限处理（体积与编码耗时限制）
 function lipGetExportFps() {
     var el = document.getElementById("input_lipExportFps");
     var v = el ? Number(el.value) : NaN;
-    if (!isFinite(v) || v < 1 || v > 60) { return lipState.exportFps; }
+    if (!isFinite(v) || v < 1 || v > 120) { return lipState.exportFps; }
     return v;
 }
 
-// 校验帧数输入框：1~60 以外的输入回到上次的有效值（回车/失焦时生效）
+// 校验帧数输入框：1~120 以外的输入回到上次的有效值（回车/失焦时生效）
 function lipCommitExportFps() {
     var input = document.getElementById("input_lipExportFps");
     if (!input) { return; }
     var raw = String(input.value).trim();
     var v = Number(raw);
-    if (raw === "" || !isFinite(v) || v < 1 || v > 60) {
+    if (raw === "" || !isFinite(v) || v < 1 || v > 120) {
         input.value = lipState.exportFps;
         return;
     }
@@ -2358,8 +2359,9 @@ function lipExportGif() {
         return;
     }
 
-    var fps = lipGetExportFps(); // 导出帧率（与 MP4 共用设置）
-    var width = Number(document.getElementById("input_lipExportSize").value) || 360;
+    // GIF 体积与编码耗时限制：帧率最高 60、宽度最高 480；更高规格请用 MP4 导出
+    var fps = Math.min(60, lipGetExportFps());
+    var width = Math.min(480, Number(document.getElementById("input_lipExportSize").value) || 360);
     var height = Math.max(2, Math.round(width * canvasSizeY / canvasSizeX));
     lipState.exporting = true;
     lipSetExportStatus("准备导出 GIF...");
@@ -2521,8 +2523,9 @@ function lipExportMp4() {
     lipState.exporting = true;
     lipState.cancelRecording = false;
 
-    var fps = lipGetExportFps(); // 导出帧率（与 GIF 共用设置）
-    var width = Number(document.getElementById("input_lipExportSize").value) || 360;
+    var fps = lipGetExportFps(); // 导出帧率（最高 120fps，与 GIF 共用设置）
+    // MP4 分辨率上限 1080p：宽度取尺寸选项，高度按立绘比例推导
+    var width = Math.min(1080, Number(document.getElementById("input_lipExportSize").value) || 360);
     var height = Math.max(2, Math.round(width * canvasSizeY / canvasSizeX));
     var cv = document.createElement("canvas");
     cv.width = width;
@@ -2926,8 +2929,8 @@ var lipHelpTexts = {
         content: "衔接参数按区间分别保存：每个区间都有自己的开头回弹和末尾挤压。\n「开头回弹」指的是整段音频第一个区间的开头，「末尾挤压」指的是最后一个区间的末尾，方便把多段视频拼接起来；开关旁的滑条可以调时长和幅度，右侧数值点一下能直接输入。\n两个区间之间的交接处挤压回弹，在中间按钮打开的面板里调整，默认关闭；面板里的「应用到全部区间分界」可以把当前分界的参数套用到所有分界。"
     },
     deleteRegion: {
-        title: "删除区间",
-        content: "删除区间会把这个区间从整条轨道里去掉，剩下的区间会自动重新编号并覆盖原位置。\n删除后需要选择保留哪一侧的立绘样式：点对应的缩略图，就会用它的样式保留下来。\n如果只是想调整两个区间的分界位置，请用「更改区间位置」。"
+        title: "选择要保留的区间",
+        content: "点选要保留哪一侧：两个区间会合并成一个，保留所选那一侧的立绘样式，另一侧的时间会合并进来，剩下的区间会自动重新编号。\n不想合并可以点「返回」；如果只是想调整两个区间的分界位置，请用「更改区间位置」。"
     },
     preset: {
         title: "立绘预设码",

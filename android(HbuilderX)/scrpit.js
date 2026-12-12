@@ -677,9 +677,6 @@ function switchMode(mode){
     }
     //手势层：表情包模式拖图层，立绘/对口型模式只在开启手型平移时启用
     updateDragOverlay();
-    //“自动适配人物图层”开关只在立绘编辑模式显示
-    var actorHookRow = document.getElementById("actorHookSettingRow");
-    if(actorHookRow){ actorHookRow.style.display = (mode == "sprite") ? "flex" : "none"; }
     updateZoomControls(); //工具按钮/滚轮在立绘编辑与对口型模式生效
     hideDialogViewMode();
     render();

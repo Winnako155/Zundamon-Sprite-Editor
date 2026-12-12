@@ -26,16 +26,58 @@ var decideViewActorByKey = {};
 var decideViewSortMode = "none";
 //列表里每个选项的 DOM 和所属人物、画师，切换排列方式时靠它重新分组
 var decideViewItemEntries = [];
-//内置素材缺失的立绘：平鱼绘禁止二次配布，不随软件内置
-var decideViewMissingAssets = { zunFlatfish: true };
-//用户自行导入平鱼绘后缓存的图层数据，导入成功后再选平鱼就直接进入
-var flatfishImportedModel = null;
-var flatfishViewHideTimer = 0;
-//正在从本地存储读取导入结果，避免连点时重复读取
-var flatfishLoading = false;
-//目标平鱼绘 PSD（zunda_s.psd）的文件大小和 SHA-256，用来确认选中的是不是同一份素材
-var flatfishPsdSize = 8955514;
-var flatfishPsdSHA256 = "f933fd9d79b59223f618963a148d2648444dd491644c6f8283a9dc22512c53ca";
+
+//========== 需用户自行导入 PSD 的外部立绘登记表 ==========
+//画师禁止二次配布的立绘不随软件内置，改成「用户自己下载 PSD 再导入」。
+//每个条目自带 PSD 校验（大小 + SHA-256）、提示文案、链接、结构脚本、素材目录和画师名；
+//以后再加同类立绘，只要在这里追加一份配置，再用 addItem 把它登记进立绘列表即可。
+var externalSpriteConfigs = {
+    //平鱼俊达萌：结构脚本自带 35 组 / 243 项，PSD 为 zunda_s.psd
+    zunFlatfish: {
+        actorKey: "zunFlatfish",
+        name: "平鱼俊达萌",
+        character: "俊达萌",
+        painter: "平鱼",
+        ico: "res/zunFlatfish/ico.png",
+        structureScript: "res/js/zunFlatfish.full.js",
+        assetDir: "res/zunFlatfish/",
+        psdFileName: "zunda_s.psd",
+        psdSize: 8955514,
+        psdSHA256: "f933fd9d79b59223f618963a148d2648444dd491644c6f8283a9dc22512c53ca",
+        noticeText: "由于平鱼绘禁止二次配布，所以小工具不会内置该立绘，请自行进行下载，下载完成后，请解压后把其中的 psd 文件导入进来即可。(注意需要梯子)",
+        noticeLinks: [
+            { label: "链接", url: "https://seiga.nicovideo.jp/seiga/im11175267" },
+            { label: "fanbox", url: "https://flatfish.fanbox.cc/posts/8135011" }
+        ],
+        importedHint: "已导入本地平鱼绘，仅限个人使用，请遵守原作者规约。"
+    },
+    //平鱼切蒲英（东北切蒲英，侧坐）：结构脚本按きりたん.psd 生成，同样禁止二次配布
+    kiritanFlatfish: {
+        actorKey: "kiritanFlatfish",
+        name: "平鱼切蒲英",
+        character: "东北切蒲英",
+        painter: "平鱼",
+        ico: "res/kiritanFlatfish/ico.png",
+        structureScript: "res/js/kiritanFlatfish.js",
+        assetDir: "res/kiritanFlatfish/",
+        psdFileName: "きりたん.psd",
+        psdSize: 8722926,
+        psdSHA256: "e6dbc2d4e94ba897e7500497e90fbc510d38ac23d5a22b49c8a8b33d72541089",
+        noticeText: "由于平鱼绘禁止二次配布，所以小工具不会内置该立绘（东北切蒲英·侧坐），请自行下载，下载完成后把其中的 psd 文件导入进来即可。(注意需要梯子)",
+        noticeLinks: [
+            { label: "fanbox", url: "https://flatfish.fanbox.cc/posts/8135011" }
+        ],
+        importedHint: "已导入本地平鱼切蒲英，仅限个人使用，请遵守原作者规约。"
+    }
+};
+//各外部立绘的导入结果缓存（键 = 立绘 id），导入成功后再次选中直接进入
+var externalSpriteModels = {};
+//正在读取本地存储的立绘 id，避免连点时重复读取
+var externalSpriteLoading = {};
+//提示面板的收起定时器，保证关闭动画播完再隐藏
+var externalSpriteViewHideTimer = 0;
+//当前提示面板对应的立绘 id，点「导入」时据此找到校验配置
+var externalSpriteViewKey = "";
 
 // 添加人物选项（倒数第二参是人物分组名，最后一参是画师名）
 // 立绘 js 里也各自声明了 painter（介绍界面用），这里登记是为了打开列表时就能按画师分组
@@ -43,6 +85,7 @@ addItem("res/zun2.3/ico.png","俊达萌","res/js/zun2.3.js","zun2.3","俊达萌"
 addItem("res/zun3.2/ico.png","俊达萌新","res/js/zun3.2.js","zun3.2","俊达萌","坂本アヒル");
 addItem("res/zun1.1/ico.png","俊达萌披风","res/js/zun1.1.js","zun1.1","俊达萌","坂本アヒル");
 addItem("res/zunFlatfish/ico.png","平鱼俊达萌","res/js/zunFlatfish.js","zunFlatfish","俊达萌","平鱼");
+addItem("res/kiritanFlatfish/ico.png","平鱼切蒲英","res/js/kiritanFlatfish.js","kiritanFlatfish","东北切蒲英","平鱼");
 addItem("res/zunAkihiyo/ico.png","向日葵俊达萌侧","res/js/zunAkihiyo.js","zunAkihiyo","俊达萌","Akihiyo");
 addItem("res/zunAkihiyoB/ico.png","向日葵俊达萌正","res/js/zunAkihiyoB.js","zunAkihiyoB","俊达萌","Akihiyo");
 addItem("res/zunzun/ico.png","jito410俊达萌","res/js/zunzun.js","zunzun","俊达萌","すころう");
@@ -71,25 +114,9 @@ function addItem(img,name,jsPath,actorKey,character,painter){
     decideViewActorByKey[actorKey] = info;
     decideViewItemEntries.push({ actorKey: actorKey, item: item, info: info });
     item.querySelector("#" + name).addEventListener("click",function(){
-        //内置素材缺失的立绘（平鱼绘）：已导入过就直接进入，没导入过先提示下载
-        if(decideViewMissingAssets[actorKey]){
-            if(flatfishImportedModel){
-                openFlatfishWithLayers(flatfishImportedModel);
-            }
-            else if(!flatfishLoading){
-                flatfishLoading = true;
-                //先找本地保存过的导入结果，避免每次启动都要重新导入
-                loadFlatfishModel(function(model){
-                    flatfishLoading = false;
-                    if(model && model.layers && model.layers.length){
-                        flatfishImportedModel = model;
-                        openFlatfishWithLayers(model);
-                    }
-                    else{
-                        showFlatfishView();
-                    }
-                });
-            }
+        //内置素材缺失的外部立绘：已导入过就直接进入，没导入过先提示下载
+        if(externalSpriteConfigs[actorKey]){
+            openExternalSpriteFromDecide(actorKey);
             return;
         }
         // 区间快照绑定的是旧立绘的图层，切换立绘后没法继续用，
@@ -157,15 +184,37 @@ function setDecideViewSort(mode){
     renderDecideViewItemList();
 }
 
-//========== 平鱼绘未内置的提示与导入 ==========
+//========== 外部立绘的导入提示 ==========
 
-//显示平鱼绘提示：说明禁止二次配布，给出下载链接和导入入口
-function showFlatfishView(){
-    var bg = document.getElementById("flatfishView_backGround");
-    var view = document.getElementById("flatfishView");
-    if(!bg || !view){ return; }
+//显示外部立绘提示：说明禁止二次配布，并给出这个立绘自己的下载链接和导入入口
+function showExternalSpriteView(actorKey){
+    var config = externalSpriteConfigs[actorKey];
+    var bg = document.getElementById("externalSpriteView_backGround");
+    var view = document.getElementById("externalSpriteView");
+    if(!config || !bg || !view){ return; }
+    //记下当前是哪个立绘，点「导入」时按这份配置做校验
+    externalSpriteViewKey = actorKey;
+    //文案和链接都来自登记表，不同立绘各写各的
+    var textEl = document.getElementById("externalSpriteView_text");
+    if(textEl){ textEl.textContent = config.noticeText || ""; }
+    var linkBox = document.getElementById("externalSpriteView_links");
+    if(linkBox){
+        linkBox.innerHTML = "";
+        var links = config.noticeLinks || [];
+        for(var i = 0; i < links.length; i++){
+            var line = document.createElement("p");
+            line.className = "externalSpriteView_linkLine";
+            if(links[i].label){ line.appendChild(document.createTextNode(links[i].label + "：")); }
+            var a = document.createElement("a");
+            a.href = "javascript:void(0);";
+            a.textContent = links[i].url;
+            a.onclick = (function(url){ return function(){ openZundamonLink(url); }; })(links[i].url);
+            line.appendChild(a);
+            linkBox.appendChild(line);
+        }
+    }
     //上一次的收起还没播完时先取消，避免隐藏定时器把新打开的面板一起关掉
-    if(flatfishViewHideTimer){ clearTimeout(flatfishViewHideTimer); flatfishViewHideTimer = 0; }
+    if(externalSpriteViewHideTimer){ clearTimeout(externalSpriteViewHideTimer); externalSpriteViewHideTimer = 0; }
     bg.style.display = "block";
     view.style.display = "flex";
     //和其他弹窗一致的进入动画；先清掉再设，保证重复打开也能重新播放
@@ -176,27 +225,50 @@ function showFlatfishView(){
     view.style.animation = "showDialog 0.3s forwards ease";
 }
 
-//关闭平鱼绘提示，先播收起动画再回到立绘选择界面
-function hideFlatfishView(){
-    var bg = document.getElementById("flatfishView_backGround");
-    var view = document.getElementById("flatfishView");
+//关闭外部立绘提示，先播收起动画再回到立绘选择界面
+function hideExternalSpriteView(){
+    var bg = document.getElementById("externalSpriteView_backGround");
+    var view = document.getElementById("externalSpriteView");
     if(!bg || !view){ return; }
-    if(view.style.display === "none" || flatfishViewHideTimer){ return; }
+    if(view.style.display === "none" || externalSpriteViewHideTimer){ return; }
     bg.style.animation = "hideDialog_BackGround 0.3s forwards ease";
     view.style.animation = "hideDialog 0.3s forwards ease";
-    flatfishViewHideTimer = setTimeout(function(){
-        flatfishViewHideTimer = 0;
+    externalSpriteViewHideTimer = setTimeout(function(){
+        externalSpriteViewHideTimer = 0;
         bg.style.display = "none";
         view.style.display = "none";
     }, 300);
 }
 
 //让用户选择解压出来的 PSD 文件
-function chooseFlatfishPsd(){
-    var input = document.getElementById("input_flatfishPsd");
+function chooseExternalSpritePsd(){
+    var input = document.getElementById("input_externalSpritePsd");
     if(!input){ return; }
     input.value = "";
     input.click();
+}
+
+//点选外部立绘：已导入过就直接进入，没导入过先提示下载并导入
+function openExternalSpriteFromDecide(actorKey, onLoaded){
+    var config = externalSpriteConfigs[actorKey];
+    if(!config){ return; }
+    if(externalSpriteModels[actorKey]){
+        openExternalSpriteWithLayers(config, externalSpriteModels[actorKey], onLoaded);
+        return;
+    }
+    if(externalSpriteLoading[actorKey]){ return; }
+    externalSpriteLoading[actorKey] = true;
+    //先找本地保存过的导入结果，避免每次启动都要重新导入
+    loadExternalSpriteModel(actorKey, function(model){
+        externalSpriteLoading[actorKey] = false;
+        if(model && model.layers && model.layers.length){
+            externalSpriteModels[actorKey] = model;
+            openExternalSpriteWithLayers(config, model, onLoaded);
+        }
+        else{
+            showExternalSpriteView(actorKey);
+        }
+    });
 }
 
 //计算文件的 SHA-256：优先用 WebCrypto，环境不支持时用纯 JS 实现兜底
@@ -290,54 +362,55 @@ function sha256Hex(buffer){
 }
 
 //导入失败统一提示，不进入立绘
-function showFlatfishImportFailed(reason){
-    showDialog("导入失败", "选中的 PSD 不是目标平鱼绘素材（" + reason + "），已取消导入。\n请使用提示里链接下载并解压出来的 zunda_s.psd。");
+function showExternalSpriteImportFailed(config, reason){
+    showDialog("导入失败", "选中的 PSD 不是目标立绘素材（" + reason + "），已取消导入。\n请使用提示里链接下载并解压出来的 " + config.psdFileName + "。");
 }
 
-//导入用户自己下载的平鱼绘 PSD：先校验是不是目标素材，再交给解析入口 window.parseFlatfishPsd
-function importFlatfishPsdFile(file){
-    if(!file){ return; }
-    hideFlatfishView();
+//导入用户自己下载的 PSD：先按登记表校验大小和哈希，再交给通用解析入口 window.parseExternalPsd
+function importExternalSpritePsdFile(file){
+    var config = externalSpriteConfigs[externalSpriteViewKey];
+    if(!config || !file){ return; }
+    hideExternalSpriteView();
     //文件大小先做快速排除，避免对明显不对的文件做完整哈希
-    if(file.size !== flatfishPsdSize){
-        showFlatfishImportFailed("文件大小不一致");
+    if(file.size !== config.psdSize){
+        showExternalSpriteImportFailed(config, "文件大小不一致");
         return;
     }
     tip("正在校验 PSD...");
     computeFileSHA256(file, function(hash){
         if(!hash){
-            showFlatfishImportFailed("当前环境无法读取文件内容");
+            showExternalSpriteImportFailed(config, "当前环境无法读取文件内容");
             return;
         }
-        if(hash !== flatfishPsdSHA256){
-            showFlatfishImportFailed("文件内容校验不通过");
+        if(hash !== config.psdSHA256){
+            showExternalSpriteImportFailed(config, "文件内容校验不通过");
             return;
         }
         //解析模块还没接入时给出说明，避免校验通过后没有任何反馈
-        if(typeof window.parseFlatfishPsd !== "function"){
-            showDialog("提示", "已确认是目标平鱼绘 PSD，但当前版本还没有内置 PSD 解析模块，暂时无法自动导入。");
+        if(typeof window.parseExternalPsd !== "function"){
+            showDialog("提示", "已确认是目标立绘 PSD，但当前版本还没有内置 PSD 解析模块，暂时无法自动导入。");
             return;
         }
         //解析和导出图层要花点时间，先收起选择界面并提示进度
         hideDecideView();
         tip("正在解析 PSD，请稍候...");
-        window.parseFlatfishPsd(file, function(layers){
+        window.parseExternalPsd(file, function(layers){
             if(!layers || layers.length === 0){
                 tip("这个 PSD 里没有可用的图层");
                 return;
             }
-            //PSD 只提供图片；分组、图层项、actorHooks 和默认选中都来自固定结构脚本
-            var record = { savedAt: Date.now(), layers: layers };
-            flatfishImportedModel = record;
-            openFlatfishWithLayers(record);
+            //PSD 只提供图片；分组、图层项、actorHooks 和默认选中都来自各自的固定结构脚本
+            var record = { actorKey: config.actorKey, savedAt: Date.now(), layers: layers };
+            externalSpriteModels[config.actorKey] = record;
+            openExternalSpriteWithLayers(config, record);
         });
     });
 }
 
 //========== PSD 解析与本地保存 ==========
 
-//把 ag-psd 的图层树转成“图层名 + 位置 + 图片”的列表，供固定结构对位使用
-window.parseFlatfishPsd = function(file, callback){
+//把 ag-psd 的图层树转成“图层名 + 层级路径 + 位置 + 图片”的列表，供固定结构对位使用
+window.parseExternalPsd = function(file, callback){
     if(typeof agPsd === "undefined"){
         showDialog("导入失败", "PSD 解析库没有加载，无法导入。");
         return;
@@ -359,7 +432,7 @@ window.parseFlatfishPsd = function(file, callback){
             showDialog("导入失败", "PSD 解析失败：" + (e && e.message ? e.message : "未知错误"));
             return;
         }
-        var layers = flatfishLayersFromPsd(psd);
+        var layers = externalSpriteLayersFromPsd(psd);
         if(layers.length === 0){
             showDialog("导入失败", "PSD 里没有可用的图层。");
             return;
@@ -370,13 +443,15 @@ window.parseFlatfishPsd = function(file, callback){
     reader.readAsArrayBuffer(file);
 };
 
-//从 PSD 里取出所有图层图片；只保留图片、位置和名称，不生成列表结构
-function flatfishLayersFromPsd(psd){
+//从 PSD 里取出所有图层图片；只保留图片、位置、名称和层级路径，不生成列表结构
+function externalSpriteLayersFromPsd(psd){
     var layers = [];
-    function walk(node){
+    function walk(node, prefix){
         if(!node){ return; }
         if(node.children){
-            for(var i = 0; i < node.children.length; i++){ walk(node.children[i]); }
+            //组名也拼进路径，结构脚本里的 psdName 用的就是这条完整路径
+            var nextPrefix = prefix + (node.name || "") + "/";
+            for(var i = 0; i < node.children.length; i++){ walk(node.children[i], nextPrefix); }
             return;
         }
         //没有像素的图层（调整层、组结束标记等）跳过；隐藏图层也要，结构里可能用到
@@ -391,6 +466,8 @@ function flatfishLayersFromPsd(psd){
         if(!img || img.length < 32){ return; }
         layers.push({
             name: node.name || "",
+            //层级路径（组路径/图层名）：用来把 PSD 图层精确对到结构里的 psdName 上
+            path: prefix + (node.name || ""),
             x: node.left || 0,
             y: node.top || 0,
             width: node.canvas.width,
@@ -400,18 +477,19 @@ function flatfishLayersFromPsd(psd){
         });
     }
     var roots = psd.children || [];
-    for(var k = 0; k < roots.length; k++){ walk(roots[k]); }
+    for(var k = 0; k < roots.length; k++){ walk(roots[k], ""); }
     return layers;
 }
 
-//本地保存导入结果：用 IndexedDB 存一份，桌面端和手机端都能在下次启动时直接读取
-var flatfishDBName = "zundamonSpriteEditor";
-var flatfishStoreName = "flatfishModel";
+//本地保存导入结果：用 IndexedDB 按立绘 id 各存一份，桌面端和手机端都能在下次启动时直接读取
+var externalSpriteDBName = "zundamonSpriteEditor";
+//沿用旧的存储名，升级前导入过平鱼绘的用户不用重新导入
+var externalSpriteStoreName = "flatfishModel";
 
-function openFlatfishDB(callback){
+function openExternalSpriteDB(callback){
     if(!window.indexedDB){ callback(null); return; }
     var req;
-    try { req = window.indexedDB.open(flatfishDBName, 1); }
+    try { req = window.indexedDB.open(externalSpriteDBName, 1); }
     catch(e){ callback(null); return; }
     var called = false;
     function done(db){
@@ -423,25 +501,25 @@ function openFlatfishDB(callback){
     var timer = setTimeout(function(){ done(null); }, 8000);
     req.onupgradeneeded = function(){
         var db = req.result;
-        if(!db.objectStoreNames.contains(flatfishStoreName)){
-            db.createObjectStore(flatfishStoreName);
+        if(!db.objectStoreNames.contains(externalSpriteStoreName)){
+            db.createObjectStore(externalSpriteStoreName);
         }
     };
     req.onsuccess = function(){ clearTimeout(timer); done(req.result); };
     req.onerror = function(){ clearTimeout(timer); done(null); };
 }
 
-//保存解析结果（含每个图层的图片 data URL）
-function saveFlatfishModel(model, callback){
-    openFlatfishDB(function(db){
+//保存某个外部立绘的解析结果（含每个图层的图片 data URL）
+function saveExternalSpriteModel(actorKey, model, callback){
+    openExternalSpriteDB(function(db){
         if(!db){ if(callback){ callback(false); } return; }
         var called = false;
         function done(ok){ if(called){ return; } called = true; if(callback){ callback(ok); } }
         //数据量较大，给足写入时间，但超时后仍要给出结果
         var timer = setTimeout(function(){ done(false); }, 60000);
         try {
-            var tx = db.transaction(flatfishStoreName, "readwrite");
-            tx.objectStore(flatfishStoreName).put(model, "zunFlatfish");
+            var tx = db.transaction(externalSpriteStoreName, "readwrite");
+            tx.objectStore(externalSpriteStoreName).put(model, actorKey);
             tx.oncomplete = function(){ clearTimeout(timer); done(true); };
             tx.onerror = function(){ clearTimeout(timer); done(false); };
             tx.onabort = function(){ clearTimeout(timer); done(false); };
@@ -450,12 +528,12 @@ function saveFlatfishModel(model, callback){
     });
 }
 
-//读取保存过的导入结果
-function loadFlatfishModel(callback){
-    openFlatfishDB(function(db){
+//读取某个外部立绘保存过的导入结果
+function loadExternalSpriteModel(actorKey, callback){
+    openExternalSpriteDB(function(db){
         if(!db){ callback(null); return; }
         try {
-            var req = db.transaction(flatfishStoreName, "readonly").objectStore(flatfishStoreName).get("zunFlatfish");
+            var req = db.transaction(externalSpriteStoreName, "readonly").objectStore(externalSpriteStoreName).get(actorKey);
             req.onsuccess = function(){ callback(req.result || null); };
             req.onerror = function(){ callback(null); };
         }
@@ -463,9 +541,9 @@ function loadFlatfishModel(callback){
     });
 }
 
-//删除保存过的平鱼绘数据；返回 ok / nodata（本来就没存）/ error
-function deleteFlatfishModel(callback){
-    openFlatfishDB(function(db){
+//删除某个外部立绘保存的数据；返回 ok / nodata（本来就没存）/ error
+function deleteExternalSpriteModel(actorKey, callback){
+    openExternalSpriteDB(function(db){
         if(!db){ callback("nodata"); return; }
         var called = false;
         function done(result){
@@ -475,8 +553,8 @@ function deleteFlatfishModel(callback){
         }
         var timer = setTimeout(function(){ done("error"); }, 20000);
         try {
-            var tx = db.transaction(flatfishStoreName, "readwrite");
-            tx.objectStore(flatfishStoreName).delete("zunFlatfish");
+            var tx = db.transaction(externalSpriteStoreName, "readwrite");
+            tx.objectStore(externalSpriteStoreName).delete(actorKey);
             tx.oncomplete = function(){ clearTimeout(timer); done("ok"); };
             tx.onerror = function(){ clearTimeout(timer); done("error"); };
             tx.onabort = function(){ clearTimeout(timer); done("error"); };
@@ -525,7 +603,7 @@ function hideLocalSpriteView(){
     }, 300);
 }
 
-//刷新已安装的本地立绘列表；目前本地立绘只有通过 PSD 导入的平鱼绘
+//刷新已安装的本地立绘列表：逐个读取登记表里各外部立绘保存的导入结果
 function renderLocalSpriteList(){
     var list = document.getElementById("localSpriteView_list");
     var hint = document.getElementById("localSpriteView_hint");
@@ -533,10 +611,34 @@ function renderLocalSpriteList(){
     list.innerHTML = "";
     hint.style.display = "block";
     hint.textContent = "正在读取已安装的本地立绘...";
-    loadFlatfishModel(function(model){
+    var keys = [];
+    for(var key in externalSpriteConfigs){
+        if(externalSpriteConfigs.hasOwnProperty(key)){ keys.push(key); }
+    }
+    var installed = [];
+    //逐个读取，避免同时开一堆 IndexedDB 请求
+    (function readNext(index){
+        if(index >= keys.length){ render(); return; }
+        loadExternalSpriteModel(keys[index], function(model){
+            if(model && model.layers && model.layers.length){
+                installed.push({ config: externalSpriteConfigs[keys[index]], model: model });
+            }
+            readNext(index + 1);
+        });
+    })(0);
+
+    function render(){
         list.innerHTML = "";
-        if(model && model.layers && model.layers.length){
-            //记录里存的是 PSD 图层图片和结构统计，分组数量来自固定结构脚本
+        if(installed.length === 0){
+            hint.style.display = "block";
+            hint.textContent = "暂无已安装的本地立绘。";
+            return;
+        }
+        hint.style.display = "none";
+        for(var i = 0; i < installed.length; i++){
+            var config = installed[i].config;
+            var model = installed[i].model;
+            //记录里存的是 PSD 图层图片和结构统计，分组数量来自各自的固定结构脚本
             var stats = model.stats || {};
             var row = document.createElement("div");
             row.className = "localSpriteRow";
@@ -544,108 +646,122 @@ function renderLocalSpriteList(){
             info.className = "localSpriteRow_info";
             var name = document.createElement("p");
             name.className = "localSpriteRow_name";
-            name.textContent = "平鱼俊达萌";
+            name.textContent = config.name;
             var meta = document.createElement("p");
             meta.className = "localSpriteRow_meta";
-            meta.textContent = "画师：平鱼" + (stats.groups ? " · " + stats.groups + " 组 / " + stats.items + " 图层" : " · " + model.layers.length + " 个 PSD 图层");
+            meta.textContent = "画师：" + config.painter + (stats.groups ? " · " + stats.groups + " 组 / " + stats.items + " 图层" : " · " + model.layers.length + " 个 PSD 图层");
             info.appendChild(name);
             info.appendChild(meta);
             var uninstall = document.createElement("button");
             uninstall.type = "button";
             uninstall.className = "localSpriteRow_uninstall";
             uninstall.textContent = "卸载";
-            uninstall.onclick = uninstallFlatfishSprite;
+            uninstall.onclick = (function(cfg){ return function(){ uninstallExternalSprite(cfg); }; })(config);
             row.appendChild(info);
             row.appendChild(uninstall);
             list.appendChild(row);
-            hint.style.display = "none";
         }
-        else{
-            hint.style.display = "block";
-            hint.textContent = "暂无已安装的本地立绘。";
-        }
-    });
+    }
 }
 
-//卸载平鱼绘：先确认，再删除本地数据；列表里的平鱼绘保留为占位，方便重新导入
-function uninstallFlatfishSprite(){
+//卸载外部立绘：先确认，再删除本地数据；列表里的立绘项保留为占位，方便重新导入
+function uninstallExternalSprite(config){
     showConfirmView("卸载立绘",
-        "卸载会删除本地保存的平鱼绘数据，立绘列表中的平鱼绘会保留为占位。\n之后点击它仍可重新导入 PSD，确定卸载吗？",
+        "卸载会删除本地保存的" + config.name + "数据，立绘列表中的" + config.name + "会保留为占位。\n之后点击它仍可重新导入 PSD，确定卸载吗？",
         function(){
-            deleteFlatfishModel(function(result){
+            deleteExternalSpriteModel(config.actorKey, function(result){
                 if(result === "error"){
                     showDialog("卸载失败", "本地数据删除失败，请重试。");
                     return;
                 }
-                flatfishImportedModel = null;
+                externalSpriteModels[config.actorKey] = null;
                 renderLocalSpriteList();
-                tip("平鱼绘已卸载");
+                tip(config.name + "已卸载");
             });
         });
 }
 
-//载入固定结构脚本，再把 PSD 图层图片贴上去；不根据 PSD 生成或改写任何列表结构
-function openFlatfishWithLayers(record){
-    if(!record || !record.layers || record.layers.length === 0){ showFlatfishView(); return; }
-    tip("正在载入平鱼绘...");
+//载入该立绘的固定结构脚本，再把 PSD 图层图片贴上去；不根据 PSD 生成或改写任何列表结构
+function openExternalSpriteWithLayers(config, record, onLoaded){
+    if(!config){ return; }
+    if(!record || !record.layers || record.layers.length === 0){
+        showExternalSpriteView(config.actorKey);
+        return;
+    }
+    tip("正在载入" + config.name + "...");
     hideDecideView();
     clearAllLists();
-    nowActorKey = "zunFlatfish";
+    nowActorKey = config.actorKey;
     if(typeof lipResetRegions === "function"){ lipResetRegions(); }
-    //结构、actorHooks、默认选中都来自归档适配好的固定脚本
+    //结构、actorHooks、默认选中都来自各自归档适配好的固定脚本
     var script = document.createElement("script");
-    script.src = "res/js/zunFlatfish.full.js";
+    script.src = config.structureScript;
     script.onload = function(){
-        var result = patchFlatfishImages(record.layers);
+        var result = patchExternalSpriteImages(record.layers);
         render();
         //记录分组和图层数量，立绘管理面板要显示
         var itemCount = 0;
         for(var i = 0; i < allRowLists.length; i++){ itemCount += allRowLists[i].items.length; }
+        record.actorKey = config.actorKey;
         record.stats = { groups: allRowLists.length, items: itemCount, psdLayers: record.layers.length };
         record.savedAt = record.savedAt || Date.now();
-        saveFlatfishModel(record, function(ok){
-            if(!ok){ tip("平鱼绘已导入；当前环境无法保存，下次需要重新导入"); }
+        saveExternalSpriteModel(config.actorKey, record, function(ok){
+            if(!ok){ tip(config.name + "已导入；当前环境无法保存，下次需要重新导入"); }
         });
+        //导入预设码时要在介绍界面截图之前套用勾选，所以先回调
+        if(typeof onLoaded === "function"){ onLoaded(); }
         var startIntro = function(){
             showActorIntro({
-                name: "平鱼俊达萌",
-                painter: window.painter || "平鱼",
-                hint: window.readMe || "已导入本地平鱼绘，仅限个人使用，请遵守原作者规约。"
+                name: config.name,
+                painter: window.painter || config.painter,
+                hint: window.readMe || config.importedHint
             });
             waitRenderFirstFrame(function(){
-                updateActorIntroSprite("res/zunFlatfish/ico.png");
+                updateActorIntroSprite(config.ico);
             }, 1500);
-            button_nowActor.innerHTML = "当前立绘:平鱼俊达萌";
-            tip("平鱼绘导入成功");
+            button_nowActor.innerHTML = "当前立绘:" + config.name;
+            tip(config.name + "导入成功");
         };
         //对不上的图层名要列出来报告，不静默丢弃
         if(result.missing.length || result.unused.length){
-            showDialog("导入报告", buildFlatfishReport(result), startIntro);
+            showDialog("导入报告", buildExternalSpriteReport(result), startIntro);
         }
         else{
             startIntro();
         }
     };
     script.onerror = function(){
-        showDialog("导入失败", "平鱼绘结构脚本加载失败，请检查 res/js/zunFlatfish.full.js 是否存在。");
+        showDialog("导入失败", config.name + "结构脚本加载失败，请检查 " + config.structureScript + " 是否存在。");
     };
     document.body.appendChild(script);
 }
 
 //名称归一化：去掉空白并统一小写，方便和 PSD 图层名比较
-function normalizeFlatfishName(text){
+function normalizeExternalName(text){
     return String(text || "").replace(/\s+/g, "").toLowerCase();
 }
 
 //用位置和尺寸做兜底匹配的键
-function flatfishGeomKey(obj){
+function externalSpriteGeomKey(obj){
     return Math.round(obj.x) + "," + Math.round(obj.y) + "," + Math.round(obj.width) + "," + Math.round(obj.height);
 }
 
+//按结构里的 psdName（PSD 完整图层路径）精确找未使用的图层，同名图层也能一一对上
+function findExternalLayerByPath(item, byPath, used){
+    var key = normalizeExternalName(item.psdName);
+    if(!key){ return -1; }
+    var pool = byPath[key];
+    if(!pool){ return -1; }
+    for(var i = 0; i < pool.length; i++){
+        if(!used[pool[i]]){ return pool[i]; }
+    }
+    return -1;
+}
+
 //按名称找未使用的 PSD 图层：依次比较结构里的名称、id、原图片文件名
-function findFlatfishLayerByName(item, byName, used){
+function findExternalLayerByName(item, byName, used){
     var imgFile = String(item.img || "").split("/").pop().replace(/\.[^.]+$/, "");
-    var keys = [normalizeFlatfishName(item.name), normalizeFlatfishName(item.id), normalizeFlatfishName(imgFile)];
+    var keys = [normalizeExternalName(item.name), normalizeExternalName(item.id), normalizeExternalName(imgFile)];
     for(var k = 0; k < keys.length; k++){
         var pool = byName[keys[k]];
         if(!pool){ continue; }
@@ -657,8 +773,8 @@ function findFlatfishLayerByName(item, byName, used){
 }
 
 //按位置找未使用的 PSD 图层；同位置有多个时，优先取隐藏状态和默认勾选一致的
-function findFlatfishLayerByGeom(item, byGeom, used, layers){
-    var pool = byGeom[flatfishGeomKey(item)];
+function findExternalLayerByGeom(item, byGeom, used, layers){
+    var pool = byGeom[externalSpriteGeomKey(item)];
     if(!pool){ return -1; }
     var fallback = -1;
     for(var i = 0; i < pool.length; i++){
@@ -671,29 +787,39 @@ function findFlatfishLayerByGeom(item, byGeom, used, layers){
 }
 
 //把 PSD 图片贴到固定结构的图层项上；返回匹配数量、未对上的项和 PSD 里没用到的图层
-function patchFlatfishImages(layers){
-    var byName = {}, byGeom = {}, used = [];
+function patchExternalSpriteImages(layers){
+    var byPath = {}, byName = {}, byGeom = {}, used = [];
     for(var i = 0; i < layers.length; i++){
-        var key = normalizeFlatfishName(layers[i].name);
+        var layer = layers[i];
+        if(layer.path){
+            var pk = normalizeExternalName(layer.path);
+            if(!byPath[pk]){ byPath[pk] = []; }
+            byPath[pk].push(i);
+        }
+        var key = normalizeExternalName(layer.name);
         if(!byName[key]){ byName[key] = []; }
         byName[key].push(i);
-        var g = flatfishGeomKey(layers[i]);
+        var g = externalSpriteGeomKey(layer);
         if(!byGeom[g]){ byGeom[g] = []; }
         byGeom[g].push(i);
         used.push(false);
     }
-    var result = { missing: [], unused: [], byName: 0, byGeom: 0, itemTotal: 0 };
+    var result = { missing: [], unused: [], byPath: 0, byName: 0, byGeom: 0, itemTotal: 0 };
     for(var r = 0; r < allRowLists.length; r++){
         var list = allRowLists[r];
         for(var s = 0; s < list.items.length; s++){
             var item = list.items[s];
             result.itemTotal++;
-            //名称优先，位置兜底
-            var index = findFlatfishLayerByName(item, byName, used);
-            if(index >= 0){ result.byName++; }
+            //图层路径优先，其次名称，最后用位置兜底
+            var index = findExternalLayerByPath(item, byPath, used);
+            if(index >= 0){ result.byPath++; }
             else{
-                index = findFlatfishLayerByGeom(item, byGeom, used, layers);
-                if(index >= 0){ result.byGeom++; }
+                index = findExternalLayerByName(item, byName, used);
+                if(index >= 0){ result.byName++; }
+                else{
+                    index = findExternalLayerByGeom(item, byGeom, used, layers);
+                    if(index >= 0){ result.byGeom++; }
+                }
             }
             if(index < 0){ result.missing.push(item.name); continue; }
             used[index] = true;
@@ -705,15 +831,15 @@ function patchFlatfishImages(layers){
     for(var k = 0; k < layers.length; k++){
         if(!used[k]){ result.unused.push(layers[k].name || ("图层" + (k + 1))); }
     }
-    console.log("平鱼绘导入：结构图层项 " + result.itemTotal + " 个，按名称匹配 " + result.byName + " 个，按位置匹配 " + result.byGeom + " 个");
+    console.log("立绘导入：结构图层项 " + result.itemTotal + " 个，按路径匹配 " + result.byPath + " 个，按名称匹配 " + result.byName + " 个，按位置匹配 " + result.byGeom + " 个");
     if(result.missing.length){ console.warn("未对上的结构图层项：" + result.missing.join("、")); }
     if(result.unused.length){ console.warn("PSD 中未使用的图层：" + result.unused.join("、")); }
     return result;
 }
 
 //拼导入报告：对不上的名字全部列出来
-function buildFlatfishReport(result){
-    var text = "结构图层项 " + result.itemTotal + " 个：按名称匹配 " + result.byName + " 个，按位置匹配 " + result.byGeom + " 个。";
+function buildExternalSpriteReport(result){
+    var text = "结构图层项 " + result.itemTotal + " 个：按图层路径匹配 " + result.byPath + " 个，按名称匹配 " + result.byName + " 个，按位置匹配 " + result.byGeom + " 个。";
     if(result.missing.length){
         text += "\n\n未对上的图层项（" + result.missing.length + "）：\n" + result.missing.join("、");
     }
@@ -723,13 +849,12 @@ function buildFlatfishReport(result){
     return text;
 }
 
-
-//绑定 PSD 文件选择：用户选完文件后走导入流程
-(function bindFlatfishPsdInput(){
-    var input = document.getElementById("input_flatfishPsd");
+//绑定 PSD 文件选择：用户选完文件后走当前提示面板对应立绘的导入流程
+(function bindExternalSpritePsdInput(){
+    var input = document.getElementById("input_externalSpritePsd");
     if(!input){ return; }
     input.addEventListener("change", function(){
-        importFlatfishPsdFile(input.files && input.files[0]);
+        importExternalSpritePsdFile(input.files && input.files[0]);
         input.value = "";
     });
 })();
@@ -752,6 +877,21 @@ function importPresetFromDecideView(){
     var skipMouth = (nowMode === "lip");
     var applyPreset = function(){
         if(input){ input.value = ""; }
+        //外部立绘：素材要用户自己导入，先把立绘打开再套用勾选
+        if(externalSpriteConfigs[parsed.actorKey]){
+            if(nowActorKey === parsed.actorKey && allRowLists.length > 0){
+                applyPresetPicks(parsed.picks, false, skipMouth);
+                hideDecideView();
+                showCurrentActorIntro();
+                tip("已导入预设");
+                return;
+            }
+            openExternalSpriteFromDecide(parsed.actorKey, function(){
+                applyPresetPicks(parsed.picks, false, skipMouth);
+                tip("已导入预设");
+            });
+            return;
+        }
         //同一个立绘：直接套用勾选即可，不用重新加载脚本；导入同样展示介绍界面
         if(nowActorKey === parsed.actorKey && allRowLists.length > 0){
             applyPresetPicks(parsed.picks, false, skipMouth);

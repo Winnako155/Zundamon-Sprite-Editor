@@ -185,9 +185,12 @@
     height: 130px;
     font-size: 11px;
 }
-.item:hover{
-    transform: scale(1.05);
+@media (hover: hover){
+    .item:hover{
+        transform: scale(1.05);
+    }
 }
+
 .item:active{
     transform: scale(0.95);
 }

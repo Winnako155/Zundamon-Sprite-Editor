@@ -164,7 +164,8 @@
             <div class="setViewHeader">
                 <p style="font-size: 30px; font-weight: bold;">立绘设置</p>
             </div>
-            <!-- 立绘编辑模式：是否启用各立绘的 actorHooks 判断（自动适配人物图层），默认开启 -->
+            <!-- 立绘设置面板：是否启用各立绘的 actorHooks 判断（自动适配人物图层），默认开启
+                 立绘编辑、表情包、对口型三个模式都在这里显示，状态共用同一份 -->
             <div id="actorHookSettingRow" class="switchRow">
                 <label class="switchLabel">
                     <span class="switchBox isOn" id="actorHookSwitchBox">
@@ -182,7 +183,7 @@
                 <p style="font-size: 30px; font-weight: bold;">朗读对口型</p>
                 <button class="lipHelpButton" type="button" onclick="lipShowHelp('main')" aria-label="朗读对口型说明">?</button>
             </div>
-
+            <!-- 对口型模式的“自动适配人物图层”开关统一放在立绘设置面板里 -->
             <div class="lipSectionTitle">
                 <p>音频</p>
                 <button class="lipHelpButton" type="button" onclick="lipShowHelp('audio')" aria-label="音频说明">?</button>
@@ -395,8 +396,10 @@
                 <div class="lipExportRow" id="lipExportSizeRow">
                     <p>尺寸:</p>
                     <select id="input_lipExportSize">
+                        <option value="1080" selected>1080p</option>
+                        <option value="720">720p</option>
                         <option value="480">大(480)</option>
-                        <option value="360" selected>中(360)</option>
+                        <option value="360">中(360)</option>
                         <option value="240">小(240)</option>
                     </select>
                 </div>
@@ -405,12 +408,12 @@
                     <input type="color" id="input_lipMp4Bg" value="#0000FF" />
                     <p class="lipExportHint" id="text_lipExportBgHint">仅 MP4 使用</p>
                 </div>
-                <!-- 帧数：GIF 与 MP4 共用，1~60，输入非法时回到上次的有效值 -->
+                <!-- 帧数：GIF 与 MP4 共用，1~120，输入非法时回到上次的有效值（GIF 内部仍按 60 上限） -->
                 <div class="lipExportRow" id="lipExportFpsRow">
                     <p>帧数:</p>
                     <input type="text" id="input_lipExportFps" inputmode="decimal" enterkeyhint="done"
                            autocomplete="off" spellcheck="false" value="60" />
-                    <p class="lipExportHint">fps（1–60）</p>
+                    <p class="lipExportHint">fps（1–120）</p>
                 </div>
                 <!-- 手动录屏：开始等待时间，0~60 秒，默认 5 秒 -->
                 <div class="lipExportRow" id="lipExportManualRow" style="display: none;">
@@ -524,11 +527,11 @@
             </div>
         </div>
 
-        <!-- 第二阶段：删除区间时，选一个保留的立绘样式；说明收进问号 -->
+        <!-- 第二阶段：删除区间时，选要保留哪一侧的区间；说明收进问号 -->
         <div id="lipRegionPanelKeep" class="lipRegionPanelStage" style="display: none;">
             <div class="lipSectionTitle" style="width: 100%; margin-top: 0;">
-                <p>删除区间</p>
-                <button class="lipHelpButton" type="button" onclick="lipShowHelp('deleteRegion')" aria-label="删除区间说明">?</button>
+                <p>选择要保留的区间</p>
+                <button class="lipHelpButton" type="button" onclick="lipShowHelp('deleteRegion')" aria-label="选择要保留的区间说明">?</button>
             </div>
             <div class="lipRegionKeepRow">
                 <button class="lipRegionKeepCard" type="button" onclick="lipDeleteRegionKeep('left')">
@@ -640,25 +643,21 @@
         </div>
     </div>
 
-    <!-- 平鱼绘未内置提示：素材禁止二次配布，引导用户自行下载后导入 PSD -->
-    <div id="flatfishView_backGround"></div>
-    <div id="flatfishView">
+    <!-- 外部立绘未内置提示：素材禁止二次配布，引导用户自行下载后导入 PSD -->
+    <div id="externalSpriteView_backGround"></div>
+    <div id="externalSpriteView">
         <h2>提示</h2>
-        <div id="flatfishView_content">
-            <p id="flatfishView_text">由于平鱼绘禁止二次配布，所以小工具不会内置该立绘，请自行进行下载，下载完成后，请解压后把其中的 psd 文件导入进来即可。(注意需要梯子)</p>
-            <p class="flatfishView_linkLine">链接：
-                <a href="javascript:void(0);" onclick="openZundamonLink('https://seiga.nicovideo.jp/seiga/im11175267')">https://seiga.nicovideo.jp/seiga/im11175267</a>
-            </p>
-            <p class="flatfishView_linkLine">fanbox：
-                <a href="javascript:void(0);" onclick="openZundamonLink('https://flatfish.fanbox.cc/posts/8135011')">https://flatfish.fanbox.cc/posts/8135011</a>
-            </p>
+        <div id="externalSpriteView_content">
+            <p id="externalSpriteView_text"></p>
+            <!-- 下载链接由 decideView.js 按登记的立绘填充 -->
+            <div id="externalSpriteView_links"></div>
         </div>
-        <div class="flatfishView_buttons">
-            <button type="button" id="button_flatfishImport" onclick="chooseFlatfishPsd()">导入</button>
-            <button type="button" id="button_flatfishClose" onclick="hideFlatfishView()">关闭</button>
+        <div class="externalSpriteView_buttons">
+            <button type="button" id="button_externalSpriteImport" onclick="chooseExternalSpritePsd()">导入</button>
+            <button type="button" id="button_externalSpriteClose" onclick="hideExternalSpriteView()">关闭</button>
         </div>
         <!-- 用户自行下载后解压出来的 PSD 文件 -->
-        <input type="file" accept=".psd" id="input_flatfishPsd" style="display: none;" />
+        <input type="file" accept=".psd" id="input_externalSpritePsd" style="display: none;" />
     </div>
 
     <!-- 立绘管理：查看已安装的本地立绘，并卸载（删除本地数据） -->
