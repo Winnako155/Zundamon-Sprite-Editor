@@ -68,6 +68,43 @@ var externalSpriteConfigs = {
             { label: "fanbox", url: "https://flatfish.fanbox.cc/posts/8135011" }
         ],
         importedHint: "已导入本地平鱼切蒲英侧坐，仅限个人使用，请遵守原作者规约。"
+    },
+    //JJ式俊达萌（じょぶじゅん。绘）：结构脚本自带 26 组 / 243 项，PSD 为 ずんだもん立ち絵Ver_1.2.psd
+    //画师同样禁止二次配布，所以和上面一样只做「自行导入 PSD」的入口
+    zunJJ: {
+        actorKey: "zunJJ",
+        name: "JJ式俊达萌",
+        character: "俊达萌",
+        painter: "じょぶじゅん。",
+        ico: "res/zunJJ/ico.png",
+        structureScript: "res/js/zunJJ.full.js",
+        assetDir: "res/zunJJ/",
+        psdFileName: "ずんだもん立ち絵Ver_1.2.psd",
+        psdSize: 10874008,
+        psdSHA256: "b2fc18717a1972f7acb8d3e61006e9c6fb64164aac1168de1c2b8e17ba9fd581",
+        noticeText: "由于JJ式绘禁止二次配布，所以小工具不会内置该立绘，请自行下载「JJ式_ずんだもん立ち絵_ver1.2.zip」，解压后把其中的 psd 文件导入进来即可。",
+        noticeLinks: [
+            { label: "画师主页（niconico静画）", url: "https://seiga.nicovideo.jp/user/illust/15756073" }
+        ],
+        importedHint: "已导入本地JJ式俊达萌，仅限个人使用，请遵守原作者规约。"
+    },
+    //JJ式东北切蒲英（じょぶじゅん。绘）：结构脚本自带 39 组 / 1069 项，PSD 为 きりたん立ち絵Ver1.5_修正.psd
+    kiritanJJ: {
+        actorKey: "kiritanJJ",
+        name: "JJ式东北切蒲英",
+        character: "东北切蒲英",
+        painter: "じょぶじゅん。",
+        ico: "res/kiritanJJ/ico.png",
+        structureScript: "res/js/kiritanJJ.js",
+        assetDir: "res/kiritanJJ/",
+        psdFileName: "きりたん立ち絵Ver1.5_修正.psd",
+        psdSize: 110652507,
+        psdSHA256: "b0393c7dd56c44d4bb260ae98d9edd24cb4f5b293f3428c5f8311814dce6a591",
+        noticeText: "由于JJ式绘禁止二次配布，所以小工具不会内置该立绘（JJ式东北切蒲英），请自行下载「JJ式_東北きりたん立ち絵_ver1.5_修正.zip」，解压后把其中的 psd 文件导入进来即可。",
+        noticeLinks: [
+            { label: "画师主页（niconico静画）", url: "https://seiga.nicovideo.jp/user/illust/15756073" }
+        ],
+        importedHint: "已导入本地JJ式东北切蒲英，仅限个人使用，请遵守原作者规约。"
     }
 };
 //各外部立绘的导入结果缓存（键 = 立绘 id），导入成功后再次选中直接进入
@@ -86,6 +123,8 @@ addItem("res/zun3.2/ico.png","俊达萌新","res/js/zun3.2.js","zun3.2","俊达�
 addItem("res/zun1.1/ico.png","俊达萌披风","res/js/zun1.1.js","zun1.1","俊达萌","坂本アヒル");
 addItem("res/zunFlatfish/ico.png","平鱼俊达萌","res/js/zunFlatfish.js","zunFlatfish","俊达萌","平鱼");
 addItem("res/kiritanFlatfish/ico.png","平鱼切蒲英侧坐","res/js/kiritanFlatfish.js","kiritanFlatfish","东北切蒲英","平鱼");
+addItem("res/zunJJ/ico.png","JJ式俊达萌","res/js/zunJJ.full.js","zunJJ","俊达萌","じょぶじゅん。");
+addItem("res/kiritanJJ/ico.png","JJ式东北切蒲英","res/js/kiritanJJ.js","kiritanJJ","东北切蒲英","じょぶじゅん。");
 addItem("res/zunAkihiyo/ico.png","向日葵俊达萌侧","res/js/zunAkihiyo.js","zunAkihiyo","俊达萌","Akihiyo");
 addItem("res/zunAkihiyoB/ico.png","向日葵俊达萌正","res/js/zunAkihiyoB.js","zunAkihiyoB","俊达萌","Akihiyo");
 addItem("res/zunzun/ico.png","jito410俊达萌","res/js/zunzun.js","zunzun","俊达萌","すころう");
@@ -952,6 +991,8 @@ function switchActor(name,jsPath,actorKey,onLoaded){
     //先清掉上一个人物的说明和画师名，确保读到的是这次加载的 js 里的内容
     window.readMe = "";
     window.painter = "";
+    //介绍界面关闭后要补的提示（只有个别立绘的 js 里声明了 introNotice）
+    window.introNotice = "";
     //人物 js 自带 showDialog("提示", readMe)，这里先拦截，改由全屏介绍界面展示
     actorIntroSuppressDialog = true;
     // 创建script元素并设置js路径
@@ -1156,5 +1197,8 @@ function hideActorIntro(){
         var bigSprite = document.getElementById("actorIntro_bigSprite");
         if(sprite){ sprite.removeAttribute("src"); resetActorIntroSpriteStyle(sprite); }
         if(bigSprite){ bigSprite.removeAttribute("src"); resetActorIntroSpriteStyle(bigSprite); }
+        //个别立绘（JJ式那两位）希望在介绍界面结束后再补一句提示，复用通用弹窗
+        var notice = window.introNotice;
+        if(typeof notice === "string" && notice){ showDialog("提示", notice); }
     }, 480);
 }

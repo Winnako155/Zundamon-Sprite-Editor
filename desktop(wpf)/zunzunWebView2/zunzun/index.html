@@ -128,36 +128,79 @@
                 </label>
             </div>
 
+            <p style="margin-top: 10px;">透明度</p>
+            <div style="display: flex; flex-direction: row; align-items: center; gap: 5px;">
+                <input type="range" min="0" max="100" step="1" value="100" style="flex: 1;" id="input_layerOpacity" />
+                <p id="input_layerOpacityText">100%</p>
+                <button onclick="resetLayerOpacity()">重置</button>
+            </div>
+
             <p style="margin-top: 10px;">背景颜色</p>
             <div style="display: flex; flex-direction: row; align-items: center; gap: 5px;">
                 <input type="color" id="backgroundColorWell" value="#388E3C">
             </div>
 
-            <p style="margin-top: 10px;">字幕</p>
+            <div class="lipSectionTitle">
+                <p>文本图层</p>
+                <button class="lipHelpButton" type="button" onclick="showTextLayerHelp()" aria-label="文本图层说明">?</button>
+            </div>
+            <div style="display: flex; flex-direction: row; align-items: center; gap: 5px; flex-wrap: wrap; margin: 5px 0 10px;">
+                <button onclick="addTextLayer()">新建文本图层</button>
+                <button onclick="deleteTextLayer()">删除文本图层</button>
+            </div>
             <div style="display: flex; flex-direction: row; align-items: center; gap: 5px;">
-                <p>文字:</p>
-                <input type="text" id="input_subtitleText" placeholder="输入字幕..." style="flex: 1;" />
+                <p>内容:</p>
+                <input type="text" id="input_textLayerContent" placeholder="输入文字..." style="flex: 1;" />
             </div>
             <div style="display: flex; flex-direction: row; align-items: center; gap: 5px; margin-top: 5px;">
                 <p>字体:</p>
-                <input type="color" id="subtitleColorWell" value="#FFFFFF">
-                <p>描边:</p>
-                <input type="color" id="subtitleStrokeColorWell" value="#000000">
+                <select id="select_textLayerFont" style="flex: 1;"></select>
             </div>
             <div style="display: flex; flex-direction: row; align-items: center; gap: 5px; margin-top: 5px;">
-                <p>字体大小:</p>
-                <input type="range" min="10" max="120" step="1" value="46" style="flex: 1;" id="input_subtitleFontSize" />
-                <p id="input_subtitleFontSizeText">NaNpx</p>
+                <p>字号:</p>
+                <input type="range" min="10" max="120" step="1" value="46" style="flex: 1;" id="input_textLayerFontSize" />
+                <p id="input_textLayerFontSizeText">46px</p>
             </div>
             <div style="display: flex; flex-direction: row; align-items: center; gap: 5px; margin-top: 5px;">
-                <p>距底部:</p>
-                <input type="range" min="0" max="500" step="1" value="26" style="flex: 1;" id="input_subtitleBottomMargin" />
-                <p id="input_subtitleBottomMarginText">NaNpx</p>
+                <p>粗细:</p>
+                <input type="range" min="100" max="900" step="100" value="400" style="flex: 1;" id="input_textLayerWeight" />
+                <p id="input_textLayerWeightText">400</p>
             </div>
             <div style="display: flex; flex-direction: row; align-items: center; gap: 5px; margin-top: 5px;">
-                <p>描边大小:</p>
-                <input type="range" min="0" max="30" step="1" value="8" style="flex: 1;" id="input_subtitleStrokeSize" />
-                <p id="input_subtitleStrokeSizeText">NaNpx</p>
+                <p>颜色:</p>
+                <input type="color" id="textLayerColorWell" value="#FFFFFF">
+            </div>
+
+            <p style="margin-top: 10px;">描边</p>
+            <div style="display: flex; flex-direction: row; align-items: center; gap: 5px;">
+                <p>颜色:</p>
+                <input type="color" id="textLayerStrokeColorWell" value="#000000">
+            </div>
+            <div style="display: flex; flex-direction: row; align-items: center; gap: 5px; margin-top: 5px;">
+                <p>宽度:</p>
+                <input type="range" min="0" max="30" step="1" value="0" style="flex: 1;" id="input_textLayerStrokeWidth" />
+                <p id="input_textLayerStrokeWidthText">0px</p>
+            </div>
+
+            <p style="margin-top: 10px;">阴影</p>
+            <div style="display: flex; flex-direction: row; align-items: center; gap: 5px;">
+                <p>颜色:</p>
+                <input type="color" id="textLayerShadowColorWell" value="#000000">
+            </div>
+            <div style="display: flex; flex-direction: row; align-items: center; gap: 5px; margin-top: 5px;">
+                <p>模糊:</p>
+                <input type="range" min="0" max="50" step="1" value="0" style="flex: 1;" id="input_textLayerShadowBlur" />
+                <p id="input_textLayerShadowBlurText">0px</p>
+            </div>
+            <div style="display: flex; flex-direction: row; align-items: center; gap: 5px; margin-top: 5px;">
+                <p>X偏移:</p>
+                <input type="range" min="-30" max="30" step="1" value="0" style="flex: 1;" id="input_textLayerShadowX" />
+                <p id="input_textLayerShadowXText">0px</p>
+            </div>
+            <div style="display: flex; flex-direction: row; align-items: center; gap: 5px; margin-top: 5px;">
+                <p>Y偏移:</p>
+                <input type="range" min="-30" max="30" step="1" value="0" style="flex: 1;" id="input_textLayerShadowY" />
+                <p id="input_textLayerShadowYText">0px</p>
             </div>
         </div>
 
@@ -631,7 +674,7 @@
     <div id="dialogView">
         <h2 id="dialogView_title"></h2>
         <p id="dialogView_content"></p>
-        <button onclick="hideDialogView()">确定</button>
+        <button id="dialogView_ok" onclick="hideDialogView()">确定</button>
     </div>
 
     <!-- 对话框_确认（切换立绘这类会丢失数据的操作用） -->
@@ -718,7 +761,8 @@
     </div>
 
     <!--开场视图-->
-    <div id="theStartView" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; background-color: #E8F5E9; z-index: 100000;">
+    <!-- 启动遮罩：主题浅色叠在白底上，保证不透明填充，同时跟随全局主题色 -->
+    <div id="theStartView" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; background-color: #ffffff; background-image: linear-gradient(var(--color-primary-light), var(--color-primary-light)); z-index: 100000;">
     </div>
 </body>
 
