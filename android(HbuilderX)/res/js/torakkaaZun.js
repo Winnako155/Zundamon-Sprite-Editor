@@ -1,6 +1,7 @@
 canvasSizeX = 2584;
 canvasSizeY = 4112;
 nowActor = "とらっかぁ俊达萌";
+var painter = "とらっかぁ"; // 画师名：显示在立绘介绍界面
 document.body.dataset.actor = nowActor;
 readMe = `とらっかぁ的俊达萌立绘素材！niconico【im10805015】
 ·该立绘素材分辨率较高，所以切换图层可能有点慢，请见谅。

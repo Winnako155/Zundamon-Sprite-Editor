@@ -1,6 +1,7 @@
 canvasSizeX = 1800;
 canvasSizeY = 1800;
 nowActor = "jito410俊达萌";
+var painter = "すころう"; // 画师名：显示在立绘介绍界面
 document.body.dataset.actor = nowActor;
 var readMe = `【動画用立ち絵素材】ジト目をすころう式ずんだもん
 ジト目と丸眉がチャームポイントのもんちゃんをぜひ使ってみて下さい！,,⩌ω⩌,,

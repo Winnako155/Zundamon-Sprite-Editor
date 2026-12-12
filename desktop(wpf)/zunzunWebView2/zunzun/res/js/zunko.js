@@ -3,6 +3,7 @@
 canvasSizeX = 1082;
 canvasSizeY = 1873;
 nowActor = "东北俊子";
+var painter = "坂本アヒル"; // 画师名：显示在立绘介绍界面
 document.body.dataset.actor = nowActor;
 var readMe = `東北ずん子立ち絵素材
 ========================================

@@ -3,6 +3,7 @@
 canvasSizeX = 750;
 canvasSizeY = 1000;
 nowActor = "(平鱼)俊达萌";
+var painter = "平鱼"; // 画师名：显示在立绘介绍界面
 document.body.dataset.actor = nowActor;
 var readMe = `抱歉，由于立绘素材禁止二次配布，我将不会提供编辑立绘的权限，请谅解。
 今回の素材についていろいろ

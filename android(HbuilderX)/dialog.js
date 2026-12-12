@@ -1,13 +1,35 @@
 // 关闭回调：showDialog 第三个参数传入函数时，在关闭动画结束后执行一次
 var dialogViewOnClose = null;
 var dialogViewHideTimer = 0;
+// 切换立绘期间由 decideView.js 置为 true：人物 js 自带的“提示”改为全屏介绍界面展示
+var actorIntroSuppressDialog = false;
+
+// 共享遮罩（#dialogView_backGround）统一由这里决定显隐：
+// 只要还有弹框在用这块遮罩就保持显示，全部收起后再隐藏，避免收尾定时器把新弹框的遮罩一起关掉
+function updateDialogBackdrop() {
+    var bg = document.getElementById("dialogView_backGround");
+    if (!bg) { return; }
+    var ids = ["dialogView", "dialogView_mode"];
+    for (var i = 0; i < ids.length; i++) {
+        var el = document.getElementById(ids[i]);
+        if (el && el.style.display === "flex") {
+            bg.style.display = "flex";
+            return;
+        }
+    }
+    bg.style.display = "none";
+}
 
 function showDialog(title, content, onClose) {
+    //切换立绘时人物 js 会调用 showDialog("提示", readMe)，这里直接拦截
+    if (actorIntroSuppressDialog) { return; }
     // 新弹框替换旧内容前先取消未完成的关闭定时器，避免它把新弹框一起隐藏
     if (dialogViewHideTimer) {
         clearTimeout(dialogViewHideTimer);
         dialogViewHideTimer = 0;
     }
+    // 注意：不要取消 dialogViewModeHideTimer，它还要负责把模式选择窗设成 display:none。
+    // 遮罩是否保持显示由 updateDialogBackdrop 判断，避免留下看不见却挡点击的遮罩层。
     dialogViewOnClose = (typeof onClose === "function") ? onClose : null;
     document.getElementById("dialogView_title").innerHTML = title;
     document.getElementById("dialogView_content").innerHTML = content.replace(/\n/g, "<br>");
@@ -28,7 +50,7 @@ function hideDialogView() {
     dialogViewHideTimer = setTimeout(() => {
         dialogViewHideTimer = 0;
         document.getElementById("dialogView").style.display = "none";
-        document.getElementById("dialogView_backGround").style.display = "none";
+        updateDialogBackdrop(); // 还有别的弹框在用这块遮罩时保持显示
         //还原层级，避免影响复用同一遮罩的模式选择弹窗
         document.getElementById("dialogView").style.zIndex = "";
         document.getElementById("dialogView_backGround").style.zIndex = "";

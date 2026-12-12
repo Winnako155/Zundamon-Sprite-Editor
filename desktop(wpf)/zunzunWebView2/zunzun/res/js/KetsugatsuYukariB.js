@@ -1,6 +1,7 @@
 canvasSizeX = 1082;
 canvasSizeY = 1818;
 nowActor = "结月缘B";
+var painter = "坂本アヒル"; // 画师名：显示在立绘介绍界面
 document.body.dataset.actor = nowActor;
 var readMe = `*应朋友建议所加 
 含有少儿不宜内容，请斟酌后再使用。

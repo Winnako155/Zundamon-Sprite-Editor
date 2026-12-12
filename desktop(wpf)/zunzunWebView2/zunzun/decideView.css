@@ -82,6 +82,90 @@
     transition: all 0.1s ease;
     justify-content: center;
 }
+/* 排列方式：三档切换按钮，颜色跟随全局主题 */
+#decideView_sort{
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    max-width: 720px;
+    box-sizing: border-box;
+    padding: 0 6px;
+    margin-top: 10px;
+}
+.decideView_sortLabel{
+    margin: 0;
+    font-size: 14px;
+    color: var(--color-primary-dark);
+}
+.decideView_sortButton{
+    padding: 5px 12px;
+    border: 1px solid var(--color-primary-border);
+    border-radius: 6px;
+    background-color: #ffffff;
+    color: var(--color-primary-dark);
+    font-size: 13px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: all 0.1s ease;
+}
+.decideView_sortButton.isActive{
+    background-color: var(--color-primary);
+    border-color: var(--color-primary);
+    color: #ffffff;
+}
+.decideView_sortButton:active{
+    transform: scale(0.95);
+}
+/* 分组排列：每组一个主题色标题，下面按原顺序摆选项 */
+#decideView_itemList.isGrouped{
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    width: 90%;
+    max-width: 900px;
+    margin-top: 14px;
+    gap: 12px;
+}
+.decideView_group{
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 0;
+    box-sizing: border-box;
+    background-color: transparent;
+    border: 0;
+}
+.decideView_groupTitle{
+    margin: 0;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    font-size: 14px;
+    font-weight: bold;
+    color: var(--color-primary-dark);
+}
+.decideView_groupTitle::before{
+    content: "";
+    width: 4px;
+    height: 14px;
+    border-radius: 2px;
+    background-color: var(--color-primary);
+}
+.decideView_groupItems{
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    justify-content: flex-start;
+}
 .item{
     display: flex;
     flex-direction: column;
@@ -123,6 +207,23 @@
     .item{
         width: 75px;
         font-size: 10px;
+    }
+    /* 手机端排列方式按钮和分组在窄屏下更紧凑 */
+    #decideView_sort{
+        gap: 6px;
+    }
+    .decideView_sortButton{
+        font-size: 12px;
+        padding: 4px 9px;
+    }
+    #decideView_itemList.isGrouped{
+        width: 100%;
+    }
+    .decideView_group{
+        padding: 0;
+    }
+    .decideView_groupItems{
+        gap: 5px;
     }
 }
 /* 选立绘界面的预设码导入区：粘贴预设码后直接还原人物和图层 */
@@ -184,4 +285,302 @@
 }
 #button_importPreset:active{
     transform: scale(0.95);
+}
+
+/* ============================================================
+   立绘介绍全屏界面
+   选中立绘后整屏展示人物名、画师、立绘、半透明背景大图和提示文本，
+   颜色全部取自全局主题变量，跟随当前人物主题色变化。
+   入场顺序：背景 → 主题线条/背景方框 → 立绘/背景大图/名字 → 提示/确认。
+   ============================================================ */
+@keyframes actorIntro_bgIn{
+    from{ opacity: 0; }
+    to{ opacity: 1; }
+}
+@keyframes actorIntro_linesIn{
+    from{ opacity: 0; transform: translateX(12%); }
+    to{ opacity: 1; transform: translateX(0); }
+}
+@keyframes actorIntro_frameIn{
+    from{ opacity: 0; transform: translateX(18%); }
+    to{ opacity: 1; transform: translateX(0); }
+}
+@keyframes actorIntro_slideIn{
+    from{ opacity: 0; transform: translateX(9vw); }
+    to{ opacity: 1; transform: translateX(0); }
+}
+@keyframes actorIntro_bigSpriteIn{
+    from{ opacity: 0; transform: translateX(14vw); }
+    to{ opacity: 0.16; transform: translateX(0); }
+}
+@keyframes actorIntro_spriteIn{
+    from{ opacity: 0; transform: translateX(12vw); }
+    to{ opacity: 1; transform: translateX(0); }
+}
+@keyframes actorIntro_fadeIn{
+    from{ opacity: 0; transform: translateY(8px); }
+    to{ opacity: 1; transform: translateY(0); }
+}
+@keyframes actorIntro_fadeUp{
+    from{ opacity: 0; transform: translateY(14px); }
+    to{ opacity: 1; transform: translateY(0); }
+}
+#actorIntro{
+    position: fixed;
+    inset: 0;
+    z-index: 11000;
+    display: none;
+    overflow: hidden;
+    font-family: inherit;
+    -webkit-tap-highlight-color: transparent;
+}
+/* 点确认后整屏渐隐 */
+#actorIntro.isLeaving{
+    opacity: 0;
+    transition: opacity 0.45s ease;
+    pointer-events: none;
+}
+#actorIntro_bg{
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    background-color: #f3fbf5;
+    background-image:
+        linear-gradient(118deg, transparent 30%, var(--color-primary-light) 30.4%, transparent 62%),
+        radial-gradient(110% 90% at 100% 0%, var(--color-primary-light), transparent 62%),
+        linear-gradient(160deg, #ffffff 0%, #eaf8ee 55%, #e2f6e8 100%);
+}
+#actorIntro.isVisible #actorIntro_bg{
+    animation: actorIntro_bgIn 0.45s ease forwards;
+}
+/* 主题线条：超出屏幕宽度，视觉上无限延伸 */
+.actorIntro_lines{
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -30%;
+    width: 160%;
+    pointer-events: none;
+    opacity: 0;
+    background-image:
+        repeating-linear-gradient(to right, var(--color-primary-border) 0 1px, transparent 1px 118px),
+        repeating-linear-gradient(to bottom, var(--color-primary-border) 0 1px, transparent 1px 118px);
+}
+#actorIntro.isVisible .actorIntro_lines{
+    animation: actorIntro_linesIn 0.60s cubic-bezier(0.20, 0.70, 0.20, 1.00) forwards;
+}
+/* 背景方框：同样超出屏幕，只做示意、可无限延伸 */
+.actorIntro_frame{
+    position: absolute;
+    top: clamp(14px, 3vh, 34px);
+    bottom: clamp(14px, 3vh, 34px);
+    left: -10%;
+    width: 130%;
+    border: 1px solid var(--color-primary-border);
+    pointer-events: none;
+    opacity: 0;
+}
+.actorIntro_frame::after{
+    content: "";
+    position: absolute;
+    inset: 26px;
+    border: 1px dashed var(--color-primary-border);
+}
+#actorIntro.isVisible .actorIntro_frame{
+    animation: actorIntro_frameIn 0.65s 0.02s cubic-bezier(0.20, 0.70, 0.20, 1.00) forwards;
+}
+/* 半透明背景大图：与主立绘共用同一张截图 */
+.actorIntro_bigSprite{
+    position: absolute;
+    right: -4%;
+    bottom: -10%;
+    height: 118%;
+    width: auto;
+    opacity: 0;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+    z-index: 1;
+}
+#actorIntro.hasSprite .actorIntro_bigSprite{
+    animation: actorIntro_bigSpriteIn 0.55s 0.16s cubic-bezier(0.20, 0.75, 0.20, 1.00) forwards;
+}
+/* 主立绘 */
+.actorIntro_sprite{
+    position: absolute;
+    right: clamp(6px, 3vw, 56px);
+    bottom: 0;
+    height: 96%;
+    width: auto;
+    max-width: 52vw;
+    object-fit: contain;
+    opacity: 0;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+    z-index: 5;
+    filter: drop-shadow(0 14px 26px rgba(0, 0, 0, 0.14));
+}
+#actorIntro.hasSprite .actorIntro_sprite{
+    animation: actorIntro_spriteIn 0.55s 0.08s cubic-bezier(0.20, 0.75, 0.20, 1.00) forwards;
+}
+/* 提示文本区：内容溢出时在容器内滚动 */
+#actorIntro_textWrap{
+    position: absolute;
+    left: clamp(18px, 3vw, 46px);
+    top: clamp(20px, 5vh, 48px);
+    width: min(34vw, 600px);
+    bottom: calc(43% + 16px);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    opacity: 0;
+    z-index: 2;
+}
+#actorIntro.isVisible #actorIntro_textWrap{
+    animation: actorIntro_fadeIn 0.45s 0.20s ease forwards;
+}
+.actorIntro_title{
+    margin: 0;
+    font-size: clamp(20px, 3.4vh, 32px);
+    font-weight: 800;
+    color: var(--color-primary-dark);
+}
+#actorIntro_subTitle{
+    margin: 6px 0 10px;
+    font-size: clamp(13px, 2.3vh, 19px);
+    color: var(--color-primary-dark);
+    opacity: 0.82;
+}
+.actorIntro_divider{
+    border-top: 2px dashed var(--color-primary);
+    opacity: 0.42;
+    margin: 0 0 14px;
+}
+#actorIntro_hint{
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-size: clamp(13px, 2.2vh, 18px);
+    line-height: 1.95;
+    color: var(--color-primary-dark);
+    opacity: 0.86;
+    padding-right: 10px;
+    user-select: text;
+    -webkit-user-select: text;
+}
+#actorIntro_hint::-webkit-scrollbar{
+    width: 6px;
+}
+#actorIntro_hint::-webkit-scrollbar-thumb{
+    background: var(--color-primary-border);
+    border-radius: 3px;
+}
+/* 名字色带：立绘名 + 画师名，横贯整屏 */
+#actorIntro_nameBand{
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 58%;
+    height: clamp(78px, 13vh, 140px);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    box-sizing: border-box;
+    padding-left: clamp(20px, 3vw, 48px);
+    background-color: var(--color-primary);
+    background-image: linear-gradient(90deg, rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0) 62%);
+    color: #ffffff;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 3;
+}
+#actorIntro.isVisible #actorIntro_nameBand{
+    animation: actorIntro_slideIn 0.55s 0.05s cubic-bezier(0.20, 0.75, 0.20, 1.00) forwards;
+}
+#actorIntro_name{
+    margin: 0;
+    font-size: clamp(34px, 7vh, 72px);
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    line-height: 1.1;
+    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
+}
+#actorIntro_painter{
+    margin: 4px 0 0;
+    font-size: clamp(12px, 2.1vh, 20px);
+    color: rgba(255, 255, 255, 0.85);
+}
+/* 确认按钮：最后渐显，点后整屏渐隐 */
+#actorIntro_confirm{
+    position: absolute;
+    left: clamp(18px, 3vw, 46px);
+    bottom: clamp(16px, 4vh, 40px);
+    padding: 11px 34px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--color-primary);
+    color: #ffffff;
+    font-size: clamp(15px, 2.2vh, 19px);
+    font-weight: 600;
+    font-family: inherit;
+    box-shadow: 0 8px 20px var(--color-primary-border);
+    cursor: pointer;
+    opacity: 0;
+    z-index: 6;
+}
+#actorIntro.isVisible #actorIntro_confirm{
+    animation: actorIntro_fadeUp 0.45s 0s ease forwards;
+}
+#actorIntro_confirm:active{
+    filter: brightness(0.94);
+}
+
+/* 手机端：提示文本在上，立绘从右下进入，名字色带下移 */
+@media screen and (max-width: 700px){
+    #actorIntro_textWrap{
+        left: 6%;
+        right: 6%;
+        width: auto;
+        top: 4.5%;
+        bottom: 38%;
+    }
+    .actorIntro_title{
+        font-size: clamp(20px, 6vw, 26px);
+    }
+    #actorIntro_subTitle{
+        font-size: clamp(12px, 3.8vw, 16px);
+    }
+    #actorIntro_hint{
+        font-size: clamp(12px, 3.4vw, 15px);
+        line-height: 1.85;
+    }
+    #actorIntro_nameBand{
+        top: 62%;
+        height: clamp(86px, 16vh, 150px);
+        padding-left: 7%;
+    }
+    #actorIntro_name{
+        font-size: clamp(32px, 10vw, 52px);
+    }
+    #actorIntro_painter{
+        font-size: clamp(13px, 3.6vw, 18px);
+    }
+    .actorIntro_sprite{
+        right: 0;
+        height: 58%;
+        max-width: 70vw;
+    }
+    .actorIntro_bigSprite{
+        right: -20%;
+        height: 88%;
+    }
+    #actorIntro_confirm{
+        left: 7%;
+        bottom: 3%;
+        padding: 10px 26px;
+    }
 }

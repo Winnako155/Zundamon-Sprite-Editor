@@ -2,7 +2,7 @@
  * - 只在 WebView2 套壳 + 精确指针（鼠标）环境生效；手机/触屏端完全不激活
  * - 分隔条插入在 #mainView 里相邻的可见视图之间，行布局调宽度、列布局调高度
  * - 每块都有最小尺寸与最大占比，窗口缩放时按比例重新夹取
- * - 切换模式、折叠面板、横竖屏切换时恢复默认比例并重建分隔条
+ * - 切换模式、面板显隐变化、横竖屏切换时恢复默认比例并重建分隔条
  */
 (function () {
     'use strict';
@@ -48,12 +48,6 @@
     function isVisible(el) { return !!el && gcs(el).display !== 'none'; }
     function mainSize(el) { return orient === 'row' ? el.offsetWidth : el.offsetHeight; }
     function byId(id) { return document.getElementById(id); }
-
-    // 面板被用户折叠：表情包/朗读设置用 dataset.paneCollapsed 标记，素材区用 setViewCollapsed
-    function isCollapsed(el) {
-        if (el.classList && el.classList.contains('setViewCollapsed')) { return true; }
-        return el.dataset ? el.dataset.paneCollapsed === '1' : false;
-    }
 
     function orientNow() {
         return gcs(mainView).flexDirection === 'column' ? 'column' : 'row';
@@ -237,7 +231,7 @@
         sizes = {};
         for (var i = 0; i < PANE_IDS.length; i++) {
             var el = byId(PANE_IDS[i]);
-            if (!el || !isVisible(el) || isCollapsed(el)) { continue; }
+            if (!el || !isVisible(el)) { continue; }
             activeEls.push(el);
             sizes[el.id] = mainSize(el);
         }
@@ -274,7 +268,7 @@
         }, 60);
     }
 
-    // 供 switchMode / 折叠开关在结构变化后主动刷新（比 MutationObserver 更可控）
+    // 供 switchMode / 底部导航条在面板显隐变化后主动刷新（比 MutationObserver 更可控）
     window.refreshPaneSplitters = function () {
         if (suppress) { return; }
         if (resetTimer) { window.clearTimeout(resetTimer); }

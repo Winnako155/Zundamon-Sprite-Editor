@@ -199,9 +199,12 @@ body{
     background-color: var(--color-primary);
     color: white;
 }
-#topBar button:hover{
-    transform: scale(1.05);
+@media (hover: hover){
+    #topBar button:hover{
+        transform: scale(1.05);
+    }
 }
+
 #topBar button:active{
     transform: scale(0.95);
 }
@@ -214,6 +217,9 @@ body{
     padding: 10px;
     border-radius: 8px;
     position: relative; /*给拖拽手势层做定位基准*/
+    /*画板展示区始终压在最上层：设置面板滑入动画带 transform 会新建层叠上下文，
+      不抬高这里的层级时面板会盖到展示区上面*/
+    z-index: 5;
 
     display: flex;
     flex-direction: column;
@@ -228,6 +234,16 @@ body{
     -webkit-user-drag: none;
     -webkit-touch-callout: none;
     user-select: none;
+}
+/* 缩放/平移的过渡：滚轮或按钮缩放时平滑衔接，不会一下跳过去 */
+#canvasView img,
+#lipPreviewCanvas{
+    transition: transform 0.18s ease-out;
+}
+/* 手型平移拖拽期间由脚本给 #canvasView 挂 .panning 临时关掉过渡，保证 1:1 跟手 */
+#canvasView.panning img,
+#canvasView.panning #lipPreviewCanvas{
+    transition: none;
 }
 /*透明手势层：盖住整个画布视图，接管拖拽*/
 #dragOverlay{
@@ -280,7 +296,7 @@ body{
     overflow-y: auto;
     transition: all 0.4s ease;
 }
-#bqbView button, #lipView button, #button_toggleSetView{
+#bqbView button, #lipView button{
     background-color: var(--color-primary);
     border: 0;
     border-radius: 5px;
@@ -290,10 +306,13 @@ body{
     flex-shrink: 0;
     color: white;
 }
-#bqbView button:hover, #lipView button:hover, #button_toggleSetView:hover{
-    transform: scale(1.05);
+@media (hover: hover){
+    #bqbView button:hover, #lipView button:hover{
+        transform: scale(1.05);
+    }
 }
-#bqbView button:active, #lipView button:active, #button_toggleSetView:active{
+
+#bqbView button:active, #lipView button:active{
     transform: scale(0.95);
 }
 [type="number"]{
@@ -360,9 +379,12 @@ body{
     color: var(--color-primary-dark);
     opacity: 0.45;
 }
-[type="text"]:hover{
-    border-color: var(--color-primary);
+@media (hover: hover){
+    [type="text"]:hover{
+        border-color: var(--color-primary);
+    }
 }
+
 [type="text"]:focus{
     border-color: var(--color-primary);
     background-color: white;
@@ -372,9 +394,12 @@ body{
     border: 0;
     transition: transform 0.1s ease;
 }
-[type="color"]:hover{
-    scale: 1.05;
+@media (hover: hover){
+    [type="color"]:hover{
+        scale: 1.05;
+    }
 }
+
 [type="color"]:active{
     scale: 0.95;
 }
@@ -394,16 +419,8 @@ body{
     min-width: 4em;
     text-align: right;
 }
-#button_toggleBqbView, #button_toggleLipView{
-    display: none;
-}
-@media screen and (max-width: 768px) {
-    #button_toggleBqbView, #button_toggleLipView{
-        display: block;
-    }
-}
 
-/* 素材/图层选择区（#setView）的标题行与隐藏按钮 */
+/* 素材/图层选择区（#setView）的标题行 */
 .setViewHeader{
     display: flex;
     flex-direction: row;
@@ -412,26 +429,202 @@ body{
     gap: 5px;
     flex-shrink: 0;
 }
-/* 隐藏按钮只在朗读模式的竖屏/窄屏显示 */
-#button_toggleSetView{
+/* 通用滑动开关：立绘设置、表情包模式、对口型模式共用 */
+.switchRow{
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 5px;
+    margin: 5px 0;
+    flex-shrink: 0;
+}
+.switchLabel{
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+}
+.switchLabel p{
+    margin: 0;
+    font-size: 14px;
+}
+/* 开关本体：隐藏的复选框 + 轨道，做成滑动开关的样子 */
+.switchBox{
+    position: relative;
+    display: inline-block;
+    width: 40px;
+    height: 22px;
+    flex-shrink: 0;
+}
+.switchBox input{
+    position: absolute;
+    opacity: 0;
+    width: 0;
+    height: 0;
+}
+.switchTrack{
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    border-radius: 11px;
+    background-color: #c9c9c9;
+    transition: background-color 0.2s ease;
+}
+.switchTrack::after{
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background-color: white;
+    transition: transform 0.2s ease;
+}
+.switchBox input:checked + .switchTrack,
+.switchBox.isOn .switchTrack{
+    background-color: var(--color-primary);
+}
+.switchBox input:checked + .switchTrack::after,
+.switchBox.isOn .switchTrack::after{
+    transform: translateX(18px);
+}
+
+/* ============================================================
+   表情包 / 对口型模式：底部面板导航条
+   - 由脚本贴到“当前显示的面板”底部居中（面板可能只占屏幕一部分）
+   - 立绘模式、以及横向够宽（两块面板能并排）时隐藏
+   - 颜色全部走全局主题色，不写死具体颜色
+   ============================================================ */
+#panelNav{
+    position: fixed;
+    left: 50%;
+    bottom: 12px;
+    transform: translateX(-50%);
+    z-index: 120;
+    box-sizing: border-box;
+    padding: 6px;
+    border: 0;
+    border-radius: 999px;
+    display: none; /* 由脚本按模式与窗口尺寸切换成 flex */
+    align-items: center;
+    gap: 2px;
+    background-color: #ffffff; /* 白底实心：不做模糊、不做半透明，也没有描边 */
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.12);
+}
+/* 高亮指示块：位置由脚本按选中项计算，左移右移都靠 transform 过渡 */
+#panelNavIndicator{
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 0;
+    height: 0;
+    border-radius: 999px;
+    background-color: var(--color-primary);
+    transform-origin: top left;
+    transition: transform 0.32s cubic-bezier(0.22, 0.61, 0.36, 1),
+                width 0.32s cubic-bezier(0.22, 0.61, 0.36, 1),
+                height 0.32s cubic-bezier(0.22, 0.61, 0.36, 1);
+    pointer-events: none;
+    z-index: 1;
+}
+#panelNav button{
+    position: relative;
+    z-index: 2;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 42px;
+    padding: 0 18px;
+    border: 0;
+    border-radius: 999px;
+    background-color: transparent;
+    color: var(--color-primary-dark);
+    font-size: 14px;
+    white-space: nowrap;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: color 0.28s ease, transform 0.1s ease;
+}
+#panelNav button:active{
+    transform: scale(0.95);
+}
+/* 选中项文字反白，压在绿色高亮块上 */
+#panelNav button.isActive{
+    color: #ffffff;
+}
+#panelNav svg{
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+/* 模式图标：表情包模式显示笑脸，对口型模式显示麦克风（由 body.lipMode 切换） */
+#panelNav .navIconLip{
     display: none;
 }
-@media screen and (max-width: 768px) {
-    body.lipMode #button_toggleSetView{
-        display: block;
+body.lipMode #panelNav .navIconBqb{
+    display: none;
+}
+body.lipMode #panelNav .navIconLip{
+    display: block;
+}
+
+/* 紧凑布局（纵向，或横向但宽度不足）：一次只显示一块面板，内容底部给导航条留出位置 */
+body.panelNavCompact #bqbView,
+body.panelNavCompact #lipView,
+body.panelNavCompact #setView{
+    padding-bottom: 78px;
+}
+
+/* 面板滑入动画：切换导航项时新面板从对应一侧滑入（index 变大=从右侧，变小=从左侧） */
+@keyframes panelSlideFromRight{
+    from{
+        opacity: 0.2;
+        transform: translateX(38%);
     }
-    /* 收起素材区：只留标题行，腾出的高度全部给朗读设置区（预览画布尺寸不变） */
-    #setView.setViewCollapsed{
-        flex: 0 0 auto;
-        height: auto;
-        min-height: 0;
-        max-height: 80px; /* 兜底：保证绝不会撑满整屏 */
-        padding: 6px 10px;
-        overflow: hidden;
+    to{
+        opacity: 1;
+        transform: translateX(0);
     }
-    #setView.setViewCollapsed > :not(.setViewHeader){
-        /* 立绘脚本会给部分 rowList 写内联 display:flex，这里必须用 !important 才能收起 */
-        display: none !important;
+}
+@keyframes panelSlideFromLeft{
+    from{
+        opacity: 0.2;
+        transform: translateX(-38%);
+    }
+    to{
+        opacity: 1;
+        transform: translateX(0);
+    }
+}
+#bqbView.panelSlideFromRight,
+#lipView.panelSlideFromRight,
+#setView.panelSlideFromRight{
+    animation: panelSlideFromRight 0.32s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+#bqbView.panelSlideFromLeft,
+#lipView.panelSlideFromLeft,
+#setView.panelSlideFromLeft{
+    animation: panelSlideFromLeft 0.32s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+/* 屏幕极窄时只留图标，保证导航条一定放得下 */
+@media screen and (max-width: 360px) {
+    #panelNav button{
+        padding: 0 14px;
+    }
+    #panelNav button span{
+        display: none;
     }
 }
 
@@ -483,6 +676,20 @@ body{
     color: var(--color-primary-dark);
     outline: none;
 }
+/* 滑条右侧数值：点一下变成小号输入框，直接输入数字（与时间输入框同风格） */
+.lipValueEdit{
+    width: 4.5em;
+    box-sizing: border-box;
+    padding: 2px 6px;
+    font-size: 13px;
+    font-family: inherit;
+    text-align: right;
+    border: 1px solid var(--color-primary);
+    border-radius: 5px;
+    background-color: #fff;
+    color: var(--color-primary-dark);
+    outline: none;
+}
 #text_lipSensitivity, #text_lipSmooth{
     min-width: 3.5em;
     text-align: right;
@@ -491,24 +698,40 @@ body{
 #text_lipAudioName{
     max-width: 14em;
 }
-/* 朗读对口型的“动画”开关 */
-#lipView input[type="checkbox"]{
-    accent-color: var(--color-primary);
-    width: 16px;
-    height: 16px;
-    flex-shrink: 0;
-    cursor: pointer;
-}
-/* 播放进度条 + 片段时间轴合并成一个控件 */
-#lipTimelineBar{
+/* 朗读对口型的开关统一使用通用滑动开关样式（.switchRow/.switchBox） */
+/* 播放进度条 + 区间时间轴合并成一个控件；放大后放进横向滚动容器里 */
+#lipTimelineScroll{
     position: relative;
-    /* 纵向 flex 里默认会被压缩，这里锁死高度，避免整条轨道塌陷看不见 */
+    /* 纵向 flex 里默认会被压缩，这里锁住轨道高度，避免整条轨道塌陷看不见 */
     flex: 0 0 auto;
     flex-shrink: 0;
-    height: 36px;
-    min-height: 36px;
+    width: 100%;
     box-sizing: border-box;
     margin-top: 6px;
+    /* 左右留出播放头圆点的半径，避免 0% / 100% 时被滚动容器裁掉 */
+    padding: 0 6px 2px;
+    overflow-x: auto;
+    overflow-y: hidden;
+}
+/* 放大后出现的横向滚动条：方便直接拖拽查看位置 */
+#lipTimelineScroll::-webkit-scrollbar{
+    height: 8px;
+}
+#lipTimelineScroll::-webkit-scrollbar-track{
+    background-color: var(--color-primary-light);
+    border-radius: 4px;
+}
+#lipTimelineScroll::-webkit-scrollbar-thumb{
+    background-color: var(--color-primary);
+    border-radius: 4px;
+}
+#lipTimelineBar{
+    position: relative;
+    flex: 0 0 auto;
+    height: 36px;
+    min-height: 36px;
+    min-width: 100%;
+    box-sizing: border-box;
     /* 轨道底色：给出明确可见的底和边框（主题色太淡时也有兜底） */
     background-color: #e8f1e8;
     background-color: color-mix(in srgb, var(--color-primary) 18%, #ffffff);
@@ -565,8 +788,8 @@ body{
     /* 片段块与填充同高，圆角同样跟随轨道 */
     border-radius: calc(var(--lipTrackRadius) - 4px);
     overflow: hidden;
-    pointer-events: none; /* 片段色块只做展示，点击交给上层拖动条 */
-    z-index: 2;
+    pointer-events: none; /* 片段色块只做展示，点击交给上层拖动条；块内的区间按钮单独放开 */
+    z-index: 6; /* 需高于拖动条（5），块内的区间文字按钮才能收到点击 */
 }
 .lipRegionBlock.active{
     opacity: 0.8;
@@ -576,7 +799,8 @@ body{
     opacity: 0.9;
     box-shadow: inset 0 0 0 2px #fff;
 }
-.lipRegionBlockLabel{
+/* 区间色块里的文字：只做标识，不接收点击（轻点色块本体=把播放指针定位到该位置） */
+#lipRegionTimeline .lipRegionBlockLabel{
     position: absolute;
     left: 5px;
     right: 5px;
@@ -601,7 +825,7 @@ body{
     background-color: #e53935;
     border-radius: 2px;
     pointer-events: none;
-    z-index: 4;
+    z-index: 8; /* 高于区间色块，播放头始终可见 */
 }
 /* 播放头顶部的小圆点：即使播放位置在 0，也能一眼看到拖动条和播放头 */
 #lipRegionPlayhead::after{
@@ -617,77 +841,95 @@ body{
     background-color: #e53935;
     border: 2px solid #fff;
 }
-/* 片段编辑区：选中片段后显示起止时间，删除入口放在输入框旁边 */
-#lipRegionEditor{
-    display: none; /* 没有选中片段时整块隐藏 */
-    flex-direction: column;
-    gap: 4px;
-    margin-top: 6px;
-    padding: 8px 10px;
-    box-sizing: border-box;
-    background-color: var(--color-item-hover);
-    border: 1px solid var(--color-primary-border);
-    border-radius: 5px;
-    color: var(--color-primary-dark);
-    font-size: 13px;
+/* 两个区间中间的区间按钮：点开区间面板（删除区间 / 调整位置） */
+#lipRegionTimeline .lipRegionJoint{
+    position: absolute;
+    top: 50%;
+    width: 16px;
+    height: 16px;
+    margin-left: -8px;
+    margin-top: -8px;
+    padding: 0;
+    border: 1px solid #ffffff;
+    border-radius: 50%;
+    background-color: var(--color-primary-dark);
+    color: #ffffff;
+    font-size: 10px;
+    line-height: 1;
+    text-align: center;
+    cursor: pointer;
+    pointer-events: auto; /* 轨道本体不接收点击，这里单独放开 */
+    z-index: 7;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
 }
-.lipRegionEditorTitle{
-    font-weight: bold;
+#lipRegionTimeline .lipRegionJoint:active{
+    transform: scale(0.92);
 }
-.lipRegionEditorRow{
+/* 时间轴缩放：中间拖拽条 + 两端缩小/放大图标按钮 */
+#lipZoomBar{
     display: flex;
     flex-direction: row;
     align-items: center;
-    gap: 5px;
-    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 4px;
+    flex: 0 0 auto;
 }
-.lipRegionEditorRow input{
-    width: 4.5em;
-    box-sizing: border-box;
-    padding: 3px 6px;
-    font-size: 13px;
-    text-align: right;
+#lipZoomBar input[type="range"]{
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+}
+#lipView .lipZoomButton{
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
     border: 1px solid var(--color-primary-border);
-    border-radius: 4px;
-    background-color: #fff;
-    color: #222;
-    outline: none;
-    user-select: text;
-    -webkit-user-select: text;
-}
-.lipRegionEditorRow input:focus{
-    border-color: var(--color-primary);
-}
-/* 删除按钮：破坏性操作，用红色和普通按钮区分 */
-#lipView .lipRegionEditorDelete{
-    margin-left: auto;
-    padding: 4px 10px;
-    font-size: 12px;
-    border: none;
-    border-radius: 4px;
-    background-color: rgba(229, 57, 53, 0.9);
-    color: #fff;
-    cursor: pointer;
-}
-#lipView .lipRegionEditorDelete:active{
-    transform: scale(0.95);
-}
-/* 片段预设码按钮：普通浅色按钮，和删除按钮区分开 */
-#lipView .lipRegionPresetButton{
-    padding: 4px 10px;
-    font-size: 12px;
-    border: 1px solid var(--color-primary-border);
-    border-radius: 4px;
+    border-radius: 5px;
     background-color: var(--color-primary-light);
     color: var(--color-primary-dark);
     cursor: pointer;
 }
-#lipView .lipRegionPresetButton:hover{
-    background-color: var(--color-primary);
-    color: #ffffff;
+@media (hover: hover){
+    #lipView .lipZoomButton:hover{
+        background-color: var(--color-primary);
+        color: #ffffff;
+    }
 }
-#lipView .lipRegionPresetButton:active{
+
+#lipView .lipZoomButton:active{
     transform: scale(0.95);
+}
+/* 区间预设码按钮：放在轨道预览下方，作用于当前播放位置所在的区间 */
+#lipRegionPresetRow{
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+    flex: 0 0 auto;
+}
+#lipRegionPresetRow button{
+    flex: 1;
+}
+/* 轨道上方的操作行：裁切 / 确定 / 取消 + 当前区间提示 */
+#lipTimelineActions{
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    margin-top: 5px;
+    flex-wrap: wrap;
+    flex: 0 0 auto;
+}
+#lipTimelineActions > p{
+    margin: 0;
+    flex: 1;
+    min-width: 0;
+    text-align: right;
 }
 /* 朗读对口型：功能标题 + 右侧浅色问号按钮（只做说明入口，不抢视觉） */
 .lipSectionTitle{
@@ -710,7 +952,8 @@ body{
 #lipView .lipHelpButton,
 #decideView .lipHelpButton,
 #dialogView_export .lipHelpButton,
-#dialogView_preset .lipHelpButton{
+#dialogView_preset .lipHelpButton,
+#dialogView_region .lipHelpButton{
     width: 18px;
     height: 18px;
     min-width: 18px;
@@ -726,25 +969,35 @@ body{
     justify-content: center;
     opacity: 0.75;
     flex: 0 0 auto;
+    cursor: pointer; /* 所有圆形问号按钮统一手型光标 */
 }
-.lipHelpButton:hover,
-#lipView .lipHelpButton:hover,
-#decideView .lipHelpButton:hover,
-#dialogView_export .lipHelpButton:hover,
-#dialogView_preset .lipHelpButton:hover{
-    opacity: 1;
-    transform: none;
+@media (hover: hover){
+    .lipHelpButton:hover,
+    #lipView .lipHelpButton:hover,
+    #decideView .lipHelpButton:hover,
+    #dialogView_export .lipHelpButton:hover,
+    #dialogView_preset .lipHelpButton:hover,
+    #dialogView_region .lipHelpButton:hover{
+        opacity: 1;
+        transform: none;
+        background-color: var(--color-primary-dark); /* 悬浮统一深色主题色 */
+        border-color: var(--color-primary-dark);
+        color: #ffffff;
+    }
 }
+
 .lipHelpButton:active,
 #lipView .lipHelpButton:active,
 #decideView .lipHelpButton:active,
 #dialogView_export .lipHelpButton:active,
-#dialogView_preset .lipHelpButton:active{
+#dialogView_preset .lipHelpButton:active,
+#dialogView_region .lipHelpButton:active{
     transform: scale(0.9);
 }
-/* 立绘模式：右下角缩放按钮（与顶部按钮同风格；电脑端滚轮缩放在脚本里处理）
-   默认隐藏，由脚本按当前模式切换显示，只在立绘模式出现 */
-#zoomControls{
+/* 立绘编辑 / 对口型模式：预览区右下角浮动工具（放大、缩小、手型平移）
+   两个模式共用同一套按钮，统一走 .canvasToolButton；
+   默认隐藏，由脚本按当前模式切换显示 */
+#canvasTools{
     position: absolute;
     right: 10px;
     bottom: 10px;
@@ -753,7 +1006,7 @@ body{
     flex-direction: column;
     gap: 6px;
 }
-#zoomControls button{
+.canvasToolButton{
     width: 34px;
     height: 34px;
     box-sizing: border-box;
@@ -763,31 +1016,68 @@ body{
     padding: 0;
     border: 0;
     border-radius: 50%; /* 圆形按钮 */
-    background-color: transparent; /* 默认无背景，只有悬浮时才渐显 */
+    background-color: transparent; /* 默认无背景，只有悬浮/按下时才渐显 */
     color: #888; /* 默认灰色图标 */
     cursor: pointer;
-    transition: background-color 0.2s ease, transform 0.1s ease, opacity 0.15s ease;
+    transition: background-color 0.2s ease, color 0.2s ease, transform 0.1s ease, opacity 0.15s ease;
 }
-#zoomControls button:hover{
-    background-color: rgba(0, 0, 0, 0.35); /* 悬浮时渐显黑色半透明背景 */
-    transform: scale(1.05);
+/* 手机端约定：一律不执行 hover，悬浮样式只在真有指针的设备上生效 */
+@media (hover: hover){
+    .canvasToolButton:not(.canvasToolButtonOn):hover{
+        background-color: rgba(0, 0, 0, 0.35); /* 悬浮时渐显黑色半透明背景 */
+        color: #f5f5f5;
+        transform: scale(1.05);
+    }
 }
-#zoomControls button:active{
+/* 按下状态：前景换成浅色，并补一层半透明深底，浅色图标才看得清（原来深色图标不好看） */
+.canvasToolButton:not(.canvasToolButtonOn):active{
+    background-color: rgba(0, 0, 0, 0.35);
+    color: #f7f7f7;
     transform: scale(0.95);
 }
-#zoomControls button:disabled{
+/* 手型平移开启：用主题色常亮，明确表示“现在拖动是平移预览” */
+.canvasToolButton.canvasToolButtonOn{
+    background-color: var(--color-primary);
+    color: #ffffff;
+}
+.canvasToolButton.canvasToolButtonOn:active{
+    transform: scale(0.95);
+}
+.canvasToolButton:disabled{
     opacity: 0.45;
     cursor: default;
     transform: none;
     background-color: transparent; /* 到达缩放极限时不显示悬浮背景 */
+    color: #888;
 }
-/* 加减号用内联 SVG 画线，避免像素字体缺字或不同环境字形不一致 */
-#zoomControls svg{
+/* 图标用内联 SVG 画线，避免像素字体缺字或不同环境字形不一致 */
+#canvasTools svg{
     fill: none;
     stroke: currentColor;
     stroke-width: 2;
     stroke-linecap: round;
+    stroke-linejoin: round;
     pointer-events: none;
+}
+/* 缩放提示：缩放时在预览区左上角大字显示当前倍率，半透明，1 秒无响应后淡出 */
+#zoomHint{
+    position: absolute;
+    left: 10px;
+    top: 10px;
+    z-index: 60;
+    padding: 0 4px;
+    font-size: 30px;
+    font-weight: bold;
+    line-height: 1.15;
+    color: var(--color-primary-dark); /* 跟随全局主题色 */
+    text-shadow: 0 1px 3px rgba(255, 255, 255, 0.8); /* 浅色画布上也能看清 */
+    opacity: 0;
+    pointer-events: none; /* 不挡下面的拖拽手势层 */
+    user-select: none;
+    transition: opacity 0.35s ease;
+}
+#zoomHint.zoomHintOn{
+    opacity: 0.45; /* 半透明显示 */
 }
 
 /* ============================================================
@@ -802,8 +1092,10 @@ body.lipScreenRecording #topBar,
 body.lipScreenRecording #setView,
 body.lipScreenRecording #lipView,
 body.lipScreenRecording #bqbView,
-body.lipScreenRecording #zoomControls,
+body.lipScreenRecording #canvasTools,
+body.lipScreenRecording #zoomHint,
 body.lipScreenRecording #dragOverlay,
+body.lipScreenRecording #panelNav,
 body.lipScreenRecording .tipList,
 body.lipScreenRecording [id^="dialogView_"]{
     display: none !important;

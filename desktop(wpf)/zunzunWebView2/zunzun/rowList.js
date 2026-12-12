@@ -21,7 +21,9 @@ function rowList_init(titleText,isAbleToSelectMulti = false,bin,addLocation = "#
     allRowLists.push(rowList);
     document.querySelector(addLocation).appendChild(rowList); //将列表容器添加到视图中
     rowList.items = []; //选中的项数组
-    rowList.isAbleToSelectMulti = isAbleToSelectMulti; //是否可多选
+    rowList.multiSelectDefault = isAbleToSelectMulti; //记录立绘脚本原本设置的多选状态
+    //“自动适配人物图层”关闭时，所有列表都强制可多选
+    rowList.isAbleToSelectMulti = isAbleToSelectMulti || !actorHooksEnabled;
 
     for (let i of bin) { //遍历数据数组
         rowList_addItem(i.img, i.name,i.id,i.x,i.y,i.width,i.height,rowList); //添加列表项
@@ -89,5 +91,14 @@ function rowList_update(thisItem,addTarget){
     if(addTarget.addLocation == "#setView"){
         isAbleToUse(thisItem);
         render();
+    }
+}
+
+//根据“自动适配人物图层”开关刷新所有列表的多选状态：
+//开启时恢复各列表原本的设置，关闭时全部强制多选
+function refreshRowListMultiSelect(){
+    for(let i of allRowLists){
+        if(!i){ continue; }
+        i.isAbleToSelectMulti = !!i.multiSelectDefault || !actorHooksEnabled;
     }
 }

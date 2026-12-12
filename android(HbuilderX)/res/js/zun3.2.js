@@ -3,6 +3,7 @@
 canvasSizeX = 1082;
 canvasSizeY = 1594;
 nowActor = "俊达萌新";
+var painter = "坂本アヒル"; // 画师名：显示在立绘介绍界面
 document.body.dataset.actor = nowActor;
 var readMe = `ずんだもん立ち絵素材V3.2
 ========================================

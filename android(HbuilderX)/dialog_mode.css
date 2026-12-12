@@ -49,10 +49,13 @@
     margin-bottom: 20px;
     transition: transform 0.1s ease;
 }
-#dialogView_mode img:hover{
-    transform: scale(1.02);
-    cursor: pointer; 
+@media (hover: hover){
+    #dialogView_mode img:hover{
+        transform: scale(1.02);
+        cursor: pointer;
+    }
 }
+
 #dialogView_mode img:active{
     transform: scale(0.98);
 }

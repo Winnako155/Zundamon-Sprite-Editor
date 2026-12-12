@@ -5,12 +5,17 @@ function showDialogMode(title) {
     document.getElementById("dialogView_mode").style.animation = "showDialogMode 0.3s forwards ease";
     document.getElementById("dialogView_backGround").style.animation = "showDialog_BackGround 0.3s forwards ease";
 }
+// 共享遮罩的延时隐藏定时器：收起模式窗后，可能有别的弹框紧接着复用同一块遮罩
+var dialogViewModeHideTimer = 0;
 function hideDialogViewMode() {
     document.getElementById("dialogView_mode").style.animation = "hideDialogMode 0.3s forwards ease";
     document.getElementById("dialogView_backGround").style.animation = "hideDialog_BackGround 0.3s forwards ease";
-    setTimeout(() => {
+    if (dialogViewModeHideTimer) { clearTimeout(dialogViewModeHideTimer); }
+    dialogViewModeHideTimer = setTimeout(() => {
+        dialogViewModeHideTimer = 0;
         document.getElementById("dialogView_mode").style.display = "none";
-        document.getElementById("dialogView_backGround").style.display = "none";
+        // 收起动画结束时如果提示框等弹框已经复用遮罩，就保持遮罩显示
+        updateDialogBackdrop();
     }, 300);
 }
 document.getElementById("dialogView_mode_sprite").onclick = function(){

@@ -1,3 +1,11 @@
+/* ============================================================
+   右上角提示（toast）——NVIDIA 风格两段式进场
+   第一段：整条面板就是主题色，只做从右往左的水平滑入（无纵向位移）
+   第二段：白色内容面从右往左铺开，文字只在这块白色区域内从右往左出现
+   退场：文字立即收起，白色内容面收回、主题色重新铺满，整体滑出屏幕右侧
+   补位：等退场动画播完，其余提示再依次上移补位
+   ============================================================ */
+
 /* tipList 容器：fixed 定位脱离文档流，不影响其他元素布局 */
 .tipList{
     position: fixed;
@@ -5,33 +13,77 @@
     z-index: 9999;
     pointer-events: none;
 }
+
+/* 提示条本体 */
 .tipView{
     position: absolute;
     right: 0;
-    top: 30px;
-    background-color: rgb(255, 255, 255);
+    top: 0; /* 实际纵向位置由 tip.js 依次排布 */
+
+    /* 强调色：默认跟随全局主题色，tip() 传入 color 时由脚本覆盖 */
+    --tip-accent: var(--color-primary);
+    /* 左侧主题色条宽度 */
+    --tip-accent-width: 8px;
+
     width: 200px;
-    height: 20px;
+    min-height: 20px;
+    padding: 10px 10px 10px calc(10px + var(--tip-accent-width));
+    /* 底面直接是主题色：第一段看到的整条主题色 */
+    background-color: var(--tip-accent);
     box-shadow: 0 0 15px rgba(0, 0, 0, 0.2);
 
     display: flex;
     flex-direction: row;
     align-items: center;
-    padding: 10px;
+    overflow: hidden;
+
+    /* 初始停在屏幕右侧外，JS 里改为 translateX(0) 触发第一段；只做水平位移 */
     transform: translateX(100%);
-    transition: all 0.4s ease;
+    transition: top 0.35s ease, transform 0.45s cubic-bezier(0.22, 0.61, 0.36, 1);
     z-index: 10000;
 }
-.tipView p{
+
+/* 白色内容面：固定在右侧、宽度只留出左侧色条，靠水平缩放由右往左铺开 */
+.tipView::before{
+    content: '';
+    position: absolute;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    width: calc(100% - var(--tip-accent-width));
+    background-color: rgb(255, 255, 255);
+    transform-origin: right center;
+    transform: scaleX(0);
+    /* 退场时立刻收回，不延迟 */
+    transition: transform 0.34s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* 文字容器：范围就在白色内容面内，溢出裁掉，动画过程中文字不会压到主题色背景 */
+.tipContent{
+    position: relative;
+    width: 100%;
+    overflow: hidden;
+}
+
+/* 文字：默认藏在右侧外面；退场时立即收起，不留在主题色背景上 */
+.tipView .tipContent p{
     font-family: 'xs';
     font-size: 14px;
     color: #000;
     width: 100%;
+    transform: translateX(100%);
+    transition: none;
 }
-.tipView div{
-    background-color: var(--color-primary);
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    margin-right: 10px;
+
+/* 进场完成态：等面板滑到位，白色内容面先铺开，文字随后跟进 */
+.tipView.tipViewOn::before{
+    transform: scaleX(1);
+    transition: transform 0.34s cubic-bezier(0.4, 0, 0.2, 1) 0.3s;
 }
+.tipView.tipViewOn .tipContent p{
+    transform: translateX(0);
+    transition: transform 0.34s cubic-bezier(0.22, 0.61, 0.36, 1) 0.34s;
+}
+
+/* 提示条只做展示，容器 pointer-events 为 none，不设任何 hover 反馈，
+   因此手机端（无 hover）与电脑端表现一致 */

@@ -3,6 +3,7 @@
 canvasSizeX = 810;
 canvasSizeY = 1509;
 nowActor = "noya俊达萌";
+var painter = "のや"; // 画师名：显示在立绘介绍界面
 document.body.dataset.actor = nowActor;
 var readMe = `ずんだもん立ち絵
 ずんだもんの立ち絵です。
@@ -236,5 +237,6 @@ selectItemByID("CrossEyeSlantLower");
 selectItemByID("CrossMouthOpenFoolSmile");
 selectItemByID("CrossCheeksDefault");
 selectItemByID("LHipBodyNormal");
-actorHooks[nowActor](); //初始化姿势：切到前倾表情组
+//关闭“自动适配人物图层”时不再执行立绘判断，站姿/前倾两套列表都保持可见
+if(actorHooksEnabled !== false){ actorHooks[nowActor](); } //初始化姿势：切到前倾表情组
 render();

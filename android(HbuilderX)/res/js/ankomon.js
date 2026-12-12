@@ -3,6 +3,7 @@
 canvasSizeX = 1500;
 canvasSizeY = 3300;
 nowActor = "安可萌";
+var painter = "坂本アヒル"; // 画师名：显示在立绘介绍界面
 document.body.dataset.actor = nowActor;
 var readMe = `あんこもん立ち絵素材
 ========================================

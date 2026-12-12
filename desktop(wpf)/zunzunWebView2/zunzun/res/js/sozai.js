@@ -1,6 +1,7 @@
 canvasSizeX = 3541;
 canvasSizeY = 5016;
 nowActor = "雨衣";
+var painter = "坂本アヒル"; // 画师名：显示在立绘介绍界面
 document.body.dataset.actor = nowActor;
 var readMe = `雨衣立ち絵素材
 ========================================

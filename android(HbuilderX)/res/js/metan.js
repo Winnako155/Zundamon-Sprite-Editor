@@ -1,6 +1,7 @@
 canvasSizeX = 1082;
 canvasSizeY = 1820;
 nowActor = "四国煤炭";
+var painter = "坂本アヒル"; // 画师名：显示在立绘介绍界面
 document.body.dataset.actor = nowActor;
 var readMe = `四国めたん立ち絵素材
 ========================================

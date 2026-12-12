@@ -25,18 +25,15 @@ var lipState = {
     bobEnabled: true,       // 动画：说话时人物整体上下浮动
     bobAmp: 50,             // 浮动幅度（0~100，100 约为画布高度的 3%）
     bobFreq: 3,             // 浮动频率（Hz）
-    transitionOn: false,    // 片段衔接：交接处“挤压—回弹”过渡（默认关闭）
-    transitionSqueezeDur: 0.15, // 挤压时长（秒）：交接前逐渐压扁用多久
-    transitionReboundDur: 0.40, // 回弹时长（秒）：交接后恢复、过冲并衰减用多久
-    transitionSquash: 50,   // 挤压幅度（0~100，100 约压扁画布高度的 22%）
-    transitionRebound: 50,  // 回弹强度（0~100，越大过冲越明显、稳定越慢）
+    // 片段衔接参数不放在全局：每个区间各自保存开头回弹 / 末尾挤压（见 lipRegionTrans）
     mouthList: null,        // 当前参与驱动的嘴部 rowList
     mouthFrames: [],        // 参与口型的嘴部素材，按高度（近似开口大小）从小到大排序
     spriteName: "",         // 上一次刷新时对应的立绘名，用于识别“播放中换立绘”
-    regions: [],            // 片段样式：[{id,start,end,actor,ops}]，按添加顺序保存
+    regions: [],            // 区间样式：[{id,start,end,actor,ops}]，首尾相接铺满整条播放轨道
     regionSeed: 0,          // 区间 id 自增
     regionHint: "",         // 上一次写入的“当前区间”提示，避免每帧重复改 DOM
-    selectedRegionId: null, // 当前编辑目标的片段（列表项联动高亮）
+    zoom: 1,                // 时间轴缩放倍数（1 = 整条轨道铺满，放大后可横向滚动）
+    selectedRegionId: null, // 当前编辑目标的区间（列表项联动高亮）
     uiRegionId: null,       // 素材面板当前回填的是哪个片段的样式（避免重复回填）
     selectionSig: "",       // 上一次的图层勾选签名，用来判断用户是否改了立绘样式
     ops: [],                // 绘制指令：静态图层 + 一个“嘴部槽位”，保留原有图层顺序
@@ -145,14 +142,15 @@ function lipSafeFileName() {
 
 // 进入朗读模式：嘴巴列表改为可多选，收集嘴部素材、准备静态图层、画第一帧
 function lipEnterMode() {
-    document.body.classList.add("lipMode"); // 供样式判断：素材区的隐藏按钮只在朗读模式出现
-    lipSetViewCollapsed(false); // 每次进入模式都保持素材区展开
+    document.body.classList.add("lipMode"); // 供样式判断：面板导航条的图标随模式切换
     lipEnableMouthMultiSelect(); // 记下原状态，再把嘴巴列表切成可多选
     lipRefreshMouthLists();
     lipAutoSelectMouthFrames();  // 兜底勾选最小/最大两帧，保证一进来就能看到口型变化
     lipState.spriteName = nowActor; // 记录当前立绘，换立绘时用来识别
     lipRefreshStatic();
-    lipRenderRegions(); // 同步已有的片段
+    // 已有音频但没有区间（例如刚换完立绘）时，补一个铺满整条轨道的默认区间
+    lipEnsureFullRegion(true);
+    lipRenderRegions(); // 同步已有的区间
     lipState.selectionSig = lipSelectionSignature(); // 记下当前勾选，避免进模式时误覆盖片段
     lipState.smooth = 0;
     lipState.playing = false;
@@ -193,7 +191,6 @@ function lipShowMigrationNotice(onClose) {
 // （不清空已选音频，方便再切回来）
 function lipLeaveMode() {
     document.body.classList.remove("lipMode");
-    lipSetViewCollapsed(false); // 离开模式时恢复素材区，避免其它模式里被收起却看不到展开按钮
     lipHideExportView(); // 导出弹框只在朗读模式使用
     lipManualExit(); // 全屏演示还没结束就离开模式时，直接收掉
     lipRestoreMouthMultiSelect();
@@ -242,34 +239,6 @@ function lipOnSpriteChanged() {
             }
         }
     }, 80);
-}
-
-// 折叠/展开设置区（与表情包模式一致）
-function toggleLipView() {
-    var view = document.getElementById("lipView");
-    var isCollapsed = view.dataset.paneCollapsed === "1";
-    view.dataset.paneCollapsed = isCollapsed ? "0" : "1";
-    view.style.flex = isCollapsed ? "1" : "0";
-    view.style.minHeight = isCollapsed ? "auto" : "60px";
-    //电脑端视图分隔条：折叠状态变化后重建（Android 上该函数不存在，自动跳过）
-    if(window.refreshPaneSplitters){ window.refreshPaneSplitters(); }
-}
-
-// 素材/图层选择区（#setView，包含各 rowList）的隐藏开关。
-// 只在朗读模式的竖屏/窄屏可见（样式控制），收起后腾出的高度让给朗读设置区。
-function lipSetViewCollapsed(collapsed) {
-    var view = document.getElementById("setView");
-    var btn = document.getElementById("button_toggleSetView");
-    if (!view) { return; }
-    view.classList.toggle("setViewCollapsed", collapsed);
-    if (btn) { btn.innerHTML = collapsed ? "显示" : "折叠"; }
-    //电脑端视图分隔条：素材区收起/展开后重建（Android 上该函数不存在，自动跳过）
-    if(window.refreshPaneSplitters){ window.refreshPaneSplitters(); }
-}
-function toggleSetView() {
-    var view = document.getElementById("setView");
-    if (!view) { return; }
-    lipSetViewCollapsed(!view.classList.contains("setViewCollapsed"));
 }
 
 // ============================================================
@@ -491,40 +460,84 @@ function lipBobOffsetPx(timeSec, openness) {
 // 交接前逐渐竖直压扁（挤压），交接后按阻尼弹簧恢复，略微过冲再稳住
 // 返回“竖直压扁比例”（0=不压，正数=压扁，负数=回弹时拉长），不在过渡中就返回 null
 function lipJunctionSquash(timeSec) {
-    if (!lipState.transitionOn) { return null; }
-    var rs = lipState.regions;
-    // 挤压时长和回弹时长相互独立：交接点两侧各用自己的时长，交接点处两段都等于 amp，曲线保持连续
-    var Ds = lipState.transitionSqueezeDur;
-    var Dr = lipState.transitionReboundDur;
-    if (rs.length < 2 || !(Ds > 0) || !(Dr > 0)) { return null; }
-    var amp = lipState.transitionSquash / 100 * 0.22; // 100% 约压扁画布高度的 22%
-    if (!(amp > 0)) { return null; }
+    // 内部交接点和整段音频的首尾各算一次，取绝对值更大的那个，避免两段效果叠加
+    var inner = lipInnerJunctionSquash(timeSec);
+    var edge = lipTrackEdgeSquash(timeSec);
+    if (inner === null || edge === null) { return inner === null ? edge : inner; }
+    return Math.abs(edge) > Math.abs(inner) ? edge : inner;
+}
 
-    // 找出离当前时间最近的“首尾相接”点（允许 0.15 秒的小空隙，重叠或隔太远都不算）
-    var T = null;
-    for (var i = 0; i < rs.length; i++) {
-        for (var j = 0; j < rs.length; j++) {
-            if (i === j) { continue; }
-            var a = rs[i], b = rs[j];
-            var gap = b.start - a.end;
-            if (gap < -0.001 || gap > 0.15) { continue; }
-            var joint = b.start - gap / 2;
-            if (timeSec < joint - Ds || timeSec > joint + Dr) { continue; }
-            if (T === null || Math.abs(timeSec - joint) < Math.abs(timeSec - T)) { T = joint; }
+// 整段音频的首尾衔接：开头回弹 / 末尾挤压
+// 参数分别取第一个区间的开头、最后一个区间的末尾，导出多段视频拼接时接缝能对上
+function lipTrackEdgeSquash(timeSec) {
+    var dur = lipState.duration || 0;
+    if (!(dur > 0)) { return null; }
+    var res = null;
+    var first = lipFirstRegion();
+    var last = lipLastRegion();
+    // 开头回弹：和“交接后回弹”用同一条阻尼余弦曲线
+    if (first) {
+        var s = lipRegionTrans(first, "start");
+        var Dr = s.dur;
+        var ampR = s.amp / 100 * 0.22;
+        if (s.on && Dr > 0 && ampR > 0 && timeSec >= 0 && timeSec <= Dr) {
+            var u = timeSec / Dr;
+            var decayR = 5.4 - 3.0 * (s.amp / 100);
+            res = ampR * Math.exp(-decayR * u) * Math.cos(Math.PI * 2 * u);
         }
     }
-    if (T === null) { return null; }
-
-    if (timeSec < T) {
-        // 挤压段：越接近交接点压得越明显（二次曲线，起手轻、收尾重，不像机械线性缩放）
-        var x = lipClamp((timeSec - (T - Ds)) / Ds, 0, 1);
-        return amp * x * x;
+    // 末尾挤压：和“交接前挤压”用同一条二次曲线
+    if (last) {
+        var e = lipRegionTrans(last, "end");
+        var Ds = e.dur;
+        var ampS = e.amp / 100 * 0.22;
+        if (e.on && Ds > 0 && ampS > 0 && timeSec >= dur - Ds && timeSec <= dur) {
+            var x = lipClamp((timeSec - (dur - Ds)) / Ds, 0, 1);
+            var v = ampS * x * x;
+            if (res === null || Math.abs(v) > Math.abs(res)) { res = v; }
+        }
     }
-    // 回弹段：阻尼余弦，先回到原样再略微过冲（负值拉长），最后稳住
-    // u=0 时与挤压段的终点同为 amp，衔接处不会跳变
-    var u = (timeSec - T) / Dr;
-    var decay = 5.4 - 3.0 * (lipState.transitionRebound / 100); // 回弹越强，衰减越慢、过冲越明显
-    return amp * Math.exp(-decay * u) * Math.cos(Math.PI * 2 * u);
+    return res;
+}
+
+// 相邻区间交接处的挤压—回弹：左侧区间的末尾挤压 + 右侧区间的开头回弹
+// 两侧参数分别取各自区间里保存的值，互不影响
+function lipInnerJunctionSquash(timeSec) {
+    var rs = lipState.regions;
+    if (rs.length < 2) { return null; }
+    var T = null;
+    var hit = null;
+    for (var i = 1; i < rs.length; i++) {
+        var a = rs[i - 1];
+        var b = rs[i];
+        var joint = b.start;
+        var e = lipRegionTrans(a, "end");
+        var s = lipRegionTrans(b, "start");
+        var Ds = e.on ? e.dur : 0;
+        var Dr = s.on ? s.dur : 0;
+        if (!(Ds > 0) && !(Dr > 0)) { continue; }
+        if (timeSec < joint - Ds || timeSec > joint + Dr) { continue; }
+        if (T === null || Math.abs(timeSec - joint) < Math.abs(timeSec - T)) {
+            T = joint;
+            hit = { e: e, s: s, Ds: Ds, Dr: Dr };
+        }
+    }
+    if (!hit) { return null; }
+    var ampS = hit.e.on ? (hit.e.amp / 100 * 0.22) : 0;
+    if (timeSec < T) {
+        // 挤压段：越接近交接点压得越明显（二次曲线，起手轻、收尾重）
+        if (!(hit.Ds > 0) || !(ampS > 0)) { return 0; }
+        var x = lipClamp((timeSec - (T - hit.Ds)) / hit.Ds, 0, 1);
+        return ampS * x * x;
+    }
+    // 回弹段：阻尼余弦，先回到原样再略微过冲，最后稳住
+    var ampR = hit.s.amp / 100 * 0.22;
+    if (!(hit.Dr > 0) || !(ampR > 0)) { return 0; }
+    var u = (timeSec - T) / hit.Dr;
+    var decay = 5.4 - 3.0 * (hit.s.amp / 100); // 回弹幅度越大，衰减越慢、过冲越明显
+    // 两侧幅度可能不同：补一条同样衰减的差值，保证交接点处不跳变
+    return ampR * Math.exp(-decay * u) * Math.cos(Math.PI * 2 * u)
+        + (ampS - ampR) * Math.exp(-decay * u);
 }
 
 // 人物整体的缩放锚点（脚底中心）：各图层一起缩放，相对位置不变
@@ -562,9 +575,9 @@ function lipDrawScene(ctx, w, h, openness, bgColor, timeSec) {
     // 整体上下浮动：所有图层一起偏移，保持人物内部相对位置不变
     // （区间样式里也保留浮动，只把立绘姿势/嘴型固定住）
     var bobY = lipBobOffsetPx(timeSec, openness) * sy;
-    // 播放位置落在区间内就画区间快照，否则画正常的自动口型图层
+    // 播放位置落在区间内就画区间快照；区间还没抓取样式（默认空区间）时沿用当前勾选
     var region = lipFindRegion(timeSec || 0);
-    var ops = region ? region.ops : lipState.ops;
+    var ops = (region && region.ops && region.ops.length) ? region.ops : lipState.ops;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, w, h);
     if (bgColor) {
@@ -624,22 +637,56 @@ function lipDrawPreviewNow(instant) {
 }
 
 // ============================================================
-// 三·五、片段样式
-// 每个片段保存一份“除嘴部以外的立绘样式”：进入片段时按这份样式显示，嘴部仍跟音频自动切换。
-// 片段以列表项呈现（向 rowList 看齐）：播放进入某条片段会自动选中它并作为当前编辑目标，
-// 之后用户直接改立绘勾选就会自动保存到这条片段上；时间轴只负责位置展示和点击定位。
+// 三·五、区间样式
+// 区间是一段“除嘴部以外的立绘样式”：进入区间时按这份样式显示，嘴部仍跟音频自动切换。
+// 默认只有一个区间，直接铺满整条播放轨道；用「裁切」在播放指针处一分为二。
+// 区间始终首尾相接铺满整条轨道，不重叠也不留空；播放进入某条区间会自动选中它，
+// 之后用户直接改立绘勾选就会自动保存到这条区间上。
 // ============================================================
 
-// 当前时间命中的区间：有重叠时取“起始时间最晚”的那个（后加的、更具体的优先）
-function lipFindRegion(t) {
-    var found = null;
+// 当前时间落在第几个区间（分区铺满整条轨道，找不到时退回最后一个）
+function lipFindRegionIndex(t) {
     for (var i = 0; i < lipState.regions.length; i++) {
         var r = lipState.regions[i];
-        if (t >= r.start && t < r.end) {
-            if (!found || r.start >= found.start) { found = r; }
-        }
+        if (t >= r.start && t < r.end) { return i; }
     }
-    return found;
+    return lipState.regions.length ? lipState.regions.length - 1 : -1;
+}
+
+// 当前时间命中的区间
+function lipFindRegion(t) {
+    var idx = lipFindRegionIndex(t);
+    return idx >= 0 ? lipState.regions[idx] : null;
+}
+
+// 片段衔接参数：每个区间各存一份，分别作用在该区间的开头和末尾
+// start = 开头回弹，end = 末尾挤压；dur 单位秒，amp 为 0~100
+function lipDefaultTrans(kind) {
+    return (kind === "start")
+        ? { on: false, dur: 0.40, amp: 50 }
+        : { on: false, dur: 0.15, amp: 50 };
+}
+
+// 取区间的衔接参数（旧数据没有这个字段时补一份默认值）
+function lipRegionTrans(region, kind) {
+    if (!region) { return lipDefaultTrans(kind); }
+    var key = (kind === "start") ? "transStart" : "transEnd";
+    if (!region[key]) { region[key] = lipDefaultTrans(kind); }
+    return region[key];
+}
+
+// 复制一份衔接参数（裁切出新区间时用，避免两个区间共用同一个对象）
+function lipCopyTrans(t) {
+    return { on: !!t.on, dur: t.dur, amp: t.amp };
+}
+
+// 第一个 / 最后一个区间：主面板的“开头回弹”“末尾挤压”绑定在它们身上
+function lipFirstRegion() {
+    return lipState.regions.length ? lipState.regions[0] : null;
+}
+
+function lipLastRegion() {
+    return lipState.regions.length ? lipState.regions[lipState.regions.length - 1] : null;
 }
 
 function lipFindRegionById(id) {
@@ -713,95 +760,82 @@ function lipRegionLabel(region) {
     return idx + " · " + (region.end - region.start).toFixed(1) + "s";
 }
 
-// 创建片段：start/end 是秒数，select 表示建好后是否选中它
-function lipCreateRegion(start, end, select) {
+// 建立默认区间：从 0 铺满整个播放轨道。
+// capture 为 true 时顺手抓一份当前立绘样式；false 时先留空，画面沿用当前勾选（换立绘用）
+function lipEnsureFullRegion(capture) {
     var dur = lipState.duration || 0;
-    if (!dur) { tip("请先选择音频"); return null; }
-    end = Math.min(dur, end);
-    start = Math.max(0, Math.min(start, end - 0.1));
-    if (end - start < 0.1) { return null; }
-    var ops = lipCaptureRegionOps();
-    if (!ops.length) { tip("请先在素材面板选中立绘部件"); return null; }
+    if (!(dur > 0)) { return null; }
+    if (lipState.regions.length) { return lipState.regions[0]; }
     var region = {
         id: ++lipState.regionSeed,
-        start: Math.round(start * 10) / 10,
-        end: Math.round(end * 10) / 10,
+        start: 0,
+        end: dur,
         actor: nowActor,
         actorKey: nowActorKey, //预设码用的人物 id
         mouthPicks: presetMouthPicksFromSelection(), //预设码里额外记录嘴部 index
-        ops: ops
+        ops: (capture === true) ? lipCaptureRegionOps() : [],
+        transStart: lipDefaultTrans("start"), // 开头回弹（回弹时长/幅度）
+        transEnd: lipDefaultTrans("end")      // 末尾挤压（挤压时长/幅度）
     };
-    if (region.end <= region.start) { region.end = region.start + 0.1; }
     lipState.regions.push(region);
-    if (select !== false) { lipState.selectedRegionId = region.id; }
+    lipState.selectedRegionId = region.id;
     lipPreloadRegion(region);
-    lipRenderRegions();
-    lipUpdateRegionHint(lipCurrentTime(), true);
-    lipDrawPreviewNow(true);
     return region;
 }
 
-// 按钮「创建片段」：起点取当前播放位置，默认 3 秒；太靠近结尾时自动留出 0.3 秒
-function lipAddRegion() {
+// 「裁切」：以播放指针为界，把当前区间一分为二；右侧区间沿用当前区间的样式
+function lipCutRegion() {
     var dur = lipState.duration || 0;
-    if (!dur) { tip("请先选择音频"); return; }
-    var start = lipClamp(lipCurrentTime(), 0, Math.max(0, dur - 0.3));
-    var end = Math.min(start + 3, dur);
-    if (lipCreateRegion(start, end, true)) {
-        lipUpdateRegionHint(lipCurrentTime(), true);
-        tip("已创建片段");
+    if (!(dur > 0)) { tip("请先选择音频"); return; }
+    // 正在等待确认分界位置时先放弃那次调整，避免状态互相干扰
+    if (lipRegionMove) {
+        lipRegionMove = null;
+        lipSetRegionMoveUi(false);
     }
-}
-
-// 删除片段（列表项上的删除按钮）
-function lipDeleteRegion(id) {
-    for (var i = 0; i < lipState.regions.length; i++) {
-        if (lipState.regions[i].id === id) {
-            lipState.regions.splice(i, 1);
-            break;
-        }
-    }
-    if (lipState.selectedRegionId === id) { lipState.selectedRegionId = null; }
-    lipRenderRegions();
-    lipUpdateRegionHint(lipCurrentTime(), true);
-    lipDrawPreviewNow(true);
-    tip("已删除片段");
-}
-
-// 修改选中片段的起止时间（输入框回车/失焦时触发），解析规则与播放时间输入一致
-function lipCommitRegionTime(field) {
-    var region = lipFindRegionById(lipState.selectedRegionId);
-    var dur = lipState.duration || 0;
-    if (!region) { return; }
-    var input = document.getElementById(field === "start" ? "input_lipRegionStart" : "input_lipRegionEnd");
-    if (!input) { return; }
-    var v = lipParseTimeInput(input.value);
-    if (!(dur > 0) || !isFinite(v)) {
-        input.value = region[field].toFixed(1); // 格式不对就回到原值
+    var t = lipCurrentTime();
+    var idx = lipFindRegionIndex(t);
+    if (idx < 0) { tip("请先选择音频"); return; }
+    var region = lipState.regions[idx];
+    // 裁切点四舍五入到 0.1 秒；太靠近两端会切出几乎为 0 的区间，这里直接拦下
+    var cut = Math.round(t * 10) / 10;
+    if (cut - region.start < 0.1 || region.end - cut < 0.1) {
+        tip("播放指针太靠近区间边缘，换个位置再裁切", 2000, "#ff6b6b");
         return;
     }
-    v = Math.round(lipClamp(v, 0, dur) * 10) / 10;
-    if (field === "start") {
-        region.start = Math.min(v, region.end - 0.1);
-    }
-    else {
-        region.end = Math.max(v, region.start + 0.1);
-    }
-    lipRenderRegions(); // 同步拖动条上的色块与两个输入框
-    lipUpdateRegionHint(lipCurrentTime(), true);
+    var right = {
+        id: ++lipState.regionSeed,
+        start: cut,
+        end: region.end,
+        actor: region.actor,
+        actorKey: region.actorKey,
+        mouthPicks: (region.mouthPicks || []).slice(),
+        ops: (region.ops || []).slice(),
+        // 新区间沿用原区间的衔接参数，但各存一份，后续改动互不影响
+        transStart: lipCopyTrans(lipRegionTrans(region, "start")),
+        transEnd: lipCopyTrans(lipRegionTrans(region, "end"))
+    };
+    region.end = cut;
+    lipState.regions.splice(idx + 1, 0, right);
+    lipState.selectedRegionId = right.id;
+    lipState.uiRegionId = null; // 允许把素材勾选切到右侧区间
+    lipPreloadRegion(right);
+    lipRenderRegions();
+    lipUpdateRegionHint(t, true);
     lipDrawPreviewNow(true);
+    tip("已在 " + cut.toFixed(1) + " 秒处裁切");
 }
 
-// 删除当前选中的片段（编辑区里的删除按钮）
-function lipDeleteSelectedRegion() {
-    if (!lipState.selectedRegionId) { return; }
-    lipDeleteRegion(lipState.selectedRegionId);
-}
+// ---------- 区间分界面板：只管裁切位置，不管区间本体 ----------
+// 分界按钮位于两个区间中间，点它才弹面板：删除一侧区间 / 更改分界位置
+var lipJointPanelIndex = -1;     // 面板对应的分界：右侧区间在 regions 里的下标
+var lipRegionPanelOpen = false;  // 面板是否打开（避免关闭动画重复触发）
+var lipRegionPanelHideTimer = 0; // 关闭动画定时器
+var lipRegionMove = null;        // 待确认的分界调整：{leftId, rightId}
 
-// ---------- 播放进度条（兼片段时间轴） & 片段选中 ----------
-// 播放进度条和片段时间轴合并成一个控件：片段色块直接画在拖动条上，
-// 红色播放头就是拖动位置；点击/拖动仍然由原生 range 控件负责定位。
-// 新建片段和改起止时间都在下方片段列表里完成。
+// ---------- 播放进度条（兼区间时间轴） & 区间选中 ----------
+// 播放进度条和区间时间轴合并成一个控件：区间色块直接画在拖动条上，
+// 红色播放头就是拖动位置；轻点/拖动色块都会把播放指针定位到该位置，并自动选中命中的区间。
+// 区间用「裁切」按钮分隔，删除区间和更改分界位置都在分界面板里完成。
 
 // 定位播放头：跳音频、刷新平滑值和进度
 function lipSeekTo(t) {
@@ -883,8 +917,7 @@ function lipApplySelection() {
             else { blocks[i].classList.remove("selected"); }
         }
     }
-    lipRenderRegionEditor(); // 选中的片段变了，下方起止时间跟着切换
-    lipSyncPanelToRegion(sel); // 选中/切换片段时，素材面板的勾选回填成该片段的样式
+    lipSyncPanelToRegion(sel); // 选中/切换区间时，素材面板的勾选回填成该区间的样式
 }
 
 // 把选中片段的样式回填到素材面板勾选状态（点色块/播放进入片段都走这里）。
@@ -901,28 +934,268 @@ function lipSyncPanelToRegion(id) {
     lipRefreshStatic(); // 让静态绘制指令、预览和面板勾选保持一致
 }
 
-// 下方片段编辑区：显示选中片段的起止时间（没有选中片段时整块隐藏）
-function lipRenderRegionEditor() {
-    var box = document.getElementById("lipRegionEditor");
-    if (!box) { return; }
-    var region = lipFindRegionById(lipState.selectedRegionId);
-    if (!region) {
-        box.style.display = "none";
-        return;
+// 打开分界面板（点时间轴上两个区间中间的按钮）
+function lipOpenJointPanel(index) {
+    if (index <= 0 || index >= lipState.regions.length) { return; }
+    if (lipRegionPanelHideTimer) {
+        clearTimeout(lipRegionPanelHideTimer);
+        lipRegionPanelHideTimer = 0;
     }
+    lipJointPanelIndex = index;
+    lipRegionPanelOpen = true;
+    lipShowRegionChoiceStage(); // 每次都从“选择操作”这一步开始
+    var box = document.getElementById("dialogView_region");
+    var bg = document.getElementById("dialogView_region_backGround");
+    if (!box || !bg) { return; }
     box.style.display = "flex";
-    var idxEl = document.getElementById("text_lipRegionIndex");
-    if (idxEl) { idxEl.innerHTML = String(lipState.regions.indexOf(region) + 1); }
-    var si = document.getElementById("input_lipRegionStart");
-    var ei = document.getElementById("input_lipRegionEnd");
-    // 正在输入时不覆盖用户内容，避免播放中自动切换片段打断编辑
-    var editing = document.activeElement;
-    if (si && editing !== si) { si.value = region.start.toFixed(1); }
-    if (ei && editing !== ei) { ei.value = region.end.toFixed(1); }
+    bg.style.display = "block";
+    box.style.animation = "showDialog 0.3s forwards ease";
+    bg.style.animation = "showDialog_BackGround 0.3s forwards ease";
 }
 
-// 自动保存：把当前勾选的立绘样式写回正在编辑的片段。
-// 点了某条片段后直接改图层/表情/嘴部勾选即可，不需要再点“抓取当前样式”。
+// 关闭分界面板（点遮罩、取消或操作完成后）
+function lipHideRegionPanel() {
+    lipJointPanelIndex = -1;
+    if (!lipRegionPanelOpen) { return; }
+    lipRegionPanelOpen = false;
+    var box = document.getElementById("dialogView_region");
+    var bg = document.getElementById("dialogView_region_backGround");
+    if (!box || !bg) { return; }
+    box.style.animation = "hideDialog 0.3s forwards ease";
+    bg.style.animation = "hideDialog_BackGround 0.3s forwards ease";
+    if (lipRegionPanelHideTimer) { clearTimeout(lipRegionPanelHideTimer); }
+    lipRegionPanelHideTimer = setTimeout(function () {
+        lipRegionPanelHideTimer = 0;
+        box.style.display = "none";
+        bg.style.display = "none";
+    }, 300);
+}
+
+// 第一阶段：选择「删除区间」还是「更改区间位置」
+function lipShowRegionChoiceStage() {
+    var idx = lipJointPanelIndex;
+    if (idx <= 0 || idx >= lipState.regions.length) { return; }
+    var right = lipState.regions[idx];
+    var title = document.getElementById("dialogView_region_title");
+    if (title) { title.innerHTML = "区间分界"; }
+    var timeEl = document.getElementById("dialogView_region_time");
+    if (timeEl) {
+        timeEl.innerHTML = "分界位置 " + right.start.toFixed(1) + "s（区间 "
+            + idx + " / 区间 " + (idx + 1) + "）";
+    }
+    var choice = document.getElementById("lipRegionPanelChoice");
+    var keep = document.getElementById("lipRegionPanelKeep");
+    if (choice) { choice.style.display = ""; }
+    if (keep) { keep.style.display = "none"; }
+    lipSyncJointTransUi(); // 面板里的衔接参数来自两侧区间，打开时同步一次
+}
+
+// 第二阶段：删除区间时，列出分界两侧区间的立绘样式缩略图，让用户选保留哪一个
+function lipShowRegionDeleteStage() {
+    var idx = lipJointPanelIndex;
+    if (idx <= 0 || idx >= lipState.regions.length) { return; }
+    if (lipState.regions.length <= 1) {
+        tip("至少要保留一个区间", 2000, "#ff6b6b");
+        return;
+    }
+    var left = lipState.regions[idx - 1];
+    var right = lipState.regions[idx];
+    var title = document.getElementById("dialogView_region_title");
+    if (title) { title.innerHTML = "删除区间"; }
+    var timeEl = document.getElementById("dialogView_region_time");
+    if (timeEl) { timeEl.innerHTML = "选择要保留的立绘样式"; }
+    var lt = document.getElementById("text_lipRegionKeepLeft");
+    var rt = document.getElementById("text_lipRegionKeepRight");
+    if (lt) { lt.innerHTML = "区间 " + idx + " · " + (left.end - left.start).toFixed(1) + "s"; }
+    if (rt) { rt.innerHTML = "区间 " + (idx + 1) + " · " + (right.end - right.start).toFixed(1) + "s"; }
+    var choice = document.getElementById("lipRegionPanelChoice");
+    var keep = document.getElementById("lipRegionPanelKeep");
+    if (choice) { choice.style.display = "none"; }
+    if (keep) { keep.style.display = ""; }
+    // 画两侧区间的样式缩略图
+    var canvases = document.querySelectorAll("#lipRegionPanelKeep .lipRegionKeepCanvas");
+    lipDrawRegionThumb(canvases[0], left);
+    lipDrawRegionThumb(canvases[1], right);
+}
+
+// 把某个区间的立绘样式画到小画布上（图层加载完后再补画一次）
+function lipDrawRegionThumb(canvas, region) {
+    if (!canvas || !region) { return; }
+    var jobs = [];
+    for (var i = 0; i < (region.ops || []).length; i++) {
+        if (region.ops[i].type === "img" && region.ops[i].img) {
+            jobs.push(lipLoadImage(region.ops[i].img));
+        }
+    }
+    lipPaintRegionThumb(canvas, region);
+    if (jobs.length) {
+        Promise.all(jobs).then(function () { lipPaintRegionThumb(canvas, region); });
+    }
+}
+
+// 缩略图按立绘比例绘制，避免被拉伸
+function lipPaintRegionThumb(canvas, region) {
+    if (!canvas || !region || !canvasSizeX) { return; }
+    var w = canvas.clientWidth || 96;
+    var h = Math.max(2, Math.round(w * canvasSizeY / canvasSizeX));
+    if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+    }
+    var mid = (region.start + region.end) / 2; // 取区间中点，避开分界处的衔接动画
+    lipDrawScene(canvas.getContext("2d"), w, h, 0, null, mid);
+}
+
+// 删除区间：保留用户选中的那一侧样式，另一侧区间的时间合并过来
+function lipDeleteRegionKeep(side) {
+    var idx = lipJointPanelIndex;
+    if (idx <= 0 || idx >= lipState.regions.length) { return; }
+    var left = lipState.regions[idx - 1];
+    var right = lipState.regions[idx];
+    var keep = (side === "right") ? right : left;
+    var drop = (side === "right") ? left : right;
+    // 合并后的时间范围交给保留的区间
+    keep.start = Math.min(left.start, right.start);
+    keep.end = Math.max(left.end, right.end);
+    lipState.regions.splice(lipState.regions.indexOf(drop), 1);
+    lipState.selectedRegionId = keep.id;
+    lipState.uiRegionId = null; // 允许把素材勾选回填成保留区间的样式
+    lipSortRegions(); // 按先后重新编号
+    lipHideRegionPanel();
+    lipRenderRegions();
+    lipUpdateRegionHint(lipCurrentTime(), true);
+    lipDrawPreviewNow(true);
+    tip("已删除区间，保留所选样式");
+}
+
+// 更改区间位置：关掉面板，等用户把播放指针移到新位置后点「确定」
+function lipStartRegionMove() {
+    var idx = lipJointPanelIndex;
+    if (idx <= 0 || idx >= lipState.regions.length) { return; }
+    lipRegionMove = {
+        leftId: lipState.regions[idx - 1].id,
+        rightId: lipState.regions[idx].id
+    };
+    lipHideRegionPanel();
+    lipSetRegionMoveUi(true);
+    lipUpdateRegionHint(lipCurrentTime(), true);
+    tip("请把播放指针移到新的分界位置，再点「确定」", 3000);
+}
+
+// 显隐「确定 / 取消」按钮（更改区间位置时用）
+function lipSetRegionMoveUi(show) {
+    var ok = document.getElementById("button_lipRegionMoveOk");
+    var cancel = document.getElementById("button_lipRegionMoveCancel");
+    if (ok) { ok.style.display = show ? "" : "none"; }
+    if (cancel) { cancel.style.display = show ? "" : "none"; }
+}
+
+// 应用分界位置：把两个区间的分界移到当前播放指针处
+function lipApplyRegionMove() {
+    if (!lipRegionMove) { return; }
+    var left = lipFindRegionById(lipRegionMove.leftId);
+    var right = lipFindRegionById(lipRegionMove.rightId);
+    var idx = left ? lipState.regions.indexOf(left) : -1;
+    // 区间被删掉或被改过，就放弃这次调整
+    if (!left || !right || lipState.regions[idx + 1] !== right) {
+        lipCancelRegionMove();
+        return;
+    }
+    var minT = left.start + 0.1;
+    var maxT = right.end - 0.1;
+    if (!((lipState.duration || 0) > 0) || maxT <= minT) {
+        lipCancelRegionMove();
+        return;
+    }
+    var raw = lipCurrentTime();
+    var t = Math.round(lipClamp(raw, minT, maxT) * 10) / 10;
+    t = lipClamp(t, minT, maxT);
+    left.end = t;
+    right.start = t;
+    lipRegionMove = null;
+    lipSetRegionMoveUi(false);
+    lipSortRegions(); // 按先后重新编号
+    lipRenderRegions();
+    lipUpdateRegionHint(lipCurrentTime(), true);
+    lipDrawPreviewNow(true);
+    // 指针跑到相邻区间之外时会被夹回来，这里提示一下实际生效的位置
+    if (Math.abs(raw - t) > 0.05) {
+        tip("分界已移到 " + t.toFixed(1) + " 秒（限制在相邻区间范围内）");
+    }
+    else {
+        tip("分界已移到 " + t.toFixed(1) + " 秒");
+    }
+}
+
+// 取消更改区间位置
+function lipCancelRegionMove() {
+    if (!lipRegionMove) { return; }
+    lipRegionMove = null;
+    lipSetRegionMoveUi(false);
+    lipUpdateRegionHint(lipCurrentTime(), true);
+    tip("已取消调整分界位置");
+}
+
+// 按开始时间重新排序：区间编号跟随数组顺序，相当于按先后重新编号
+function lipSortRegions() {
+    lipState.regions.sort(function (a, b) { return a.start - b.start; });
+}
+
+// 主面板首尾衔接控件同步：开头回弹→第一个区间开头，末尾挤压→最后一个区间末尾
+function lipSyncEdgeTransUi() {
+    lipSyncEdgeTransRow(lipFirstRegion(), "start", "HeadRebound");
+    lipSyncEdgeTransRow(lipLastRegion(), "end", "TailSqueeze");
+}
+
+function lipSyncEdgeTransRow(region, kind, key) {
+    var t = region ? lipRegionTrans(region, kind) : lipDefaultTrans(kind);
+    var cb = document.getElementById("input_lip" + key);
+    if (cb) { cb.checked = !!t.on; }
+    lipSyncSwitchStyle("lip" + key, !!t.on);
+    lipSyncTransSlider("input_lip" + key + "Dur", "text_lip" + key + "Dur", t.dur, true);
+    lipSyncTransSlider("input_lip" + key + "Amp", "text_lip" + key + "Amp", t.amp, false);
+}
+
+// 分界面板的衔接控件同步：左侧区间末尾挤压 + 右侧区间开头回弹
+function lipSyncJointTransUi() {
+    var idx = lipJointPanelIndex;
+    if (idx <= 0 || idx >= lipState.regions.length) { return; }
+    var e = lipRegionTrans(lipState.regions[idx - 1], "end");
+    var s = lipRegionTrans(lipState.regions[idx], "start");
+    var on = !!(e.on && s.on);
+    var cb = document.getElementById("input_lipTransition");
+    if (cb) { cb.checked = on; }
+    lipSyncSwitchStyle("lipTransition", on);
+    lipSyncTransSlider("input_lipTransitionSqueezeDur", "text_lipTransitionSqueezeDur", e.dur, true);
+    lipSyncTransSlider("input_lipTransitionSquash", "text_lipTransitionSquash", e.amp, false);
+    lipSyncTransSlider("input_lipTransitionReboundDur", "text_lipTransitionReboundDur", s.dur, true);
+    lipSyncTransSlider("input_lipTransitionRebound", "text_lipTransitionRebound", s.amp, false);
+}
+
+// 把当前分界的衔接参数套用到所有区间分界（首尾边缘的开头回弹 / 末尾挤压不受影响）
+function lipApplyJointTransToAll() {
+    var idx = lipJointPanelIndex;
+    if (idx <= 0 || idx >= lipState.regions.length) { return; }
+    var e = lipCopyTrans(lipRegionTrans(lipState.regions[idx - 1], "end"));
+    var s = lipCopyTrans(lipRegionTrans(lipState.regions[idx], "start"));
+    for (var i = 1; i < lipState.regions.length; i++) {
+        lipState.regions[i - 1].transEnd = lipCopyTrans(e);
+        lipState.regions[i].transStart = lipCopyTrans(s);
+    }
+    lipDrawPreviewNow(true);
+    tip("已套用到全部 " + (lipState.regions.length - 1) + " 个区间分界");
+}
+
+// 滑条与右侧数值文本的通用同步（isDur 为 true 时按 0.01 秒换算）
+function lipSyncTransSlider(inputId, textId, value, isDur) {
+    var input = document.getElementById(inputId);
+    if (input) { input.value = String(isDur ? Math.round(value * 100) : value); }
+    var text = document.getElementById(textId);
+    if (text) { text.innerHTML = isDur ? (value.toFixed(2) + "s") : (value + "%"); }
+}
+
+// 自动保存：把当前勾选的立绘样式写回当前播放位置所在的区间。
+// 播放进入某条区间后直接改图层/表情/嘴部勾选即可，不需要再点“抓取当前样式”。
 function lipSaveCurrentRegion() {
     if (nowMode !== "lip") { return; }
     var region = lipFindRegionById(lipState.selectedRegionId);
@@ -954,29 +1227,29 @@ function lipRegionPresetCode(region) {
     return buildPresetCode(region.actorKey || nowActorKey, picks);
 }
 
-// 复制当前选中片段的预设码
+// 复制当前选中区间的预设码
 function lipCopySelectedRegionPreset() {
     var region = lipFindRegionById(lipState.selectedRegionId);
     if (!region) {
-        tip("请先选中一个片段", 2000, "#ff6b6b");
+        tip("请先选中一个区间", 2000, "#ff6b6b");
         return;
     }
     var code = lipRegionPresetCode(region);
     var ok = copyText(code);
-    tip(ok === false ? "复制失败，请手动选中预设码复制" : "本片段预设码已复制", 2000);
+    tip(ok === false ? "复制失败，请手动选中预设码复制" : "本区间预设码已复制", 2000);
 }
 
-// 打开导入弹窗（目标固定为当前片段）
+// 打开导入弹窗（目标固定为当前区间）
 function lipShowRegionPresetImport() {
     var region = lipFindRegionById(lipState.selectedRegionId);
     if (!region) {
-        tip("请先选中一个片段", 2000, "#ff6b6b");
+        tip("请先选中一个区间", 2000, "#ff6b6b");
         return;
     }
     showPresetImportView("region");
 }
 
-// 导入到当前选中片段：先套用勾选，再按当前素材抓取快照，覆盖该片段的样式
+// 导入到当前选中区间：先套用勾选，再按当前素材抓取快照，覆盖该区间的样式
 function lipImportRegionPreset(code) {
     var parsed = parsePresetCode(code);
     if (!parsed) {
@@ -989,7 +1262,7 @@ function lipImportRegionPreset(code) {
     }
     var region = lipFindRegionById(lipState.selectedRegionId);
     if (!region) {
-        tip("请先选中一个片段", 2000, "#ff6b6b");
+        tip("请先选中一个区间", 2000, "#ff6b6b");
         return false;
     }
     //对口型模式导入舍弃嘴部，嘴由音频驱动，不能被预设覆盖
@@ -999,11 +1272,11 @@ function lipImportRegionPreset(code) {
         return false;
     }
     lipRefreshStatic();          // 让静态绘制指令与面板勾选一致
-    lipSaveCurrentRegion();      // 抓取快照写回当前片段
+    lipSaveCurrentRegion();      // 抓取快照写回当前区间
     lipState.selectionSig = lipSelectionSignature();
     lipRenderRegions();
     lipDrawPreviewNow(true);
-    tip("已导入片段预设");
+    tip("已导入区间预设");
     return true;
 }
 
@@ -1021,14 +1294,16 @@ function lipSelectionSignature() {
     return parts.join("|");
 }
 
-// 把片段记录的图层样式同步到素材列表的勾选状态。
-// 嘴部不在同步范围内：片段内嘴型仍由音频和当前勾选自动驱动。
+// 把区间记录的图层样式同步到素材列表的勾选状态。
+// 嘴部不在同步范围内：区间内嘴型仍由音频和当前勾选自动驱动。
 function lipApplyRegionToSelection(region) {
     var mouthSet = lipGetMouthLists();
     var imgs = [];
     for (var i = 0; i < region.ops.length; i++) {
         if (region.ops[i].type === "img" && region.ops[i].img) { imgs.push(region.ops[i].img); }
     }
+    // 区间还没抓取过样式（默认空区间）时不改素材勾选，直接沿用当前选择
+    if (!imgs.length) { return; }
     for (var li = 0; li < allRowLists.length; li++) {
         var list = allRowLists[li];
         if (!list || !list.items || mouthSet.indexOf(list) >= 0) { continue; }
@@ -1040,17 +1315,17 @@ function lipApplyRegionToSelection(region) {
     }
 }
 
-// 重画拖动条上的片段色块，并同步下方编辑区
+// 重画拖动条上的区间色块与区间按钮，并同步选中态和区间面板
 function lipRenderRegions() {
     var bar = document.getElementById("lipRegionTimeline");
     if (!bar) { return; }
     var dur = lipState.duration || 0;
 
-    // 时间轴：清掉旧色块（播放头保留在 HTML 里）
-    var oldBlocks = bar.querySelectorAll(".lipRegionBlock");
-    for (var b = 0; b < oldBlocks.length; b++) { oldBlocks[b].parentNode.removeChild(oldBlocks[b]); }
+    // 时间轴：清掉旧色块和区间按钮（播放头保留在 HTML 里）
+    var oldNodes = bar.querySelectorAll(".lipRegionBlock, .lipRegionJoint");
+    for (var b = 0; b < oldNodes.length; b++) { oldNodes[b].parentNode.removeChild(oldNodes[b]); }
 
-    // 选中的片段被删掉后，清掉选中状态
+    // 选中的区间被删掉后，清掉选中状态
     if (lipState.selectedRegionId && !lipFindRegionById(lipState.selectedRegionId)) {
         lipState.selectedRegionId = null;
     }
@@ -1063,27 +1338,55 @@ function lipRenderRegions() {
             block.setAttribute("data-region-id", r.id);
             block.style.left = lipClamp(r.start / dur, 0, 1) * 100 + "%";
             block.style.width = Math.max(0.4, lipClamp((r.end - r.start) / dur, 0, 1) * 100) + "%";
-            block.title = "片段 " + (i + 1) + "：" + r.start.toFixed(1) + " ~ " + r.end.toFixed(1) + "s";
-            block.innerHTML = '<span class="lipRegionBlockLabel">' + lipRegionLabel(r) + '</span>';
+            block.title = "区间 " + (i + 1) + "：" + r.start.toFixed(1) + " ~ " + r.end.toFixed(1) + "s";
+
+            // 区间本体只做展示：轻点这里会把播放指针定位到所点位置（由拖动条处理）
+            var label = document.createElement("span");
+            label.className = "lipRegionBlockLabel";
+            label.innerHTML = lipRegionLabel(r);
+            block.appendChild(label);
             bar.appendChild(block);
+
+            // 两个区间中间的按钮：只调分界位置，点开分界面板
+            if (i > 0) {
+                var joint = document.createElement("button");
+                joint.type = "button";
+                joint.className = "lipRegionJoint";
+                joint.style.left = lipClamp(r.start / dur, 0, 1) * 100 + "%";
+                joint.title = "区间分界设置（第 " + i + " / " + (i + 1) + " 个区间之间）";
+                joint.innerHTML = "⋮";
+                joint.onclick = (function (index) {
+                    return function (ev) {
+                        if (ev) { ev.stopPropagation(); }
+                        lipOpenJointPanel(index);
+                    };
+                })(i);
+                bar.appendChild(joint);
+            }
         }
     }
 
     lipMarkActiveRegion(lipCurrentTime());
-    lipApplySelection(); // 顺带刷新下方起止时间编辑区
+    lipApplySelection(); // 顺带刷新选中态与区间面板
+    lipSyncEdgeTransUi(); // 首尾衔接开关/滑条跟随第一个、最后一个区间
 }
 
-// 清空全部片段：切换立绘时调用（片段快照绑定的是旧立绘图层，留着会画面错乱）
-// 时间轴色块、编辑区、选中态、提示文字一起复位，并按当前素材重建绘制指令，
-// 保证新立绘上不会残留旧片段的画面
-function lipResetRegions() {
+// 重置区间：清空后重新建立一个铺满轨道的默认区间。
+// capture 为 true 时抓取当前样式；换立绘时传 false，先留空、画面沿用当前勾选
+function lipResetRegions(capture) {
     lipState.regions = [];
     lipState.selectedRegionId = null;
     lipState.uiRegionId = null;
     lipState.regionSeed = 0;
     lipState.regionHint = "";
     lipState.selectionSig = "";
+    lipJointPanelIndex = -1;
+    lipRegionMove = null;
+    lipSetRegionMoveUi(false);
+    lipHideRegionPanel();
+    lipEnsureFullRegion(capture === true);
     lipRenderRegions();
+    lipState.selectionSig = lipSelectionSignature();
     lipRefreshStatic();
 }
 
@@ -1102,17 +1405,21 @@ function lipMarkActiveRegion(t) {
     lipUpdateRegionHint(t, false);
 }
 
-// 更新“当前片段”提示文字（每帧调用，内容不变就不写 DOM）
+// 更新“当前区间”提示文字（每帧调用，内容不变就不写 DOM）
 function lipUpdateRegionHint(t, force) {
     var el = document.getElementById("text_lipRegionHint");
     if (!el) { return; }
     var txt;
     var active = lipFindRegion(t);
-    if (!lipState.duration) {
+    if (lipRegionMove) {
+        // 等待用户把指针移到新的分界位置
+        txt = "新分界：" + (t || 0).toFixed(1) + "s，点「确定」生效";
+    }
+    else if (!lipState.duration) {
         txt = "请先选择音频";
     }
     else if (active) {
-        txt = "当前：片段 " + (lipState.regions.indexOf(active) + 1);
+        txt = "当前：区间 " + (lipState.regions.indexOf(active) + 1);
     }
     else {
         txt = "当前：自动口型";
@@ -1330,7 +1637,7 @@ function lipLoadFile(file) {
             lipState.smooth = 0;
             lipDrawPreviewNow(true);
             lipUpdateProgress(0);
-            lipRenderRegions(); // 时长变了，重新摆一下时间轴色块
+            lipResetRegions(true); // 新音频：区间重置成一个铺满轨道的默认区间
             lipSetStatus("分析完成：" + buffer.duration.toFixed(1) + " 秒，可以播放预览了的说~");
             tip("音频分析完成");
         });
@@ -1478,13 +1785,61 @@ function lipUpdateProgress(t) {
     if (head) {
         head.style.left = (dur > 0 ? lipClamp(t / dur, 0, 1) * 100 : 0) + "%";
     }
-    // 播放/定位进入某条片段：自动把这条片段设为当前编辑目标（拖动条上的色块变成选中态）
+    // 播放/定位进入某条区间：自动把这条区间设为当前编辑目标（拖动条上的色块变成选中态）
     var active = lipFindRegion(t);
     if (active && active.id !== lipState.selectedRegionId) {
         lipState.selectedRegionId = active.id;
         lipApplySelection();
     }
     lipMarkActiveRegion(t);
+    // 时间轴放大后让播放头保持在可视范围内（未放大时不需要处理）
+    if (lipState.zoom > 1.001) { lipKeepPlayheadVisible(); }
+}
+
+// ---------- 时间轴缩放 ----------
+// 放大后轨道内容整体变宽，放进横向滚动容器里；播放/定位时自动跟随播放头
+var LIP_ZOOM_MIN = 1;
+var LIP_ZOOM_MAX = 8;
+
+// 设置缩放倍数（1~8，1 表示整条轨道铺满）
+function lipSetZoom(z) {
+    z = lipClamp(Number(z) || 1, LIP_ZOOM_MIN, LIP_ZOOM_MAX);
+    lipState.zoom = z;
+    var bar = document.getElementById("lipTimelineBar");
+    if (bar) { bar.style.width = (z * 100) + "%"; }
+    var slider = document.getElementById("input_lipZoom");
+    if (slider && Number(slider.value) !== Math.round(z * 100)) {
+        slider.value = String(Math.round(z * 100));
+    }
+    lipKeepPlayheadVisible();
+}
+
+// 放大/缩小按钮：每次加减 0.5 倍
+function lipZoomStep(dir) {
+    lipSetZoom(lipState.zoom + (dir > 0 ? 0.5 : -0.5));
+}
+
+// 保证播放头在可视范围内（放大后轨道可能超出容器宽度）
+function lipKeepPlayheadVisible() {
+    var scroll = document.getElementById("lipTimelineScroll");
+    var bar = document.getElementById("lipTimelineBar");
+    if (!scroll || !bar) { return; }
+    var dur = lipState.duration || 0;
+    var contentW = bar.offsetWidth;
+    if (!(dur > 0) || contentW <= scroll.clientWidth + 1) {
+        scroll.scrollLeft = 0;
+        return;
+    }
+    var px = lipClamp(lipCurrentTime() / dur, 0, 1) * contentW;
+    var left = scroll.scrollLeft;
+    var right = left + scroll.clientWidth;
+    // 播放头超出可视区时才滚动，避免每帧来回抖动
+    if (px < left + 10) {
+        scroll.scrollLeft = Math.max(0, px - scroll.clientWidth * 0.5);
+    }
+    else if (px > right - 10) {
+        scroll.scrollLeft = Math.min(contentW - scroll.clientWidth, px - scroll.clientWidth * 0.5);
+    }
 }
 
 // 导出时把一帧画到录像画布（蓝底）
@@ -2980,20 +3335,15 @@ document.getElementById("input_lipTimeJump").onblur = function () {
     lipEndTimeEdit();
 };
 
-// 片段起止时间输入：回车或失焦生效（解析规则同播放时间输入）
-function lipBindRegionTimeInput(input, field) {
-    if (!input) { return; }
-    input.onkeydown = function (e) {
-        var key = e.key || "";
-        if (key === "Enter" || key === "NumpadEnter" || e.keyCode === 13) {
-            e.preventDefault();
-            input.blur(); // 走 blur 统一提交，避免重复生效
-        }
-    };
-    input.onblur = function () { lipCommitRegionTime(field); };
+// 播放轨道：轻点/拖动都不拦截，交给原生拖动条直接定位，
+// 播放指针会跳到所点位置；命中哪个区间由 lipUpdateProgress 自动选中。
+
+// 时间轴缩放拖拽条
+var lipZoomInput = document.getElementById("input_lipZoom");
+if (lipZoomInput) {
+    lipZoomInput.oninput = function () { lipSetZoom(Number(this.value) / 100); };
 }
-lipBindRegionTimeInput(document.getElementById("input_lipRegionStart"), "start");
-lipBindRegionTimeInput(document.getElementById("input_lipRegionEnd"), "end");
+lipSetZoom(lipState.zoom); // 初始化一次，保证轨道宽度和滑条一致
 
 document.getElementById("input_lipSensitivity").oninput = function () {
     lipState.sensitivity = Number(this.value) / 100;
@@ -3006,9 +3356,16 @@ document.getElementById("input_lipSmooth").oninput = function () {
     document.getElementById("text_lipSmooth").innerHTML = this.value + "%";
 };
 
+// 开关改成滑动样式后，统一同步轨道的开/关配色
+function lipSyncSwitchStyle(id, checked) {
+    var box = document.getElementById("switchBox_" + id);
+    if (box) { box.classList.toggle("isOn", !!checked); }
+}
+
 // 动画：是否上下浮动
 document.getElementById("input_lipBob").onchange = function () {
     lipState.bobEnabled = this.checked;
+    lipSyncSwitchStyle("lipBob", this.checked);
     lipDrawPreviewNow(true);
 };
 
@@ -3028,37 +3385,142 @@ document.getElementById("input_lipBobFreq").oninput = function () {
 
 // 片段衔接：是否启用交接处的“挤压—回弹”过渡（默认关闭）
 document.getElementById("input_lipTransition").onchange = function () {
-    lipState.transitionOn = this.checked;
-    lipDrawPreviewNow(true);
+    var idx = lipJointPanelIndex;
+    var on = this.checked;
+    lipSyncSwitchStyle("lipTransition", on);
+    if (idx > 0 && idx < lipState.regions.length) {
+        lipRegionTrans(lipState.regions[idx - 1], "end").on = on;
+        lipRegionTrans(lipState.regions[idx], "start").on = on;
+        lipDrawPreviewNow(true);
+    }
 };
 
-// 片段衔接：挤压时长（交接前压扁用多久，滑条 10~100 对应 0.10~1.00 秒）
-document.getElementById("input_lipTransitionSqueezeDur").oninput = function () {
-    lipState.transitionSqueezeDur = Number(this.value) / 100;
-    document.getElementById("text_lipTransitionSqueezeDur").innerHTML = lipState.transitionSqueezeDur.toFixed(2) + "s";
-    lipDrawPreviewNow(true);
-};
+// 分界面板里的四个衔接滑块：挤压写左侧区间末尾，回弹写右侧区间开头
+function lipBindJointTransSlider(inputId, textId, kind, isDur) {
+    var input = document.getElementById(inputId);
+    if (!input) { return; }
+    input.oninput = function () {
+        var idx = lipJointPanelIndex;
+        if (idx <= 0 || idx >= lipState.regions.length) { return; }
+        var region = (kind === "end") ? lipState.regions[idx - 1] : lipState.regions[idx];
+        var t = lipRegionTrans(region, kind);
+        if (isDur) { t.dur = Number(this.value) / 100; }
+        else { t.amp = Number(this.value); }
+        var text = document.getElementById(textId);
+        if (text) { text.innerHTML = isDur ? (t.dur.toFixed(2) + "s") : (t.amp + "%"); }
+        lipDrawPreviewNow(true);
+    };
+}
+lipBindJointTransSlider("input_lipTransitionSqueezeDur", "text_lipTransitionSqueezeDur", "end", true);
+lipBindJointTransSlider("input_lipTransitionSquash", "text_lipTransitionSquash", "end", false);
+lipBindJointTransSlider("input_lipTransitionReboundDur", "text_lipTransitionReboundDur", "start", true);
+lipBindJointTransSlider("input_lipTransitionRebound", "text_lipTransitionRebound", "start", false);
 
-// 片段衔接：回弹时长（交接后弹回并过冲衰减用多久，滑条 10~100 对应 0.10~1.00 秒）
-document.getElementById("input_lipTransitionReboundDur").oninput = function () {
-    lipState.transitionReboundDur = Number(this.value) / 100;
-    document.getElementById("text_lipTransitionReboundDur").innerHTML = lipState.transitionReboundDur.toFixed(2) + "s";
-    lipDrawPreviewNow(true);
-};
+// 片段衔接：开头回弹写在第一个区间开头，末尾挤压写在最后一个区间末尾
+function lipBindEdgeTransSwitch(inputId, key, kind, pickLast) {
+    var input = document.getElementById(inputId);
+    if (!input) { return; }
+    input.onchange = function () {
+        var region = pickLast ? lipLastRegion() : lipFirstRegion();
+        if (!region) { return; }
+        lipRegionTrans(region, kind).on = this.checked;
+        lipSyncSwitchStyle("lip" + key, this.checked);
+        lipDrawPreviewNow(true);
+    };
+}
+lipBindEdgeTransSwitch("input_lipHeadRebound", "HeadRebound", "start", false);
+lipBindEdgeTransSwitch("input_lipTailSqueeze", "TailSqueeze", "end", true);
 
-// 片段衔接：挤压幅度
-document.getElementById("input_lipTransitionSquash").oninput = function () {
-    lipState.transitionSquash = Number(this.value);
-    document.getElementById("text_lipTransitionSquash").innerHTML = this.value + "%";
-    lipDrawPreviewNow(true);
-};
+// 主面板首尾衔接的时长/幅度滑条：同样写到第一个 / 最后一个区间
+function lipBindEdgeTransSlider(inputId, textId, kind, pickLast, isDur) {
+    var input = document.getElementById(inputId);
+    if (!input) { return; }
+    input.oninput = function () {
+        var region = pickLast ? lipLastRegion() : lipFirstRegion();
+        if (!region) { return; }
+        var t = lipRegionTrans(region, kind);
+        if (isDur) { t.dur = Number(this.value) / 100; }
+        else { t.amp = Number(this.value); }
+        var text = document.getElementById(textId);
+        if (text) { text.innerHTML = isDur ? (t.dur.toFixed(2) + "s") : (t.amp + "%"); }
+        lipDrawPreviewNow(true);
+    };
+}
+lipBindEdgeTransSlider("input_lipHeadReboundDur", "text_lipHeadReboundDur", "start", false, true);
+lipBindEdgeTransSlider("input_lipHeadReboundAmp", "text_lipHeadReboundAmp", "start", false, false);
+lipBindEdgeTransSlider("input_lipTailSqueezeDur", "text_lipTailSqueezeDur", "end", true, true);
+lipBindEdgeTransSlider("input_lipTailSqueezeAmp", "text_lipTailSqueezeAmp", "end", true, false);
 
-// 片段衔接：回弹强度（越大过冲越明显、稳定越慢）
-document.getElementById("input_lipTransitionRebound").oninput = function () {
-    lipState.transitionRebound = Number(this.value);
-    document.getElementById("text_lipTransitionRebound").innerHTML = this.value + "%";
-    lipDrawPreviewNow(true);
-};
+// ---------- 数值直接编辑 ----------
+// 滑条右侧的数值点一下变成输入框：直接输入数字，回车提交，Esc 或失焦取消。
+// factor 把“显示的数值”换算成滑条内部值（秒 ×100、Hz ×10、百分比 ×1）
+function lipBindEditableValue(textId, inputId, factor) {
+    var text = document.getElementById(textId);
+    var slider = document.getElementById(inputId);
+    if (!text || !slider) { return; }
+    text.title = "点击输入数值";
+    text.style.cursor = "text";
+    text.onclick = function () {
+        if (text._lipEditBox) { return; }
+        var box = document.createElement("input");
+        box.type = "text";
+        box.inputMode = "decimal";
+        box.className = "lipValueEdit";
+        // 去掉 % / s / Hz 等单位，只留数字方便直接改
+        box.value = String(text.innerHTML).replace(/[^0-9.\-]/g, "");
+        var finished = false;
+        var finish = function (commit) {
+            if (finished) { return; }
+            finished = true;
+            text._lipEditBox = null;
+            if (commit) {
+                var num = parseFloat(box.value);
+                if (isFinite(num)) {
+                    var raw = num * factor;
+                    var min = parseFloat(slider.min);
+                    var max = parseFloat(slider.max);
+                    if (isFinite(min)) { raw = Math.max(min, raw); }
+                    if (isFinite(max)) { raw = Math.min(max, raw); }
+                    slider.value = String(Math.round(raw));
+                    // 复用滑条自己的 oninput：数值文本、预览和状态都跟着刷新
+                    if (typeof slider.oninput === "function") { slider.oninput.call(slider); }
+                }
+            }
+            if (box.parentNode) { box.parentNode.removeChild(box); }
+            text.style.display = "";
+        };
+        box.onkeydown = function (e) {
+            var key = e.key || "";
+            if (key === "Enter" || key === "NumpadEnter" || e.keyCode === 13) {
+                e.preventDefault();
+                finish(true);
+            }
+            else if (key === "Escape" || e.keyCode === 27) {
+                e.preventDefault();
+                finish(false);
+            }
+        };
+        box.onblur = function () { finish(false); }; // 点到别处视为取消，避免误改
+        text._lipEditBox = box;
+        text.style.display = "none";
+        text.parentNode.insertBefore(box, text.nextSibling);
+        try { box.focus(); box.select(); } catch (e) { }
+    };
+}
+
+// 主面板与区间分界面板里所有滑条的数值都支持点击编辑
+lipBindEditableValue("text_lipSensitivity", "input_lipSensitivity", 1);
+lipBindEditableValue("text_lipSmooth", "input_lipSmooth", 1);
+lipBindEditableValue("text_lipBobAmp", "input_lipBobAmp", 1);
+lipBindEditableValue("text_lipBobFreq", "input_lipBobFreq", 10);
+lipBindEditableValue("text_lipHeadReboundDur", "input_lipHeadReboundDur", 100);
+lipBindEditableValue("text_lipHeadReboundAmp", "input_lipHeadReboundAmp", 1);
+lipBindEditableValue("text_lipTailSqueezeDur", "input_lipTailSqueezeDur", 100);
+lipBindEditableValue("text_lipTailSqueezeAmp", "input_lipTailSqueezeAmp", 1);
+lipBindEditableValue("text_lipTransitionSqueezeDur", "input_lipTransitionSqueezeDur", 100);
+lipBindEditableValue("text_lipTransitionSquash", "input_lipTransitionSquash", 1);
+lipBindEditableValue("text_lipTransitionReboundDur", "input_lipTransitionReboundDur", 100);
+lipBindEditableValue("text_lipTransitionRebound", "input_lipTransitionRebound", 1);
 
 // ---------- 说明弹框 ----------
 // 朗读面板各标题右侧的问号统一走这里：内容按功能分开维护，弹框复用现有 showDialog 外壳与动画
@@ -3073,11 +3535,11 @@ var lipHelpTexts = {
     },
     preview: {
         title: "预览",
-        content: "点「播放」试听音频并实时预览口型，点「停止」结束播放。\n下方进度条同时是片段时间轴：可以点击或拖动定位，上面的色块代表片段，点色块可选中片段。"
+        content: "点「播放」试听音频并实时预览口型，点「停止」结束播放。\n下方进度条同时是区间时间轴：可以点击或拖动定位，上面的色块代表区间。\n再下面的缩放拖拽条可以放大/缩小时间轴，两端的加减按钮用来快速缩放。"
     },
     regions: {
         title: "立绘样式关键帧",
-        content: "在不同时间段内显示立绘的不同样式。\n点「创建片段」添加片段；选中某个片段后，修改立绘样式会自动保存到该片段。\n片段内的嘴部仍会根据音频自动对口型。"
+        content: "在不同时间段内显示立绘的不同样式。\n整个音频默认只有一个区间，直接铺满整条轨道；把播放指针移到想分开的位置，点轨道上方的「裁切」就会一分为二。\n轻点时间轴上的区间会把播放指针跳到该位置，并自动选中该区间；两个区间中间的按钮可以删除区间或更改分界位置。\n选中某个区间后，修改立绘样式会自动保存到该区间，区间内的嘴部仍会根据音频自动对口型。"
     },
     mouth: {
         title: "口型",
@@ -3089,7 +3551,11 @@ var lipHelpTexts = {
     },
     transition: {
         title: "片段衔接",
-        content: "只在首尾相接的两个片段之间生效，默认关闭。\n开启后交接处会先挤压再回弹：挤压/回弹时长控制两段动画的时长，挤压幅度与回弹强度控制形变大小。"
+        content: "衔接参数按区间分别保存：每个区间都有自己的开头回弹和末尾挤压。\n「开头回弹」指的是整段音频第一个区间的开头，「末尾挤压」指的是最后一个区间的末尾，方便把多段视频拼接起来；开关旁的滑条可以调时长和幅度，右侧数值点一下能直接输入。\n两个区间之间的交接处挤压回弹，在中间按钮打开的面板里调整，默认关闭；面板里的「应用到全部区间分界」可以把当前分界的参数套用到所有分界。"
+    },
+    deleteRegion: {
+        title: "删除区间",
+        content: "删除区间会把这个区间从整条轨道里去掉，剩下的区间会自动重新编号并覆盖原位置。\n删除后需要选择保留哪一侧的立绘样式：点对应的缩略图，就会用它的样式保留下来。\n如果只是想调整两个区间的分界位置，请用「更改区间位置」。"
     },
     preset: {
         title: "立绘预设码",
@@ -3112,8 +3578,8 @@ var lipHelpTexts = {
         }
     },
     presetRegion: {
-        title: "片段预设码",
-        content: "复制当前片段的预设码，或粘贴别人的片段预设码导入。\n预设码会记录图层和嘴部序号；对口型模式导入时嘴部仍跟随音频，不会被覆盖。"
+        title: "区间预设码",
+        content: "复制当前区间的预设码，或粘贴别人的区间预设码导入。\n预设码会记录图层和嘴部序号；对口型模式导入时嘴部仍跟随音频，不会被覆盖。"
     }
 };
 function lipShowHelp(key) {

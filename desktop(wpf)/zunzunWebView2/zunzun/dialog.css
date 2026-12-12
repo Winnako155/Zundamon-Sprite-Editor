@@ -627,3 +627,392 @@
 #dialogView_preset button:active{
     transform: scale(0.95);
 }
+/* 区间分界面板：点时间轴两个区间中间的按钮打开
+   遮罩与弹出/关闭动画沿用确认框那一套，层级低于导入预设码弹框 */
+#dialogView_region_backGround{
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.5);
+    z-index: 10005;
+    display: none;
+}
+#dialogView_region{
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 86%;
+    max-width: 420px;
+    max-height: 86%;
+    overflow-y: auto;
+    box-sizing: border-box;
+    background-color: #fff;
+    border-radius: 10px;
+    padding: 20px;
+    z-index: 10006;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+}
+#dialogView_region h2{
+    margin-bottom: 6px;
+}
+#dialogView_region .lipRegionPanelTime{
+    font-size: 13px;
+    color: #666666;
+    margin: 0 0 14px;
+}
+#dialogView_region .lipRegionPanelStage{
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+}
+#dialogView_region .lipRegionPanelRow{
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    margin-bottom: 10px;
+    font-size: 14px;
+    color: #333333;
+}
+#dialogView_region .lipRegionPanelRow > span{
+    flex: 0 0 auto;
+    width: 4.5em;
+}
+#dialogView_region .lipRegionPanelRow input[type="range"]{
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+}
+#dialogView_region .lipRegionPanelValue{
+    flex: 0 0 auto;
+    min-width: 3.5em;
+    margin: 0;
+    font-size: 12px;
+    color: #666666;
+    text-align: right;
+}
+#dialogView_region .lipRegionPanelHint{
+    width: 100%;
+    font-size: 12px;
+    line-height: 1.5;
+    color: #666666;
+    margin: 0 0 12px;
+    text-align: left;
+}
+#dialogView_region button{
+    box-sizing: border-box;
+    padding: 8px 14px;
+    border-radius: 5px;
+    border: 0;
+    background-color: #E8F5E9;
+    color: #388E3C;
+    cursor: pointer;
+    transition: all 0.1s ease;
+}
+#dialogView_region button:hover{
+    background-color: #388E3C;
+    color: #ffffff;
+}
+#dialogView_region button:active{
+    transform: scale(0.95);
+}
+#dialogView_region .dialogView_region_buttons{
+    display: flex;
+    gap: 10px;
+    width: 100%;
+    justify-content: center;
+    margin-top: 8px;
+}
+#dialogView_region .dialogView_region_buttons button{
+    flex: 1;
+}
+/* 删除区间是破坏性操作：用红色和更改位置/取消区分 */
+#dialogView_region #dialogView_region_delete,
+#dialogView_region #dialogView_region_delete:hover{
+    background-color: rgba(229, 57, 53, 0.9);
+    color: #ffffff;
+}
+#dialogView_region .dialogView_region_close,
+#dialogView_region .dialogView_region_close:hover{
+    background-color: #eeeeee;
+    color: #666666;
+}
+#dialogView_region .dialogView_region_close:hover{
+    background-color: #999999;
+    color: #ffffff;
+}
+/* 删除区间时的两侧样式缩略图卡片 */
+#dialogView_region .lipRegionKeepRow{
+    display: flex;
+    flex-direction: row;
+    gap: 10px;
+    width: 100%;
+    margin: 2px 0 10px;
+}
+#dialogView_region .lipRegionKeepCard{
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 8px;
+    background-color: #ffffff;
+    border: 1px solid #c8c8c8;
+    border-radius: 8px;
+    cursor: pointer;
+}
+#dialogView_region .lipRegionKeepCard:hover{
+    background-color: #F1F8E9;
+    border-color: #388E3C;
+    color: #388E3C;
+}
+#dialogView_region .lipRegionKeepCanvas{
+    display: block;
+    width: 100%;
+    max-width: 120px;
+    height: auto; /* 按画布比例缩放，避免缩略图被拉伸 */
+    background-color: #f7f7f7;
+    border-radius: 6px;
+}
+#dialogView_region .lipRegionKeepLabel{
+    font-size: 12px;
+    color: #333333;
+}
+/* 面板里的“交接处挤压回弹”沿用侧栏的小标题与开关样式 */
+#dialogView_region .lipSectionTitle{
+    margin-top: 6px;
+}
+#dialogView_region .switchRow{
+    width: 100%;
+}
+/* 平鱼绘未内置提示：素材禁止二次配布，样式跟随全局主题色 */
+#flatfishView_backGround{
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.5);
+    z-index: 10005;
+    display: none;
+}
+#flatfishView{
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 90%;
+    max-width: 520px;
+    max-height: 86%;
+    box-sizing: border-box;
+    padding: 20px;
+    border-radius: 10px;
+    background-color: #ffffff;
+    z-index: 10006;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+}
+#flatfishView h2{
+    margin: 0 0 12px 0;
+    color: var(--color-primary-dark);
+}
+#flatfishView_content{
+    width: 100%;
+    max-height: 46vh;
+    overflow: auto;
+}
+#flatfishView_content p{
+    margin: 0 0 10px 0;
+    font-size: 15px;
+    line-height: 1.65;
+    color: #333333;
+    text-align: left;
+    word-break: break-all;
+}
+.flatfishView_linkLine a{
+    color: var(--color-primary-dark);
+    text-decoration: underline;
+}
+.flatfishView_buttons{
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+    margin-top: 8px;
+}
+.flatfishView_buttons button{
+    box-sizing: border-box;
+    padding: 10px 16px;
+    border: 0;
+    border-radius: 5px;
+    background-color: var(--color-primary-light);
+    color: var(--color-primary-dark);
+    font-family: inherit;
+    font-size: 14px;
+    cursor: pointer;
+    transition: all 0.1s ease;
+}
+.flatfishView_buttons button:hover{
+    background-color: var(--color-primary-dark);
+    color: #ffffff;
+}
+.flatfishView_buttons button:active{
+    transform: scale(0.95);
+}
+/* 导入是主要操作，用主题色强调 */
+#button_flatfishImport{
+    background-color: var(--color-primary);
+    color: #ffffff;
+}
+@media screen and (max-width: 600px) {
+    #flatfishView{
+        padding: 16px;
+    }
+    #flatfishView_content p{
+        font-size: 14px;
+    }
+    .flatfishView_buttons{
+        flex-direction: column;
+    }
+    .flatfishView_buttons button{
+        width: 100%;
+    }
+}
+/* 立绘管理：列出已安装的本地立绘并支持卸载，样式跟随全局主题色 */
+#localSpriteView_backGround{
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.5);
+    /* 在选立绘界面之上、确认框之下，卸载确认框能盖在管理面板上面 */
+    z-index: 10001;
+    display: none;
+}
+#localSpriteView{
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 90%;
+    max-width: 520px;
+    max-height: 80%;
+    box-sizing: border-box;
+    padding: 20px;
+    border-radius: 10px;
+    background-color: #ffffff;
+    z-index: 10002;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+}
+#localSpriteView h2{
+    margin: 0 0 12px 0;
+    color: var(--color-primary-dark);
+}
+#localSpriteView_hint{
+    width: 100%;
+    margin: 0 0 10px 0;
+    font-size: 14px;
+    line-height: 1.6;
+    color: #666666;
+    text-align: center;
+}
+#localSpriteView_list{
+    width: 100%;
+    max-height: 46vh;
+    overflow: auto;
+}
+.localSpriteRow{
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    box-sizing: border-box;
+    padding: 12px;
+    border: 1px solid var(--color-primary-border);
+    border-radius: 8px;
+    background-color: var(--color-primary-light);
+}
+.localSpriteRow_info{
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+.localSpriteRow_name{
+    margin: 0;
+    font-size: 15px;
+    font-weight: bold;
+    color: #333333;
+    word-break: break-all;
+}
+.localSpriteRow_meta{
+    margin: 0;
+    font-size: 12px;
+    color: #666666;
+    word-break: break-all;
+}
+.localSpriteRow_uninstall{
+    flex-shrink: 0;
+    padding: 8px 14px;
+    border: 1px solid var(--color-primary-dark);
+    border-radius: 5px;
+    background-color: transparent;
+    color: var(--color-primary-dark);
+    font-family: inherit;
+    font-size: 14px;
+    cursor: pointer;
+    transition: all 0.1s ease;
+}
+.localSpriteRow_uninstall:hover{
+    background-color: var(--color-primary-dark);
+    color: #ffffff;
+}
+.localSpriteRow_uninstall:active{
+    transform: scale(0.95);
+}
+.localSpriteView_buttons{
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    margin-top: 12px;
+}
+#button_localSpriteClose{
+    padding: 10px 20px;
+    border: 0;
+    border-radius: 5px;
+    background-color: var(--color-primary);
+    color: #ffffff;
+    font-family: inherit;
+    font-size: 14px;
+    cursor: pointer;
+    transition: all 0.1s ease;
+}
+#button_localSpriteClose:active{
+    transform: scale(0.95);
+}
+@media screen and (max-width: 600px) {
+    #localSpriteView{
+        padding: 16px;
+    }
+    .localSpriteRow{
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .localSpriteRow_uninstall{
+        width: 100%;
+    }
+}

@@ -52,6 +52,9 @@
     <Reference Include="System" />
     <Reference Include="System.Data" />
     <Reference Include="System.Xml" />
+    <!-- 内测模式下载更新包后需要解压 zip -->
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
     <Reference Include="Microsoft.CSharp" />
     <Reference Include="System.Core" />
     <Reference Include="System.Xml.Linq" />
@@ -69,6 +72,9 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </ApplicationDefinition>
+    <Compile Include="debug_WelcomePage.xaml.cs">
+      <DependentUpon>debug_WelcomePage.xaml</DependentUpon>
+    </Compile>
     <Compile Include="welcomePage.xaml.cs">
       <DependentUpon>welcomePage.xaml</DependentUpon>
     </Compile>
@@ -85,6 +91,10 @@
       <SubType>Code</SubType>
     </Compile>
     <Page Include="welcomePage.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="debug_WelcomePage.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
@@ -117,6 +127,10 @@
     <None Include="App.config" />
   </ItemGroup>
   <ItemGroup>
+    <Resource Include="分组 3.png" />
+    <Resource Include="分组 11.png" />
+    <Resource Include="画板 6.png" />
+    <Resource Include="_rural_railside_1.jpg" />
     <Resource Include="画板 1.png" />
     <Resource Include="ico_256x256.ico" />
     <!-- 同时复制到输出目录：运行时用 LoadImage 按尺寸取 ICO 里的对应帧设置窗口图标 -->

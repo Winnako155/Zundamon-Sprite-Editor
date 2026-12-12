@@ -3,6 +3,7 @@
 canvasSizeX = 2400;
 canvasSizeY = 3200;
 nowActor = "向日葵俊达萌侧";
+var painter = "Akihiyo"; // 画师名：显示在立绘介绍界面
 document.body.dataset.actor = nowActor;
 var readMe = `立绘原作者为Akihiyo
 立绘素材来源于niconico静画

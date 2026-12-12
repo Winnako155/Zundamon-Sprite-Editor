@@ -40,21 +40,41 @@
             <img id="img_canvasResult" alt="展示区"  src="res/no-image.png" style="border-radius: 10px;">
             <canvas id="lipPreviewCanvas" style="display: none;"></canvas> <!--朗读对口型模式的预览画布-->
             <div id="dragOverlay"></div> <!--透明手势层：接管触摸，避免 webview 长按图片触发原生拖拽-->
-            <!-- 立绘模式缩放：右下角加减按钮，仅立绘模式显示；电脑端另支持滚轮缩放 -->
-            <div id="zoomControls">
-                <button id="button_zoomIn" type="button" onclick="zoomSprite(1)" title="放大" aria-label="放大">
+            <!-- 立绘模式 / 对口型模式预览工具：右下角缩放加减 + 手型平移，两个模式共用同一套按钮 -->
+            <div id="canvasTools">
+                <button id="button_zoomIn" class="canvasToolButton" type="button" onclick="zoomSprite(1)" title="放大" aria-label="放大">
                     <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
                 </button>
-                <button id="button_zoomOut" type="button" onclick="zoomSprite(-1)" title="缩小" aria-label="缩小">
+                <button id="button_zoomOut" class="canvasToolButton" type="button" onclick="zoomSprite(-1)" title="缩小" aria-label="缩小">
                     <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 8h10"/></svg>
                 </button>
+                <!-- 重置视图：缩放倍率和拖动偏移一起退回初始状态（带过渡动画，不瞬跳） -->
+                <button id="button_zoomReset" class="canvasToolButton" type="button" onclick="resetSpriteZoomToDefault()"
+                        title="重置视图" aria-label="重置视图">
+                    <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+                        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+                        <path d="M3 3v5h5"/>
+                    </svg>
+                </button>
+                <!-- 手型平移：开启后拖拽不再拖出成品图，改成拖动立绘平移预览 -->
+                <button id="button_handMode" class="canvasToolButton" type="button" onclick="toggleHandMode()"
+                        title="拖动预览" aria-label="拖动预览" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                        <path d="M18 11V6.5a1.75 1.75 0 0 0-3.5 0V11"/>
+                        <path d="M14.5 10.5V5.5a1.75 1.75 0 0 0-3.5 0V13"/>
+                        <path d="M11 12.5V6.5a1.75 1.75 0 0 0-3.5 0v6.2"/>
+                        <path d="M7.5 10.2 5.6 12a1.9 1.9 0 0 0 2.7 2.7l1.4-1.4"/>
+                        <path d="M18 9.6a1.9 1.9 0 0 1 3.8 0v5.2A7.2 7.2 0 0 1 14.6 22h-2.1a6 6 0 0 1-4.3-1.8l-3-3"/>
+                    </svg>
+                </button>
             </div>
+            <!-- 缩放提示：滚轮或按钮缩放时在左上角大字显示当前倍率，1 秒无响应后淡出 -->
+            <div id="zoomHint" aria-hidden="true"></div>
         </div>
 
         <div id="bqbView"><!--表情包设置视图-->
             <div style="display: flex; flex-direction: row; align-items: center; gap: 5px;">
                 <p style="font-size: 30px; font-weight: bold;">表情包设置</p>
-                <button id="button_toggleBqbView" onclick="toggleBqbView()">折叠</button>
             </div>
             <p style="margin-top: 10px;">图层</p>
             <div style="display: flex; flex-direction: row; align-items: center; gap: 5px; flex-wrap: wrap;">
@@ -96,8 +116,14 @@
             </div>
 
             <p style="margin-top: 10px;">翻转</p>
-            <div style="display: flex; flex-direction: row; align-items: center; gap: 5px;">
-                <button onclick="toggleLayerFlip()" id="button_layerFlip">左右翻转：关</button>
+            <div class="switchRow">
+                <label class="switchLabel">
+                    <span class="switchBox" id="switchBox_layerFlip">
+                        <input type="checkbox" id="input_layerFlip" onchange="toggleLayerFlip(this.checked)" />
+                        <span class="switchTrack"></span>
+                    </span>
+                    <p>左右翻转</p>
+                </label>
             </div>
 
             <p style="margin-top: 10px;">背景颜色</p>
@@ -133,11 +159,21 @@
             </div>
         </div>
 
-        <div id="setView"><!-- 设置视图 -->
-            <!-- 标题行：右侧折叠按钮只在朗读模式的竖屏/窄屏出现，用来收起下方的素材/图层选择区 -->
+        <div id="setView"><!-- 立绘设置视图（素材/图层选择区，由底部导航条切换显示） -->
+            <!-- 标题行：折叠按钮已移除，本区块改为和模式设置区一起由底部导航条切换 -->
             <div class="setViewHeader">
-                <p style="font-size: 30px; font-weight: bold;">设置</p>
-                <button id="button_toggleSetView" onclick="toggleSetView()">隐藏</button>
+                <p style="font-size: 30px; font-weight: bold;">立绘设置</p>
+            </div>
+            <!-- 立绘编辑模式：是否启用各立绘的 actorHooks 判断（自动适配人物图层），默认开启 -->
+            <div id="actorHookSettingRow" class="switchRow">
+                <label class="switchLabel">
+                    <span class="switchBox isOn" id="actorHookSwitchBox">
+                        <input type="checkbox" id="input_actorHook" checked onchange="setActorHooksEnabled(this.checked)" />
+                        <span class="switchTrack"></span>
+                    </span>
+                    <p>自动适配人物图层</p>
+                </label>
+                <button class="lipHelpButton" type="button" onclick="showActorHookHelp()" aria-label="自动适配人物图层说明">?</button>
             </div>
         </div>
 
@@ -145,7 +181,6 @@
             <div style="display: flex; flex-direction: row; align-items: center; gap: 5px;">
                 <p style="font-size: 30px; font-weight: bold;">朗读对口型</p>
                 <button class="lipHelpButton" type="button" onclick="lipShowHelp('main')" aria-label="朗读对口型说明">?</button>
-                <button id="button_toggleLipView" onclick="toggleLipView()">折叠</button>
             </div>
 
             <div class="lipSectionTitle">
@@ -176,40 +211,52 @@
             </div>
             <audio id="lipAudio" style="display: none;"></audio>
 
-            <!-- 播放进度条同时是片段时间轴：片段色块直接画在这条拖动条上 -->
-            <div id="lipTimelineBar">
-                <div id="lipRegionTimeline">
-                    <div id="lipTimelineFill"></div>
-                    <div id="lipRegionPlayhead"></div>
-                </div>
-                <input type="range" min="0" max="1000" step="1" value="0" id="input_lipProgress" />
-            </div>
-
+            <!-- 立绘样式关键帧：裁切按钮放到轨道上方，先定位再切分 -->
             <div class="lipSectionTitle">
                 <p>立绘样式关键帧</p>
                 <button class="lipHelpButton" type="button" onclick="lipShowHelp('regions')" aria-label="立绘样式关键帧说明">?</button>
             </div>
-            <div style="display: flex; flex-direction: row; align-items: center; gap: 5px; margin-top: 5px; flex-wrap: wrap;">
-                <button onclick="lipAddRegion()">创建片段</button>
+            <div id="lipTimelineActions">
+                <button onclick="lipCutRegion()">裁切</button>
+                <!-- 更改区间位置时才会出现：指针移到新位置后点确定生效 -->
+                <button id="button_lipRegionMoveOk" onclick="lipApplyRegionMove()" style="display: none;">确定</button>
+                <button id="button_lipRegionMoveCancel" onclick="lipCancelRegionMove()" style="display: none;">取消</button>
                 <p id="text_lipRegionHint" style="font-size: 13px; color: var(--color-primary-dark);">请先选择音频</p>
             </div>
-            <!-- 选中片段后显示起止时间，可手动改；删除入口放在输入框旁边 -->
-            <div id="lipRegionEditor">
-                <p class="lipRegionEditorTitle">片段 <span id="text_lipRegionIndex">1</span></p>
-                <div class="lipRegionEditorRow">
-                    <span>开始</span>
-                    <input type="text" id="input_lipRegionStart" inputmode="text" enterkeyhint="done"
-                           autocomplete="off" spellcheck="false" />
-                    <span>结束</span>
-                    <input type="text" id="input_lipRegionEnd" inputmode="text" enterkeyhint="done"
-                           autocomplete="off" spellcheck="false" />
-                    <button class="lipRegionEditorDelete" onclick="lipDeleteSelectedRegion()">删除片段</button>
+
+            <!-- 播放进度条同时是区间时间轴：区间色块直接画在这条拖动条上；放大后可横向滚动 -->
+            <div id="lipTimelineScroll">
+                <div id="lipTimelineBar">
+                    <div id="lipRegionTimeline">
+                        <div id="lipTimelineFill"></div>
+                        <div id="lipRegionPlayhead"></div>
+                    </div>
+                    <input type="range" min="0" max="1000" step="1" value="0" id="input_lipProgress" />
                 </div>
-                <!-- 每个片段各自的预设码：复制 / 导入（嘴部图层不参与） -->
-                <div class="lipRegionEditorRow">
-                    <button class="lipRegionPresetButton" onclick="lipCopySelectedRegionPreset()">复制本片段预设码</button>
-                    <button class="lipRegionPresetButton" onclick="lipShowRegionPresetImport()">导入预设码</button>
-                </div>
+            </div>
+            <!-- 时间轴缩放：中间一条拖拽条，两端各一个缩小/放大图标按钮 -->
+            <div id="lipZoomBar">
+                <button class="lipZoomButton" type="button" onclick="lipZoomStep(-1)" title="缩小时间轴" aria-label="缩小时间轴">
+                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                        <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"></circle>
+                        <path d="M10.5 10.5L14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
+                        <path d="M5 7h4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
+                    </svg>
+                </button>
+                <input type="range" min="100" max="800" step="25" value="100" id="input_lipZoom" aria-label="时间轴缩放" />
+                <button class="lipZoomButton" type="button" onclick="lipZoomStep(1)" title="放大时间轴" aria-label="放大时间轴">
+                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                        <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"></circle>
+                        <path d="M10.5 10.5L14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
+                        <path d="M5 7h4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
+                        <path d="M7 5v4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
+                    </svg>
+                </button>
+            </div>
+            <!-- 区间预设码：针对当前播放位置所在的区间，复制 / 导入（嘴部图层不参与） -->
+            <div id="lipRegionPresetRow">
+                <button onclick="lipCopySelectedRegionPreset()">复制区间预设码</button>
+                <button onclick="lipShowRegionPresetImport()">导入预设码</button>
             </div>
 
             <div class="lipSectionTitle">
@@ -232,9 +279,13 @@
                 <p>动画</p>
                 <button class="lipHelpButton" type="button" onclick="lipShowHelp('bob')" aria-label="动画说明">?</button>
             </div>
-            <div style="display: flex; flex-direction: row; align-items: center; gap: 5px;">
-                <label style="display: flex; align-items: center; gap: 4px; font-size: 14px;">
-                    <input type="checkbox" id="input_lipBob" checked /> 说话时上下浮动
+            <div class="switchRow">
+                <label class="switchLabel">
+                    <span class="switchBox isOn" id="switchBox_lipBob">
+                        <input type="checkbox" id="input_lipBob" checked />
+                        <span class="switchTrack"></span>
+                    </span>
+                    <p>说话时上下浮动</p>
                 </label>
             </div>
             <div style="display: flex; flex-direction: row; align-items: center; gap: 5px; margin-top: 5px;">
@@ -252,33 +303,76 @@
                 <p>片段衔接</p>
                 <button class="lipHelpButton" type="button" onclick="lipShowHelp('transition')" aria-label="片段衔接说明">?</button>
             </div>
-            <div style="display: flex; flex-direction: row; align-items: center; gap: 5px;">
-                <label style="display: flex; align-items: center; gap: 4px; font-size: 14px;">
-                    <input type="checkbox" id="input_lipTransition" /> 交接处挤压回弹
+            <!-- 这里只留整段音频首尾两个选项；参数按区间分别保存，写在第一个 / 最后一个区间上 -->
+            <div class="switchRow">
+                <label class="switchLabel">
+                    <span class="switchBox" id="switchBox_lipHeadRebound">
+                        <input type="checkbox" id="input_lipHeadRebound" />
+                        <span class="switchTrack"></span>
+                    </span>
+                    <p>开头回弹</p>
                 </label>
             </div>
             <div style="display: flex; flex-direction: row; align-items: center; gap: 5px; margin-top: 5px;">
-                <p style="white-space: nowrap;">挤压时长:</p>
-                <input type="range" min="10" max="100" step="5" value="15" style="flex: 1;" id="input_lipTransitionSqueezeDur" />
-                <p id="text_lipTransitionSqueezeDur" style="min-width: 3.5em; text-align: right; font-size: 13px;">0.15s</p>
+                <p>时长:</p>
+                <input type="range" min="10" max="100" step="5" value="40" style="flex: 1;" id="input_lipHeadReboundDur" />
+                <p id="text_lipHeadReboundDur" style="min-width: 3.5em; text-align: right; font-size: 13px;">0.40s</p>
             </div>
             <div style="display: flex; flex-direction: row; align-items: center; gap: 5px; margin-top: 5px;">
-                <p style="white-space: nowrap;">回弹时长:</p>
-                <input type="range" min="10" max="100" step="5" value="40" style="flex: 1;" id="input_lipTransitionReboundDur" />
-                <p id="text_lipTransitionReboundDur" style="min-width: 3.5em; text-align: right; font-size: 13px;">0.40s</p>
+                <p>幅度:</p>
+                <input type="range" min="0" max="100" step="1" value="50" style="flex: 1;" id="input_lipHeadReboundAmp" />
+                <p id="text_lipHeadReboundAmp" style="min-width: 3.5em; text-align: right; font-size: 13px;">50%</p>
+            </div>
+            <div class="switchRow">
+                <label class="switchLabel">
+                    <span class="switchBox" id="switchBox_lipTailSqueeze">
+                        <input type="checkbox" id="input_lipTailSqueeze" />
+                        <span class="switchTrack"></span>
+                    </span>
+                    <p>末尾挤压</p>
+                </label>
             </div>
             <div style="display: flex; flex-direction: row; align-items: center; gap: 5px; margin-top: 5px;">
-                <p>挤压:</p>
-                <input type="range" min="0" max="100" step="1" value="50" style="flex: 1;" id="input_lipTransitionSquash" />
-                <p id="text_lipTransitionSquash" style="min-width: 3.5em; text-align: right; font-size: 13px;">50%</p>
+                <p>时长:</p>
+                <input type="range" min="10" max="100" step="5" value="15" style="flex: 1;" id="input_lipTailSqueezeDur" />
+                <p id="text_lipTailSqueezeDur" style="min-width: 3.5em; text-align: right; font-size: 13px;">0.15s</p>
             </div>
             <div style="display: flex; flex-direction: row; align-items: center; gap: 5px; margin-top: 5px;">
-                <p>回弹:</p>
-                <input type="range" min="0" max="100" step="1" value="50" style="flex: 1;" id="input_lipTransitionRebound" />
-                <p id="text_lipTransitionRebound" style="min-width: 3.5em; text-align: right; font-size: 13px;">50%</p>
+                <p>幅度:</p>
+                <input type="range" min="0" max="100" step="1" value="50" style="flex: 1;" id="input_lipTailSqueezeAmp" />
+                <p id="text_lipTailSqueezeAmp" style="min-width: 3.5em; text-align: right; font-size: 13px;">50%</p>
             </div>
         </div>
 
+    </div>
+
+    <!-- 表情包 / 对口型模式的底部面板导航条：
+         在“模式设置面板”和“立绘设置面板（素材/图层）”之间切换。
+         位置由脚本贴到当前面板的底部居中；立绘模式、以及横向够宽（两块面板能并排）时自动隐藏 -->
+    <div id="panelNav" role="tablist" aria-label="面板切换">
+        <span id="panelNavIndicator" aria-hidden="true"></span>
+        <button id="panelNavItem_mode" type="button" role="tab" aria-selected="true" onclick="panelNavSelect(0)">
+            <svg class="navIconBqb" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"></circle>
+                <path d="M8.2 9.9h.9M14.9 9.9h.9"></path>
+                <path d="M8 14.2c1 1.7 2.4 2.6 4 2.6s3-0.9 4-2.6"></path>
+            </svg>
+            <svg class="navIconLip" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="9" y="3.5" width="6" height="10.5" rx="3"></rect>
+                <path d="M5.8 11.2a6.2 6.2 0 0 0 12.4 0"></path>
+                <path d="M12 17.4v3.1M9 20.5h6"></path>
+            </svg>
+            <span id="text_panelNavMode">表情包</span>
+        </button>
+        <button id="panelNavItem_set" type="button" role="tab" aria-selected="false" onclick="panelNavSelect(1)">
+            <svg class="navIconSet" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 7h9M19.5 7h.5M4 12h4M12.5 12h7.5M4 17h7M15.5 17h4.5"></path>
+                <circle cx="16" cy="7" r="2.1"></circle>
+                <circle cx="10" cy="12" r="2.1"></circle>
+                <circle cx="13" cy="17" r="2.1"></circle>
+            </svg>
+            <span>立绘设置</span>
+        </button>
     </div>
 
     <!-- 导出对话框：复用确认框的遮罩、标题、按钮与弹出/关闭动画 -->
@@ -375,6 +469,83 @@
         <div id="lipManualEndCard">終</div>
     </div>
 
+    <!-- 区间分界面板：点时间轴上两个区间中间的按钮打开，只管裁切位置与交接效果 -->
+    <div id="dialogView_region_backGround" onclick="lipHideRegionPanel()"></div>
+    <div id="dialogView_region">
+        <h2 id="dialogView_region_title">区间分界</h2>
+        <p id="dialogView_region_time" class="lipRegionPanelTime">0.0s</p>
+
+        <!-- 第一阶段：选择要做的操作 -->
+        <div id="lipRegionPanelChoice" class="lipRegionPanelStage">
+            <div class="lipRegionPanelRow">
+                <button id="dialogView_region_delete" onclick="lipShowRegionDeleteStage()">删除区间</button>
+                <button id="dialogView_region_move" onclick="lipStartRegionMove()">更改区间位置</button>
+            </div>
+            <!-- 交接处挤压回弹：只对区间之间的分界生效；说明收进问号 -->
+            <div class="lipSectionTitle" style="width: 100%; margin-top: 2px;">
+                <p>交接处挤压回弹</p>
+                <button class="lipHelpButton" type="button" onclick="lipShowHelp('transition')" aria-label="片段衔接说明">?</button>
+            </div>
+            <div class="switchRow">
+                <label class="switchLabel">
+                    <span class="switchBox" id="switchBox_lipTransition">
+                        <input type="checkbox" id="input_lipTransition" />
+                        <span class="switchTrack"></span>
+                    </span>
+                    <p>启用</p>
+                </label>
+            </div>
+            <div class="lipRegionPanelRow">
+                <span>挤压时长</span>
+                <input type="range" min="10" max="100" step="5" value="15" id="input_lipTransitionSqueezeDur" />
+                <p id="text_lipTransitionSqueezeDur" class="lipRegionPanelValue">0.15s</p>
+            </div>
+            <div class="lipRegionPanelRow">
+                <span>回弹时长</span>
+                <input type="range" min="10" max="100" step="5" value="40" id="input_lipTransitionReboundDur" />
+                <p id="text_lipTransitionReboundDur" class="lipRegionPanelValue">0.40s</p>
+            </div>
+            <div class="lipRegionPanelRow">
+                <span>挤压</span>
+                <input type="range" min="0" max="100" step="1" value="50" id="input_lipTransitionSquash" />
+                <p id="text_lipTransitionSquash" class="lipRegionPanelValue">50%</p>
+            </div>
+            <div class="lipRegionPanelRow">
+                <span>回弹</span>
+                <input type="range" min="0" max="100" step="1" value="50" id="input_lipTransitionRebound" />
+                <p id="text_lipTransitionRebound" class="lipRegionPanelValue">50%</p>
+            </div>
+            <!-- 把当前分界的衔接参数套用到所有区间分界 -->
+            <div class="dialogView_region_buttons" style="margin-top: 2px;">
+                <button onclick="lipApplyJointTransToAll()">应用到全部区间分界</button>
+            </div>
+            <div class="dialogView_region_buttons">
+                <button class="dialogView_region_close" onclick="lipHideRegionPanel()">关闭</button>
+            </div>
+        </div>
+
+        <!-- 第二阶段：删除区间时，选一个保留的立绘样式；说明收进问号 -->
+        <div id="lipRegionPanelKeep" class="lipRegionPanelStage" style="display: none;">
+            <div class="lipSectionTitle" style="width: 100%; margin-top: 0;">
+                <p>删除区间</p>
+                <button class="lipHelpButton" type="button" onclick="lipShowHelp('deleteRegion')" aria-label="删除区间说明">?</button>
+            </div>
+            <div class="lipRegionKeepRow">
+                <button class="lipRegionKeepCard" type="button" onclick="lipDeleteRegionKeep('left')">
+                    <canvas class="lipRegionKeepCanvas" width="96" height="96"></canvas>
+                    <span id="text_lipRegionKeepLeft" class="lipRegionKeepLabel">区间 1</span>
+                </button>
+                <button class="lipRegionKeepCard" type="button" onclick="lipDeleteRegionKeep('right')">
+                    <canvas class="lipRegionKeepCanvas" width="96" height="96"></canvas>
+                    <span id="text_lipRegionKeepRight" class="lipRegionKeepLabel">区间 2</span>
+                </button>
+            </div>
+            <div class="dialogView_region_buttons">
+                <button class="dialogView_region_close" onclick="lipShowRegionChoiceStage()">返回</button>
+            </div>
+        </div>
+    </div>
+
     <!-- 导入预设码对话框（对口型片段使用；选立绘界面的入口在标题下方） -->
     <div id="dialogView_preset_backGround" onclick="hidePresetImportView()"></div>
     <div id="dialogView_preset">
@@ -397,7 +568,8 @@
                 <p style="font-size: 18px; vertical-align: top; margin-top: 0; color: rgb(255, 255, 255);">俊达萌立绘编辑器<font id="nowBuildText" style="font-size: 12px; vertical-align: top; color: rgba(255, 255, 255, 0.575);">NaN</font></p>
                 <p style="font-size: 10px; color: rgba(255, 255, 255, 0.651);">使用和编辑立绘请遵循「官方规章」</p>
                 <p style="font-size: 13px;width: 180px;color: rgba(255, 255, 255, 0.842);">能够更直观的编辑俊达萌立绘的小工具。</p>
-                <a href="javascript:void(0);" onclick="openZundamonLink('https://github.com/Winnako155/Zundamon-Sprite-Editor')">项目 Github</a>
+                <!-- 立绘管理：查看和卸载本地导入的立绘，阻止点击冒泡到“点击空白退出”；放在原 GitHub 链接的位置，保证不用滚动就能看到 -->
+                <button style="margin-top: 0;" onclick="openLocalSpriteView(event)">立绘管理</button>
                 <a href="javascript:void(0);" onclick="openZundamonLink('https://space.bilibili.com/696501979')">软件作者 BiliBili</a>
                 <a href="javascript:void(0);" onclick="openZundamonLink('https://wj.qq.com/s2/28078491/ruwi/')">立绘请愿</a>
                 <!-- 适配HBuilder环境的链接打开逻辑 -->
@@ -439,6 +611,13 @@
                 <button id="button_importPreset" onclick="importPresetFromDecideView()">导入</button>
             </div>
         </div>
+        <!-- 排列方式：无 = 原顺序，另外两种按人物 / 画师分组 -->
+        <div id="decideView_sort">
+            <p class="decideView_sortLabel">排列方式</p>
+            <button type="button" class="decideView_sortButton isActive" data-sort="none" onclick="setDecideViewSort('none')">无</button>
+            <button type="button" class="decideView_sortButton" data-sort="character" onclick="setDecideViewSort('character')">按立绘人物排列</button>
+            <button type="button" class="decideView_sortButton" data-sort="painter" onclick="setDecideViewSort('painter')">按立绘画师排列</button>
+        </div>
         <div id="decideView_itemList"></div>
     </div>
     
@@ -458,6 +637,38 @@
         <div class="dialogView_confirm_buttons">
             <button id="dialogView_confirm_cancel" onclick="hideConfirmView()">取消</button>
             <button id="dialogView_confirm_ok" onclick="confirmViewOk()">确定</button>
+        </div>
+    </div>
+
+    <!-- 平鱼绘未内置提示：素材禁止二次配布，引导用户自行下载后导入 PSD -->
+    <div id="flatfishView_backGround"></div>
+    <div id="flatfishView">
+        <h2>提示</h2>
+        <div id="flatfishView_content">
+            <p id="flatfishView_text">由于平鱼绘禁止二次配布，所以小工具不会内置该立绘，请自行进行下载，下载完成后，请解压后把其中的 psd 文件导入进来即可。(注意需要梯子)</p>
+            <p class="flatfishView_linkLine">链接：
+                <a href="javascript:void(0);" onclick="openZundamonLink('https://seiga.nicovideo.jp/seiga/im11175267')">https://seiga.nicovideo.jp/seiga/im11175267</a>
+            </p>
+            <p class="flatfishView_linkLine">fanbox：
+                <a href="javascript:void(0);" onclick="openZundamonLink('https://flatfish.fanbox.cc/posts/8135011')">https://flatfish.fanbox.cc/posts/8135011</a>
+            </p>
+        </div>
+        <div class="flatfishView_buttons">
+            <button type="button" id="button_flatfishImport" onclick="chooseFlatfishPsd()">导入</button>
+            <button type="button" id="button_flatfishClose" onclick="hideFlatfishView()">关闭</button>
+        </div>
+        <!-- 用户自行下载后解压出来的 PSD 文件 -->
+        <input type="file" accept=".psd" id="input_flatfishPsd" style="display: none;" />
+    </div>
+
+    <!-- 立绘管理：查看已安装的本地立绘，并卸载（删除本地数据） -->
+    <div id="localSpriteView_backGround" onclick="hideLocalSpriteView()"></div>
+    <div id="localSpriteView">
+        <h2>立绘管理</h2>
+        <p id="localSpriteView_hint">正在读取已安装的本地立绘...</p>
+        <div id="localSpriteView_list"></div>
+        <div class="localSpriteView_buttons">
+            <button type="button" id="button_localSpriteClose" onclick="hideLocalSpriteView()">关闭</button>
         </div>
     </div>
 
@@ -483,6 +694,28 @@
         <img src="res/img/mode_lip.png" alt="朗读对口型模式" id="dialogView_mode_lip">
     </div>
 
+    <!-- 立绘介绍全屏界面：选中立绘后展示人物名、画师、立绘、半透明背景大图和提示文本 -->
+    <div id="actorIntro">
+        <div id="actorIntro_bg"></div>
+        <!-- 主题线条与背景方框：宽度超出屏幕，视觉上无限延伸 -->
+        <div class="actorIntro_lines" aria-hidden="true"></div>
+        <div class="actorIntro_frame" aria-hidden="true"></div>
+        <!-- 半透明背景大图：与主立绘共用同一张截图 -->
+        <img id="actorIntro_bigSprite" class="actorIntro_bigSprite" alt="" aria-hidden="true">
+        <div id="actorIntro_textWrap">
+            <p class="actorIntro_title">提示:</p>
+            <p id="actorIntro_subTitle"></p>
+            <div class="actorIntro_divider" aria-hidden="true"></div>
+            <div id="actorIntro_hint"></div>
+        </div>
+        <div id="actorIntro_nameBand">
+            <p id="actorIntro_name"></p>
+            <p id="actorIntro_painter"></p>
+        </div>
+        <img id="actorIntro_sprite" class="actorIntro_sprite" alt="">
+        <button id="actorIntro_confirm" type="button" onclick="hideActorIntro()">确认</button>
+    </div>
+
     <!--开场视图-->
     <div id="theStartView" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; background-color: #E8F5E9; z-index: 100000;">
     </div>
@@ -492,6 +725,7 @@
 <script src="dialog.js"></script>
 <script src="scrpit.js"></script>
 <script src="tip.js"></script>
+<script src="ag-psd.js"></script>
 <script src="decideView.js"></script>
 <script src="checkUpdate.js"></script>
 <script src="dialog_mode.js"></script>

@@ -47,6 +47,29 @@ function preloadItem(target){
     });
 }
 var renderGeneration = 0; //当前渲染代号
+var latestRenderDoneGen = 0; //最近一次真正画完的渲染代号
+var renderWaitCallbacks = []; //等待首帧画完的回调（选立绘后的介绍界面用）
+//等待当前立绘的首帧画完：已经画完就立即回调，否则等最新一轮渲染结束后再回调
+function waitRenderFirstFrame(callback, timeout){
+    var called = false;
+    function done(){
+        if(called){ return; }
+        called = true;
+        callback();
+    }
+    //最新一轮渲染已经画完，直接回调
+    if(latestRenderDoneGen === renderGeneration){
+        done();
+        return;
+    }
+    renderWaitCallbacks.push(done);
+    //素材缺失等异常情况下渲染可能一直不结束，超时后兜底回调
+    setTimeout(function(){
+        var index = renderWaitCallbacks.indexOf(done);
+        if(index >= 0){ renderWaitCallbacks.splice(index, 1); }
+        done();
+    }, timeout || 2500);
+}
 async function render(){
     canvas.width = canvasSizeX;
     canvas.height = canvasSizeY;
@@ -66,6 +89,12 @@ async function render(){
     for(let k = 0; k < targets.length; k++){
         let t = targets[k];
         ctx.drawImage(imgs[k], t.x, t.y, t.width, t.height);
+    }
+    latestRenderDoneGen = myGen;
+    //通知等待首帧的界面（例如选立绘后的介绍界面需要截取当前画面）
+    if(renderWaitCallbacks.length){
+        var waiters = renderWaitCallbacks.splice(0);
+        for(var w = 0; w < waiters.length; w++){ waiters[w](); }
     }
     if(nowMode == "sprite"){
         //如果是完整立绘模式，直接绘制到预览图片
@@ -216,11 +245,31 @@ function clearTheRowListState(title){
 //立绘 js 通过 actorHooks[nowActor] = function(clickItem){ ... } 注册自己的逻辑
 //没有注册的立绘（没有特殊判断逻辑）点选时不做任何处理
 var actorHooks = {};
+//立绘编辑模式设置：是否启用各立绘的 actorHooks 判断（自动适配人物图层），默认开启
+//关闭后点选素材不再执行这些判断，并且所有素材列表都强制可多选
+var actorHooksEnabled = true;
 function isAbleToUse(clickItem){
+    if(!actorHooksEnabled){ return; } //关闭自动适配后跳过立绘自己的判断逻辑
     var hook = actorHooks[nowActor];
     if(typeof hook === "function"){
         hook(clickItem);
     }
+}
+//设置“自动适配人物图层”开关：同步复选框与所有列表的多选状态
+function setActorHooksEnabled(enabled){
+    actorHooksEnabled = !!enabled;
+    var checkbox = document.getElementById("input_actorHook");
+    if(checkbox){ checkbox.checked = actorHooksEnabled; }
+    //同步开关配色（用类名控制，避免部分 WebView 对 :checked 样式响应不及时）
+    var switchBox = document.getElementById("actorHookSwitchBox");
+    if(switchBox){ switchBox.classList.toggle("isOn", actorHooksEnabled); }
+    refreshRowListMultiSelect();
+}
+//开关右侧的圆形问号：说明这个设置的作用（复用通用提示框）
+function showActorHookHelp(){
+    showDialog("自动适配人物图层",
+        "开启时，点选素材会自动按当前人物的设定做适配，例如切换姿势对应的表情组、处理互斥图层等。\n"
+        + "关闭后不再自动适配，并且所有素材列表都会变成可多选，方便自由组合图层。");
 }
 
 
@@ -387,7 +436,8 @@ function applyPresetPicks(picks, skipRender, skipMouth){
     }
     //跑一次立绘自己的联动逻辑（如姿势决定显示哪套表情），让列表显隐与导入结果一致。
     //传入一个中性的“点击项”，避免误触发只看点击列表标题的互斥清空。
-    var hook = actorHooks[nowActor];
+    //关闭“自动适配人物图层”后跳过，避免导入预设时又触发起立绘判断
+    var hook = actorHooksEnabled ? actorHooks[nowActor] : null;
     if(typeof hook === "function"){
         try{
             hook({ id: "__preset__", addTarget: { theTitle: { innerText: "__preset__" } } });
@@ -616,23 +666,173 @@ function switchMode(mode){
         }, 320);
     }
     //表情包模式/朗读模式显示各自的设置面板，立绘模式隐藏
-    document.getElementById("bqbView").style.display = (mode == "bqb") ? "" : "none";
-    document.getElementById("lipView").style.display = (mode == "lip") ? "" : "none";
+    //面板显隐、底部导航条都交给 panelNavApply 统一处理（每次进入模式先回到第一块面板）
+    panelNavIndex = 0;
+    panelNavApply(0);
     //朗读模式用独立预览画布，避免逐帧刷新 1082x1650 的大图上 img 卡顿
     document.getElementById("lipPreviewCanvas").style.display = (mode == "lip") ? "" : "none";
     img_canvasResult.style.display = (mode == "lip") ? "none" : "";
     if(mode != "lip"){
         lipLeaveMode(); //离开朗读模式时停掉播放/录制
     }
-    //拖拽手势层只在表情包模式启用
-    dragOverlay.style.display = (mode == "bqb") ? "" : "none";
-    dragOverlay.style.cursor = (mode == "bqb") ? "grab" : "";
-    updateZoomControls(); //缩放控件/滚轮只在立绘模式生效
+    //手势层：表情包模式拖图层，立绘/对口型模式只在开启手型平移时启用
+    updateDragOverlay();
+    //“自动适配人物图层”开关只在立绘编辑模式显示
+    var actorHookRow = document.getElementById("actorHookSettingRow");
+    if(actorHookRow){ actorHookRow.style.display = (mode == "sprite") ? "flex" : "none"; }
+    updateZoomControls(); //工具按钮/滚轮在立绘编辑与对口型模式生效
     hideDialogViewMode();
     render();
-    //电脑端视图分隔条：模式切换后重建（Android 上该函数不存在，自动跳过）
+}
+
+// ============================================================
+// 表情包 / 对口型模式：底部导航条切换两块面板
+// 索引 0 = 当前模式自己的设置面板（表情包设置 / 朗读对口型设置）
+// 索引 1 = 立绘设置面板（#setView，素材与图层选择）
+// 布局规则：
+//   - 纵向（窄屏，与样式里的 768px 断点一致）：导航条常驻，一次只显示一块面板
+//   - 横向：只有可用宽度小于阈值时才启用导航条；够宽时两块面板并排显示，导航条收起
+// ============================================================
+var panelNavIndex = 0;          //当前选中的面板
+var PANEL_NAV_ROW_MIN = 980;    //横向布局下启用导航条的宽度阈值（px）
+var panelNavSlideTimers = {};   //面板滑入动画的收尾定时器
+
+// 当前模式的设置面板；立绘模式返回 null（立绘模式没有导航条）
+function panelNavModeView(){
+    if(nowMode == "lip"){ return document.getElementById("lipView"); }
+    if(nowMode == "bqb"){ return document.getElementById("bqbView"); }
+    return null;
+}
+
+// 当前是否纵向布局：直接读 #mainView 的排列方向，和样式断点保持一致
+function panelNavIsPortrait(){
+    var mainViewEl = document.getElementById("mainView");
+    if(!mainViewEl){ return true; }
+    return getComputedStyle(mainViewEl).flexDirection == "column";
+}
+
+// 是否启用“一次只显示一块面板 + 底部导航条”的紧凑布局
+function panelNavIsCompact(){
+    if(!panelNavModeView()){ return false; }
+    if(panelNavIsPortrait()){ return true; }
+    var mainViewEl = document.getElementById("mainView");
+    if(!mainViewEl){ return false; }
+    return mainViewEl.clientWidth < PANEL_NAV_ROW_MIN;
+}
+
+// 把导航条贴到当前面板的底部居中：横向窄屏时面板只占右半边，不能按整屏居中
+// 这里用 offsetLeft/offsetWidth 逐层累加算中心，不能用 getBoundingClientRect：
+// 面板滑入动画带 translateX，动画期间 rect 是偏移过的，快速连点会让导航条被甩到屏幕两边
+function panelNavPosition(){
+    var nav = document.getElementById("panelNav");
+    if(!nav || nav.style.display == "none"){ return; }
+    var active = (panelNavIndex == 0) ? panelNavModeView() : document.getElementById("setView");
+    if(!active || getComputedStyle(active).display == "none"){ return; }
+    var centerX = 0;
+    var node = active;
+    while(node){
+        centerX += node.offsetLeft;
+        node = node.offsetParent;
+    }
+    centerX += active.offsetWidth / 2;
+    if(centerX <= 0){ return; }
+    nav.style.left = centerX + "px";
+}
+
+// 同步导航条的文字、图标与选中状态
+function panelNavSyncTabs(){
+    var modeText = document.getElementById("text_panelNavMode");
+    if(modeText){ modeText.innerText = (nowMode == "lip") ? "对口型" : "表情包"; }
+    var btnMode = document.getElementById("panelNavItem_mode");
+    var btnSet = document.getElementById("panelNavItem_set");
+    if(btnMode){
+        btnMode.classList.toggle("isActive", panelNavIndex == 0);
+        btnMode.setAttribute("aria-selected", panelNavIndex == 0 ? "true" : "false");
+    }
+    if(btnSet){
+        btnSet.classList.toggle("isActive", panelNavIndex == 1);
+        btnSet.setAttribute("aria-selected", panelNavIndex == 1 ? "true" : "false");
+    }
+}
+
+// 高亮块跟随当前选中项；animate 为 false 时先关掉过渡，避免首次定位时“飞过去”
+function panelNavUpdateIndicator(animate){
+    var nav = document.getElementById("panelNav");
+    var ind = document.getElementById("panelNavIndicator");
+    if(!nav || !ind || nav.style.display == "none"){ return; }
+    var btn = document.getElementById(panelNavIndex == 0 ? "panelNavItem_mode" : "panelNavItem_set");
+    if(!btn){ return; }
+    var navRect = nav.getBoundingClientRect();
+    var btnRect = btn.getBoundingClientRect();
+    if(!animate){ ind.style.transition = "none"; }
+    ind.style.width = btnRect.width + "px";
+    ind.style.height = btnRect.height + "px";
+    ind.style.transform = "translate(" + (btnRect.left - navRect.left) + "px,"
+        + (btnRect.top - navRect.top) + "px)";
+    if(!animate){
+        void ind.offsetWidth; //读一次布局，让新位置立即生效
+        ind.style.transition = "";
+    }
+}
+
+// 面板滑入：dir > 0 从右侧滑入，dir < 0 从左侧滑入
+function panelNavPlaySlide(el, dir){
+    if(!el){ return; }
+    el.classList.remove("panelSlideFromLeft", "panelSlideFromRight");
+    void el.offsetWidth; //强制重排，连续切换时动画可以重新播放
+    el.classList.add(dir > 0 ? "panelSlideFromRight" : "panelSlideFromLeft");
+    //动画结束后清掉类名，避免影响之后的布局；连续切换以最后一次为准
+    if(panelNavSlideTimers[el.id]){ clearTimeout(panelNavSlideTimers[el.id]); }
+    panelNavSlideTimers[el.id] = setTimeout(function(){
+        panelNavSlideTimers[el.id] = 0;
+        el.classList.remove("panelSlideFromLeft", "panelSlideFromRight");
+    }, 420);
+}
+
+// 按当前模式、窗口尺寸和选中的面板，统一刷新面板显隐、导航条与滑入动画
+// slideDir：1 从右侧滑入面板，-1 从左侧滑入，0 不做动画（切模式 / 改窗口尺寸）
+function panelNavApply(slideDir){
+    var nav = document.getElementById("panelNav");
+    var bqb = document.getElementById("bqbView");
+    var lip = document.getElementById("lipView");
+    var setView = document.getElementById("setView");
+    var modeView = panelNavModeView();
+    var compact = panelNavIsCompact();
+    var showModePanel = (panelNavIndex == 0) || !compact; //宽屏并排时两块都显示
+
+    if(nav){ nav.style.display = compact ? "flex" : "none"; }
+    document.body.classList.toggle("panelNavCompact", compact);
+    if(bqb){ bqb.style.display = (modeView && modeView.id == "bqbView" && showModePanel) ? "" : "none"; }
+    if(lip){ lip.style.display = (modeView && modeView.id == "lipView" && showModePanel) ? "" : "none"; }
+    if(setView){ setView.style.display = (compact && panelNavIndex != 1) ? "none" : ""; }
+
+    panelNavSyncTabs();
+    panelNavUpdateIndicator(slideDir ? true : false);
+    panelNavPosition();
+    if(compact && slideDir){
+        panelNavPlaySlide((panelNavIndex == 0) ? modeView : setView, slideDir);
+    }
+    //电脑端视图分隔条：面板显隐变化后重建（Android 上该函数不存在，自动跳过）
     if(window.refreshPaneSplitters){ window.refreshPaneSplitters(); }
 }
+
+// 点击导航条：切换到指定面板（0 = 模式设置，1 = 立绘设置）
+function panelNavSelect(index){
+    if(index == panelNavIndex){ return; }
+    var dir = (index > panelNavIndex) ? 1 : -1; //索引变大从右侧滑入，变小从左侧滑入
+    panelNavIndex = index;
+    panelNavApply(dir);
+}
+
+// 窗口尺寸变化（含横竖屏切换）：重新判断是并排还是导航条切换
+var panelNavResizeTimer = 0;
+window.addEventListener("resize", function(){
+    if(panelNavResizeTimer){ clearTimeout(panelNavResizeTimer); }
+    panelNavResizeTimer = setTimeout(function(){
+        panelNavResizeTimer = 0;
+        panelNavApply(0);
+    }, 120);
+});
 
 //↓一堆、表情包模式的设置项（多图层）
 //图层自然尺寸：人物用主画布尺寸，图片用图片自身尺寸
@@ -761,7 +961,11 @@ function syncLayerSliders(){
     document.getElementById("input_layerPositionYText").innerHTML = Math.round(layer.positionY) + "px";
     document.getElementById("input_layerRotation").value = layer.rotation;
     document.getElementById("input_layerRotationText").innerHTML = Math.round(layer.rotation) + "°";
-    document.getElementById("button_layerFlip").innerHTML = "左右翻转：" + (layer.flipX ? "开" : "关");
+    //左右翻转改成滑动开关：把图层状态同步到复选框和开关配色
+    var flipCheckbox = document.getElementById("input_layerFlip");
+    if(flipCheckbox){ flipCheckbox.checked = !!layer.flipX; }
+    var flipSwitchBox = document.getElementById("switchBox_layerFlip");
+    if(flipSwitchBox){ flipSwitchBox.classList.toggle("isOn", !!layer.flipX); }
 }
 //添加图层：手机端(HBuilderX/HTML5+)走系统相册，电脑端走文件选择
 function addBqbLayer(){
@@ -908,10 +1112,11 @@ function resetLayerRotation(){
     syncLayerSliders();
     drawBqbResult();
 }
-function toggleLayerFlip(){
+function toggleLayerFlip(checked){
     const layer = getSelectedLayer();
     if(!layer) return;
-    layer.flipX = !layer.flipX;
+    //带参数时用复选框的当前状态，没传参数时保持原来的取反行为
+    layer.flipX = (typeof checked === "boolean") ? checked : !layer.flipX;
     syncLayerSliders();
     drawBqbResult();
 }
@@ -1032,64 +1237,174 @@ dragOverlay.addEventListener("mousedown", dragBqbStart);
 window.addEventListener("mousemove", dragBqbMove);
 window.addEventListener("mouseup", dragBqbEnd);
 
-// ---------- 立绘模式：预览缩放（右下角加减按钮 + 电脑端滚轮） ----------
+// ---------- 立绘编辑 / 对口型模式：预览缩放（右下角加减按钮 + 滚轮）与手型平移 ----------
 var spriteZoom = 1;          //当前缩放倍率（1 = 默认显示大小）
 var SPRITE_ZOOM_MIN = 0.5;   //最小倍率
 var SPRITE_ZOOM_MAX = 3;     //最大倍率
 var SPRITE_ZOOM_STEP = 0.2;  //按钮每次缩放的步长
+var spritePanX = 0;          //平移偏移X（像素，相对画布视图正中）
+var spritePanY = 0;          //平移偏移Y
+var isHandMode = false;      //手型平移开关：开启后拖拽变成平移预览，不再拖出成品图
+var isPanningView = false;   //当前是否正在平移
+var panStartClientX = 0;     //平移起始点（屏幕坐标）
+var panStartClientY = 0;
+var panStartX = 0;           //平移起始偏移
+var panStartY = 0;
+var zoomHintTimer = 0;       //缩放提示的淡出定时器
 
-//把倍率写到展示图上，并同步两个按钮的可用状态
+//预览区是否支持缩放/平移：立绘编辑模式和对口型模式一致，表情包模式不参与
+function isViewZoomMode(){
+    return nowMode == "sprite" || nowMode == "lip";
+}
+//当前模式要缩放/平移的目标元素：立绘模式用展示图，对口型模式用预览画布
+function getViewZoomTarget(){
+    if(nowMode == "lip"){ return document.getElementById("lipPreviewCanvas"); }
+    if(nowMode == "sprite"){ return img_canvasResult; }
+    return null;
+}
+//把倍率和平移量写到目标元素上，并同步两个缩放按钮的可用状态
 function applySpriteZoom(){
-    img_canvasResult.style.transform = "scale(" + spriteZoom + ")";
+    var target = getViewZoomTarget();
+    if(target){
+        //先平移再缩放：平移量按屏幕像素算，不会被倍率放大
+        target.style.transform = "translate(" + spritePanX + "px, " + spritePanY + "px) scale(" + spriteZoom + ")";
+    }
     var zoomIn = document.getElementById("button_zoomIn");
     var zoomOut = document.getElementById("button_zoomOut");
     if(zoomIn){ zoomIn.disabled = spriteZoom >= SPRITE_ZOOM_MAX - 0.001; }
     if(zoomOut){ zoomOut.disabled = spriteZoom <= SPRITE_ZOOM_MIN + 0.001; }
+    //重置按钮：已经在初始状态（100% 且没平移过）时置灰
+    var zoomReset = document.getElementById("button_zoomReset");
+    if(zoomReset){
+        zoomReset.disabled = (Math.abs(spriteZoom - 1) < 0.001
+            && Math.abs(spritePanX) < 0.5 && Math.abs(spritePanY) < 0.5);
+    }
+}
+//左上角缩放提示：显示当前倍率，1 秒内没有新的缩放操作就淡出
+function showZoomHint(){
+    var hint = document.getElementById("zoomHint");
+    if(!hint){ return; }
+    hint.innerText = Math.round(spriteZoom * 100) + "%";
+    hint.classList.add("zoomHintOn");
+    if(zoomHintTimer){ clearTimeout(zoomHintTimer); }
+    zoomHintTimer = setTimeout(function(){
+        zoomHintTimer = 0;
+        hint.classList.remove("zoomHintOn");
+    }, 1000);
 }
 //设置缩放倍率（自动夹在最小/最大之间）
 function setSpriteZoom(value){
     spriteZoom = Math.min(SPRITE_ZOOM_MAX, Math.max(SPRITE_ZOOM_MIN, value));
     applySpriteZoom();
+    showZoomHint();
 }
 //加减按钮：direction 传 1 放大，-1 缩小
 function zoomSprite(direction){
     setSpriteZoom(spriteZoom + direction * SPRITE_ZOOM_STEP);
 }
-//缩放控件只在立绘模式显示；离开立绘模式时清掉缩放，避免影响表情包/朗读模式的预览图
-function updateZoomControls(){
-    var box = document.getElementById("zoomControls");
-    if(!box){ return; }
-    if(nowMode == "sprite"){
-        box.style.display = "flex";
-        applySpriteZoom();
-    }
-    else{
-        box.style.display = "none";
-        spriteZoom = 1;
-        img_canvasResult.style.transform = "";
-    }
+//重置按钮：缩放倍率和拖动偏移一起退回初始状态；
+//这里只改样式（不清空 transform），交给 CSS 的 transform 过渡做动画衔接，不会瞬跳
+function resetSpriteZoomToDefault(){
+    spritePanX = 0;
+    spritePanY = 0;
+    spriteZoom = 1;
+    applySpriteZoom();
+    showZoomHint(); //左上角提示刷回 100%，给个反馈
 }
-//电脑端滚轮缩放：只在立绘模式下拦截，其它模式保持原有行为
+//清掉缩放和平移，避免残留影响表情包模式的预览图
+function resetSpriteView(){
+    spriteZoom = 1;
+    spritePanX = 0;
+    spritePanY = 0;
+    img_canvasResult.style.transform = "";
+    var lipCanvas = document.getElementById("lipPreviewCanvas");
+    if(lipCanvas){ lipCanvas.style.transform = ""; }
+    var hint = document.getElementById("zoomHint");
+    if(hint){ hint.classList.remove("zoomHintOn"); }
+    if(zoomHintTimer){ clearTimeout(zoomHintTimer); zoomHintTimer = 0; }
+}
+//工具按钮只在立绘编辑模式和对口型模式显示；离开时清掉缩放/平移
+function updateZoomControls(){
+    var box = document.getElementById("canvasTools");
+    var supported = isViewZoomMode();
+    if(box){ box.style.display = supported ? "flex" : "none"; }
+    if(supported){ applySpriteZoom(); }
+    else{ resetSpriteView(); }
+    var handBtn = document.getElementById("button_handMode");
+    if(handBtn){
+        handBtn.disabled = !supported;
+        handBtn.classList.toggle("canvasToolButtonOn", supported && isHandMode);
+        handBtn.setAttribute("aria-pressed", (supported && isHandMode) ? "true" : "false");
+    }
+    updateDragOverlay();
+}
+//手型平移开关：开启后手势层接管拖拽，改成平移预览（立绘模式不再拖出成品图）
+function toggleHandMode(){
+    isHandMode = !isHandMode;
+    updateZoomControls();
+}
+//手势层显隐：表情包模式拖图层；立绘编辑/对口型模式只在开启手型平移时接管拖拽
+function updateDragOverlay(){
+    var show = (nowMode == "bqb") || (isHandMode && isViewZoomMode());
+    dragOverlay.style.display = show ? "" : "none";
+    dragOverlay.style.cursor = show ? "grab" : "";
+}
+//平移范围限制：预览图中心最多拖到画布视图边缘，避免把图拖丢
+function clampSpritePan(x, y){
+    var target = getViewZoomTarget();
+    if(!target){ return {x: 0, y: 0}; }
+    var limitX = target.offsetWidth * spriteZoom / 2;
+    var limitY = target.offsetHeight * spriteZoom / 2;
+    return {
+        x: Math.max(-limitX, Math.min(limitX, x)),
+        y: Math.max(-limitY, Math.min(limitY, y))
+    };
+}
+//手型平移到手势层上：与表情包拖图层互斥（那边只在 bqb 模式响应）
+function viewPanStart(e){
+    if(!isHandMode || !isViewZoomMode()){ return; }
+    e.preventDefault();
+    var p = getDragClient(e);
+    isPanningView = true;
+    panStartClientX = p.x;
+    panStartClientY = p.y;
+    panStartX = spritePanX;
+    panStartY = spritePanY;
+    //拖拽期间关掉过渡，手指/鼠标才能 1:1 跟手
+    document.getElementById("canvasView").classList.add("panning");
+    dragOverlay.style.cursor = "grabbing";
+}
+function viewPanMove(e){
+    if(!isPanningView){ return; }
+    if(e.cancelable) e.preventDefault();
+    var p = getDragClient(e);
+    var pos = clampSpritePan(panStartX + (p.x - panStartClientX), panStartY + (p.y - panStartClientY));
+    spritePanX = pos.x;
+    spritePanY = pos.y;
+    applySpriteZoom();
+}
+function viewPanEnd(){
+    if(!isPanningView){ return; }
+    isPanningView = false;
+    document.getElementById("canvasView").classList.remove("panning");
+    dragOverlay.style.cursor = (isHandMode && isViewZoomMode()) ? "grab" : "";
+}
+dragOverlay.addEventListener("touchstart", viewPanStart, {passive: false});
+dragOverlay.addEventListener("mousedown", viewPanStart);
+window.addEventListener("touchmove", viewPanMove, {passive: false});
+window.addEventListener("mousemove", viewPanMove);
+window.addEventListener("touchend", viewPanEnd);
+window.addEventListener("touchcancel", viewPanEnd);
+window.addEventListener("mouseup", viewPanEnd);
+//滚轮缩放：立绘编辑模式和对口型模式都支持，其它模式保持原有行为
 document.getElementById("canvasView").addEventListener("wheel", function(e){
-    if(nowMode != "sprite"){ return; }
+    if(!isViewZoomMode()){ return; }
     e.preventDefault();
     setSpriteZoom(spriteZoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1));
 }, {passive: false});
-updateZoomControls(); //初始为完整立绘模式，显示右下角缩放按钮
+updateZoomControls(); //初始为完整立绘模式，显示右下角工具按钮
 
 //拦截原生图片拖拽和长按菜单
 window.addEventListener("dragstart", function(e){ e.preventDefault(); });
 dragOverlay.addEventListener("contextmenu", function(e){ e.preventDefault(); });
 img_canvasResult.addEventListener("contextmenu", function(e){ e.preventDefault(); });
-
-
-
-function toggleBqbView(){ //是否折叠表情包模式的设置项
-    var bqbView = document.getElementById("bqbView");
-    var isCollapsed = bqbView.dataset.paneCollapsed === "1";
-    bqbView.dataset.paneCollapsed = isCollapsed ? "0" : "1";
-    bqbView.style.flex = isCollapsed ? "1" : "0";
-    bqbView.style.minHeight = isCollapsed ? "auto" : "60px";
-    //电脑端视图分隔条：折叠状态变化后重建（Android 上该函数不存在，自动跳过）
-    if(window.refreshPaneSplitters){ window.refreshPaneSplitters(); }
-}

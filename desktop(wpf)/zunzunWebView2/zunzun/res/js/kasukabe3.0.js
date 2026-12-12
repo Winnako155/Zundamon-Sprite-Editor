@@ -3,6 +3,7 @@
 canvasSizeX = 1082;
 canvasSizeY = 1820;
 nowActor = "春日部紬";
+var painter = "坂本アヒル"; // 画师名：显示在立绘介绍界面
 document.body.dataset.actor = nowActor;
 var readMe = `春日部つむぎ立ち絵素材
 ========================================

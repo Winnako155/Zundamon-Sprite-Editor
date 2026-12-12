@@ -18,3 +18,10 @@ android(HbuilderX)/backup/
 *.bak
 *.tmp
 *.b64
+
+# ===== Trae 会话附件 / MCP 工具缓存 =====
+.trae/attachments/
+
+# ===== 临时测试页与备份用可执行文件 =====
+**/__test_*.html
+*还原用旧exe*.exe
