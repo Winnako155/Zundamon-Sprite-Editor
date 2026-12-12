@@ -88,6 +88,9 @@ zse sheet -c ankomon -l 嘴巴 --cols 5 --thumb 0.15 -o mouths.png
 
 # 6. 批量
 zse batch jobs.example.json --outdir ./小剧场
+
+# 7. 让角色对着一段音频开口说话，出一张透明底 GIF
+zse anim -c ankomon --audio 台词.wav -o 说话.gif
 ```
 
 `zse list` 的输出长这样，第一列就是要传给 `-c` 的 id：
@@ -126,6 +129,7 @@ zse render -c ankomon --set "眼睛=闭眼" --print-preset -o x.png
 | `zse render` | 渲染单张 |
 | `zse batch <file>` | 按任务文件批量渲染 |
 | `zse sheet` | 遍历某个分组，拼成网格图 |
+| `zse anim` | 用音频驱动口型，合成一段 GIF 动画 |
 | `zse doctor` | 体检依赖、浏览器、仓库结构、端口 |
 | `zse serve` | 只起本地服务器，用浏览器手动打开编辑器 |
 | `zse setup-browser` | 安装/更新 Chromium |
@@ -190,6 +194,45 @@ zse sheet -c ankomon -l 嘴巴 --cols 5 --thumb 0.15 [--items 1,3,5] [--label] [
 
 `--items` 只取指定序号，`--label` 在每格右下角画序号（用纯数字，避免容器里中日文字体缺失变豆腐块）。
 
+### anim
+
+```bash
+zse anim (-c <id> | --preset <码>) --audio <文件> [选项]
+```
+
+编辑器里的「朗读对口型模式」是唯一能产出逐帧动画的地方，这条命令把它整个搬到命令行：
+
+| 选项 | 说明 |
+|---|---|
+| `-c, --char <id>` | 立绘 id |
+| `--preset <码>` | 预设码；其中的眼睛/腮红等静态层照用，嘴部由音频驱动 |
+| `--set "分组=素材"` | 预选静态层，可重复（`--set "眼睛=笑眯眯"`） |
+| `--audio <文件>` | 必填，mp3 / wav / m4a / ogg |
+| `--width <像素>` | GIF 宽度，默认 480（编辑器对 GIF 的上限就是 480） |
+| `--fps <帧率>` | 默认 30，上限 60 |
+| `--sensitivity <百分比>` | 口型灵敏度 20~200，默认 100，喊得响的音频可调低 |
+| `--smooth <百分比>` | 口型平滑 0~100，默认 40，越大嘴动得越柔和 |
+| `--bob` / `--no-bob` | 说话时整体上下浮动；不给就沿用编辑器当前设置 |
+| `--bob-amp <百分比>` | 浮动幅度 0~100，默认 50 |
+| `--bob-freq <数值>` | 浮动频率，10~60 对应 1.0~6.0Hz，默认 30 |
+| `-o, --out <文件>` | 默认 `./<id>.gif` |
+
+实测（安可萌，3.4s 音频，360×792，20fps）：68 帧、2.4 MB、3.5s 出片，其中 GIF 编码占大部分时间。
+
+链路是纯离线的：`decodeAudioData` → 每 20ms 统计能量得到张嘴包络 → 按包络挑嘴部素材逐帧绘制 → 页面内置的 LZW 编码器拼 GIF89a。所以**不依赖实时播放**，同样参数每次输出一致。
+
+两处取舍值得提前知道：
+
+- **只做 GIF，不做 MP4。** 编辑器的 MP4 出片走 `MediaRecorder` 实时录制（10 秒音频就要录 10 秒，还带蓝底、依赖扬声器通路），塞进批处理没有意义。要 MP4 就从 GIF 转：先铺底色再编，否则透明区会变成黑底。
+
+  ```bash
+  # 透明 → 白底（ImageMagick）
+  convert 说话.gif -coalesce -background white -alpha remove -alpha off -loop 0 实底.gif
+  # 再转 MP4
+  ffmpeg -i 实底.gif -movflags +faststart 说话.mp4
+  ```
+- **GIF 自带透明背景**（调色板索引 255 为透明色），叠在任何底图上都不会有白边。
+
 ---
 
 ## 环境变量
@@ -207,7 +250,7 @@ zse sheet -c ankomon -l 嘴巴 --cols 5 --thumb 0.15 [--items 1,3,5] [--label] [
 
 ## 已知限制
 
-1. **只支持 `sprite` 模式**（整张立绘）。表情包模式的文字排版、对口型模式的音频驱动不在 CLI 范围内——它们的状态机依赖播放与交互，脱离 GUI 意义不大。
+1. **表情包模式（`bqb`）的排版不搬。** 它靠拖拽摆字、状态全在 DOM 上，命令行里没有对等物；需要表情包就直接 `render` 出图再自己拼。对口型模式（`lip`）已经支持，见上面的 `anim`。
 2. **画师禁止二次配布的立绘无法渲染**（如 平鱼俊达萌 `zunFlatfish`、侧坐 `kiritanFlatfish`）：仓库里只有说明文字，图层要求使用者自己导入 PSD。CLI 会明确报错而不是给你一张空白图。
 3. **依赖页面内部实现**。`render()` / `switchActor()` / `allRowLists` 这些是主项目的既有约定，作者若改签名或 DOM id，CLI 需要跟着改。所以出错信息里都带了"可用列表"，方便第一时间定位。
 4. **串行渲染**。所有任务共享一个页面上下文（这是复用渲染管线、省掉每次冷启动的代价），所以 batch 不做并发；单张约 1.3–2s，1400×3300 的图约 5s 含启动。
@@ -225,7 +268,7 @@ cli/
 │   ├── catalog.mjs      # 静态解析角色表（addItem）
 │   ├── log.mjs          # 日志（stderr）与结果输出（stdout）
 │   ├── server.mjs       # 127.0.0.1 静态服务器（解 canvas 跨域）
-│   └── engine.mjs       # 无头引擎：装载立绘/勾选/渲染/后处理/拼图
+│   └── engine.mjs       # 无头引擎：装载立绘/勾选/渲染/后处理/拼图/口型动画
 ├── jobs.example.json    # batch 示例
 └── package.json
 ```

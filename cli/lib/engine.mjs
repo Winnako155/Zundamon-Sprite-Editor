@@ -534,6 +534,212 @@ export class Engine {
     return { dataUrl, frames: frames.map((f) => f.name), cell: { w: 0, h: 0 } };
   }
 
+  /**
+   * 用「朗读对口型」模式合成一段动画（GIF89a，透明背景）。
+   *
+   * 这是编辑器里唯一能产出逐帧动画的模式，链路完全在页面内完成：
+   * 音频 → decodeAudioData → 每 20ms 统计能量得到张嘴包络 →
+   * 按包络从嘴部图层挑素材逐帧绘制 → 内置 LZW 编码器离线拼 GIF。
+   * 所以它和静态渲染一样是确定性的，不依赖实时播放（MP4 那条路才要实时录屏，没用）。
+   *
+   * 关键点：GIF 编好后原函数会走 lipDownloadBlob 触发 <a download>，
+   * 无头环境里我们把它换掉，只留 Blob，再用 base64 取回 Node 侧。
+   *
+   * @param {object} opt
+   * @param {Buffer} opt.audio 音频字节
+   * @param {string} [opt.audioName] 文件名（页面只用它当显示名）
+   * @param {number} [opt.width] 目标宽度，编辑器上限 480
+   * @param {number} [opt.fps] 帧率，编辑器上限 60
+   * @param {number} [opt.sensitivity] 灵敏度百分比（20~200）
+   * @param {number} [opt.smooth] 平滑百分比（0~100）
+   * @param {boolean} [opt.bob] 说话时整体上下浮动
+   * @param {number} [opt.bobAmp] 浮动幅度（0~100）
+   * @param {number} [opt.bobFreq] 浮动频率 ×10（10~60 即 1.0~6.0Hz）
+   * @param {number} [opt.timeout] 编码超时
+   */
+  async exportLipGif(opt) {
+    const {
+      audio,
+      audioName = "audio.wav",
+      width = 480,
+      fps = 30,
+      sensitivity,
+      smooth,
+      bob,
+      bobAmp,
+      bobFreq,
+      timeout = 600000,
+    } = opt;
+
+    // 1) 切到对口型模式：lipEnterMode 会建静态图层快照、自动挑出嘴部素材并锁定嘴部列表
+    await this.page.evaluate(() => {
+      window.switchMode("lip");
+    });
+    await this.page.waitForFunction(
+      () =>
+        window.nowMode === "lip" &&
+        window.lipState &&
+        Array.isArray(window.lipState.mouthFrames) &&
+        window.lipState.mouthFrames.length > 0,
+      null,
+      { timeout: this.opts.timeout }
+    );
+
+    // 2) 把音频做成 File 喂给 lipLoadFile —— 等价于用户在面板里点「选择音频」
+    const b64 = audio.toString("base64");
+    await this.page.evaluate(
+      async ({ b64, name }) => {
+        // 截获保存链路，只留 Blob
+        window.__zseGif = null;
+        window.__zseGifName = "";
+        window.lipDownloadBlob = function (blob, filename, onDone) {
+          window.__zseGif = blob;
+          window.__zseGifName = filename || "";
+          if (onDone) onDone();
+        };
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        window.lipLoadFile(new File([bytes], name));
+      },
+      { b64, name: audioName }
+    );
+
+    // 3) 等口型包络算完（解码失败时 envelope 会一直是 null，这里带状态文字报错）
+    try {
+      await this.page.waitForFunction(() => window.lipState.envelope !== null, null, {
+        timeout: Math.min(timeout, 120000),
+      });
+    } catch {
+      const status = await this.page.evaluate(() => {
+        const el = document.getElementById("text_lipStatus");
+        return el ? el.textContent : "";
+      });
+      throw new Error(
+        status && /失败/.test(status)
+          ? `音频解析失败：${status}`
+          : "音频解析失败，换成 mp3 / wav / m4a 再试。"
+      );
+    }
+
+    // 4) 应用参数。这些控件靠 oninput / onchange 写回 lipState，直接改 value 不生效，
+    //    所以必须补一个事件派发，和真人拖滑块走同一条路径。
+    await this.page.evaluate(
+      (o) => {
+        const setRange = (id, v) => {
+          if (v === null || v === undefined) return;
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.value = String(v);
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+        };
+        setRange("input_lipSensitivity", o.sensitivity);
+        setRange("input_lipSmooth", o.smooth);
+        setRange("input_lipBobAmp", o.bobAmp);
+        setRange("input_lipBobFreq", o.bobFreq);
+        if (o.bob !== null && o.bob !== undefined) {
+          const el = document.getElementById("input_lipBob");
+          if (el) {
+            el.checked = !!o.bob;
+            el.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        }
+        const sizeEl = document.getElementById("input_lipExportSize");
+        if (sizeEl) sizeEl.value = String(o.width);
+        const fpsEl = document.getElementById("input_lipExportFps");
+        if (fpsEl) {
+          fpsEl.value = String(o.fps);
+          if (typeof window.lipCommitExportFps === "function") window.lipCommitExportFps();
+        }
+      },
+      { sensitivity, smooth, bob, bobAmp, bobFreq, width, fps }
+    );
+
+    // 5) 静态图层与区间快照的图片都得加载完，否则导出的帧会缺层
+    await this.page.waitForFunction(
+      () => window.lipState.staticReady && window.lipRegionsReady(),
+      null,
+      { timeout: this.opts.timeout }
+    );
+
+    const info = await this.page.evaluate(() => ({
+      duration: window.lipState.duration,
+      fps: window.lipGetExportFps(),
+      width: Math.min(480, Number(document.getElementById("input_lipExportSize").value) || 360),
+      regions: window.lipState.regions.length,
+      mouthFrames: window.lipState.mouthFrames.length,
+    }));
+
+    // 6) 开编。lipExportGif 是「每两帧让一次主线程」的分片循环，只能轮询等结果
+    await this.page.evaluate(() => {
+      window.lipState.exporting = false;
+      window.lipExportGif();
+    });
+
+    const deadline = Date.now() + timeout;
+    let lastPct = -1;
+    for (;;) {
+      const st = await this.page.evaluate(() => ({
+        done: window.__zseGif !== null,
+        exporting: !!window.lipState.exporting,
+        status: (document.getElementById("text_lipExportStatus") || {}).textContent || "",
+      }));
+      if (st.done) break;
+      const pct = /(\d+)%/.exec(st.status);
+      if (pct) {
+        const v = Number(pct[1]);
+        if (v !== lastPct && (v % 20 === 0 || v === 100)) {
+          log.step(`  GIF 编码 ${v}%`);
+          lastPct = v;
+        }
+      }
+      if (!st.exporting && /失败|错误/.test(st.status)) {
+        throw new Error("GIF 导出失败" + (st.status ? `：${st.status}` : ""));
+      }
+      if (Date.now() > deadline) {
+        throw new Error(
+          `GIF 编码超时（${Math.round(timeout / 1000)} 秒）` +
+            (st.status ? `，页面状态：${st.status}` : "") +
+            "。把 --width / --fps 调小一点再试。"
+        );
+      }
+      await new Promise((r) => setTimeout(r, 300));
+    }
+
+    // 7) 取回字节
+    const out = await this.page.evaluate(async () => {
+      const blob = window.__zseGif;
+      const buf = new Uint8Array(await blob.arrayBuffer());
+      let s = "";
+      const CH = 0x8000;
+      for (let i = 0; i < buf.length; i += CH) {
+        s += String.fromCharCode.apply(null, buf.subarray(i, i + CH));
+      }
+      return { b64: btoa(s), name: window.__zseGifName };
+    });
+
+    const buffer = Buffer.from(out.b64, "base64");
+    const canvas = await this.canvasSize();
+    return {
+      buffer,
+      bytes: buffer.length,
+      gifName: out.name,
+      duration: info.duration,
+      fps: info.fps,
+      width: info.width,
+      height: Math.max(2, Math.round((info.width * canvas.h) / canvas.w)),
+      frames: Math.max(1, Math.round(info.duration * info.fps)),
+      regions: info.regions,
+      mouthFrames: info.mouthFrames,
+      missing: await this.page.evaluate(() => (window.__zseMissing || []).slice()),
+    };
+  }
+
+  /** 画布尺寸（结构脚本写入的 canvasSizeX/Y） */
+  async canvasSize() {
+    return this.page.evaluate(() => ({ w: window.canvasSizeX, h: window.canvasSizeY }));
+  }
+
   /** 页面里发生过的 JS 异常（用于渲染出来是空白时给用户线索） */
   takePageErrors() {
     const list = this.pageErrors.slice();

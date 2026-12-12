@@ -40,6 +40,7 @@ ${color.bold("命令")}
   render                  渲染一张立绘（或按预设码还原一张）
   batch <jobs.json>       按任务文件批量渲染
   sheet                   把某个分组里的素材逐个渲染并拼成一张网格图
+  anim                    用音频驱动口型，合成一段 GIF 动画（编辑器的朗读对口型模式）
   doctor                  体检：依赖、浏览器、仓库结构
   serve                   只起本地服务器，用浏览器手动打开编辑器调试
   setup-browser           安装/更新 Chromium（playwright install chromium）
@@ -69,6 +70,21 @@ ${color.bold("render 选项")}
   --size <宽x高>          输出尺寸，等比缩放居中，如 512x768
   --print-preset          渲染后把等效预设码打到 stdout
 
+${color.bold("anim 选项")}
+  --char, -c <id>         立绘 id
+  --preset <码>           预设码（会用其中的静态层，嘴部由音频驱动）
+  --set "分组=素材"       预选静态层（眼睛、腮红等），可重复
+  --audio <文件>          必填，驱动口型的音频，mp3 / wav / m4a / ogg
+  --width <像素>          GIF 宽度，默认 480（编辑器上限 480）
+  --fps <帧率>            帧率，默认 30（上限 60）
+  --sensitivity <百分比>  口型灵敏度，20~200，默认 100
+  --smooth <百分比>       口型平滑，0~100，默认 40
+  --bob                   说话时整体上下浮动（默认跟随编辑器当前设置）
+  --no-bob                关掉浮动
+  --bob-amp <百分比>      浮动幅度 0~100，默认 50
+  --bob-freq <数值x10>    浮动频率，10~60 表示 1.0~6.0Hz，默认 30
+  --out, -o <文件>        输出路径，默认 ./<id>.gif
+
 ${color.bold("sheet 选项")}
   --char, -c <id>         必填，立绘 id
   --list, -l <分组名>     必填，要遍历的分组，如 "嘴巴"
@@ -84,6 +100,7 @@ ${color.bold("示例")}
   zse render -c ankomon --set "眼睛=闭眼" --set "嘴巴=微笑" -o smile.png
   zse render --preset "zun2.3|2.2,4.1,9.4" -o out.png
   zse sheet -c ankomon -l 嘴巴 --cols 5 -o mouths.png
+  zse anim -c ankomon --audio 台词.wav --set "眼睛=睁开" -o 说话.gif
   zse batch jobs.json --outdir ./小剧场
 `;
 
@@ -109,6 +126,17 @@ const OPTIONS = {
   pad: { type: "string" },
   size: { type: "string" },
   "print-preset": { type: "boolean" },
+
+  audio: { type: "string" },
+  width: { type: "string" },
+  fps: { type: "string" },
+  sensitivity: { type: "string" },
+  smooth: { type: "string" },
+  bob: { type: "boolean" },
+  "no-bob": { type: "boolean" },
+  "bob-amp": { type: "string" },
+  "bob-freq": { type: "string" },
+  "encode-timeout": { type: "string" },
 
   list: { type: "string", short: "l" },
   items: { type: "string" },
@@ -549,6 +577,89 @@ async function cmdSheet(opts, paths) {
   }
 }
 
+async function cmdAnim(opts, paths) {
+  const presetText = await readPresetText(opts);
+  const sets = (opts.set || []).map(parseSetArg);
+  const key = opts.char || (presetText ? actorKeyFromPreset(presetText) : "");
+  if (!key) throw new Error("需要 --char <立绘id> 或 --preset <预设码>。先跑 zse list 看看有哪些。");
+
+  if (!opts.audio) throw new Error("需要 --audio <音频文件>（mp3 / wav / m4a / ogg 都行）");
+  const audioAbs = path.resolve(opts.audio);
+  let audio;
+  try {
+    audio = await fsp.readFile(audioAbs);
+  } catch {
+    throw new Error("读不到音频文件：" + audioAbs);
+  }
+  if (!audio.length) throw new Error("音频文件是空的：" + audioAbs);
+
+  const outAbs = await ensureOut(opts.out || `${key}.gif`);
+  const engine = new Engine(engineOpts(opts, paths));
+  const started = timer();
+
+  try {
+    await engine.start();
+    const info = await engine.loadActor(key);
+
+    if (presetText) {
+      const parsed = await engine.applyPreset(presetText);
+      if (opts.char && parsed.actorKey && parsed.actorKey !== opts.char) {
+        log.warn(`预设码里的立绘是 ${parsed.actorKey}，与 --char ${opts.char} 不一致，按预设码为准`);
+      }
+    }
+    // 眼睛/腮红这类静态层先选好，再进对口型模式（模式切换时才会拍快照）
+    if (sets.length) await engine.applySets(sets);
+
+    log.step(`合成动画：${info.name} ${path.basename(audioAbs)}`);
+
+    const result = await engine.exportLipGif({
+      audio,
+      audioName: path.basename(audioAbs),
+      width: num(opts.width, 480, "width"),
+      fps: num(opts.fps, 30, "fps"),
+      sensitivity: opts.sensitivity === undefined ? undefined : num(opts.sensitivity, 100, "sensitivity"),
+      smooth: opts.smooth === undefined ? undefined : num(opts.smooth, 40, "smooth"),
+      bob: opts.bob === undefined ? opts["no-bob"] ? false : undefined : true,
+      bobAmp: opts["bob-amp"] === undefined ? undefined : num(opts["bob-amp"], 50, "bob-amp"),
+      bobFreq: opts["bob-freq"] === undefined ? undefined : num(opts["bob-freq"], 30, "bob-freq"),
+      timeout: num(opts["encode-timeout"], 600000, "encode-timeout"),
+    });
+
+    await fsp.writeFile(outAbs, result.buffer);
+
+    const summary = {
+      file: outAbs,
+      bytes: result.bytes,
+      actorKey: key,
+      actor: info.name,
+      audio: audioAbs,
+      seconds: Number(result.duration.toFixed(2)),
+      fps: result.fps,
+      frames: result.frames,
+      size: `${result.width}x${result.height}`,
+      regions: result.regions,
+      mouthFrames: result.mouthFrames,
+      missing: result.missing,
+      ms: Math.round(started() * 1000),
+    };
+
+    if (opts.json) {
+      emit(JSON.stringify(summary, null, 2));
+    } else {
+      log.ok(`${summary.actor} → ${summary.file}`);
+      log.step(
+        `${summary.size}  ${summary.fps}fps  ${summary.frames} 帧  ${summary.seconds}s  ` +
+          `${(summary.bytes / 1024).toFixed(0)} KB  用时 ${fmtDuration(started())}`
+      );
+      if (summary.missing.length) {
+        log.warn(`有 ${summary.missing.length} 个素材缺失，已按透明处理（连嘴都可能缺）`);
+      }
+    }
+  } finally {
+    await engine.close();
+  }
+}
+
 async function cmdDoctor(opts, paths) {
   const lines = [];
   const ok = (label, detail = "") => lines.push([color.green("✓"), label, detail]);
@@ -688,6 +799,9 @@ async function main() {
         break;
       case "sheet":
         await cmdSheet(opts, paths);
+        break;
+      case "anim":
+        await cmdAnim(opts, paths);
         break;
       case "doctor":
         await cmdDoctor(opts, paths);
