@@ -6,7 +6,7 @@
 
 **Zundamon Sprite Editor · 一个更直观的俊达萌立绘编辑工具的说~**
 
-[![Release](https://img.shields.io/github/v/release/Winnako155/Zundamon-Sprite-Editor?color=139E4B&label=release)](https://github.com/Winnako155/Zundamon-Sprite-Editor/releases)
+[![Release](https://img.shields.io/github/v/release/Winnako155/Zundamon-Sprite-Editor?color=139E4B&label=release)](https://github.com/Winnako155/Zundamon-Sprite-Editor/releases) 
 [![License](https://img.shields.io/github/license/Winnako155/Zundamon-Sprite-Editor?color=139E4B)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Android%20%7C%20Web-139E4B)
 ![Version](https://img.shields.io/badge/version-v1.7.1-4CAF50)
