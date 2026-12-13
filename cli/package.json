@@ -1,0 +1,22 @@
+{
+  "name": "zundamon-sprite-editor-cli",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "俊达萌立绘编辑器命令行工具：无头渲染、批量出图、口型动画、表情包合成",
+  "license": "GPL-3.0-only",
+  "bin": {
+    "zse": "./bin/zse.mjs"
+  },
+  "engines": {
+    "node": ">=18.17"
+  },
+  "scripts": {
+    "doctor": "node ./bin/zse.mjs doctor",
+    "zse": "node ./bin/zse.mjs",
+    "test": "node ./test/smoke.mjs"
+  },
+  "dependencies": {
+    "playwright": "^1.50.0"
+  }
+}
