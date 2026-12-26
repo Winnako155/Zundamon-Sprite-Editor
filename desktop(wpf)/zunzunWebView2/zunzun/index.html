@@ -703,6 +703,8 @@
         </div>
         <!-- 用户自行下载后解压出来的 PSD 文件；accept 用 */*，避免部分 WebView 把未知扩展名当成图片只给相机 -->
         <input type="file" accept="*/*" id="input_externalSpritePsd" style="display: none;" />
+        <!-- 自定义立绘：任意分层 PSD，由 res/js/zse-custom-sprite.js 处理 -->
+        <input type="file" accept="*/*" id="input_customSpritePsd" style="display: none;" />
     </div>
 
     <!-- 立绘管理：查看已安装的本地立绘，并卸载（删除本地数据） -->
@@ -712,6 +714,7 @@
         <p id="localSpriteView_hint">正在读取已安装的本地立绘...</p>
         <div id="localSpriteView_list"></div>
         <div class="localSpriteView_buttons">
+            <button type="button" id="button_customSpriteImport" onclick="zseOpenCustomPsdPicker()" style="padding: 10px 20px; margin-right: 10px; border: 1px solid var(--color-primary); border-radius: 5px; background-color: #ffffff; color: var(--color-primary); font-family: inherit; font-size: 14px; white-space: nowrap; cursor: pointer;">导入自定义立绘 PSD</button>
             <button type="button" id="button_localSpriteClose" onclick="hideLocalSpriteView()">关闭</button>
         </div>
     </div>
@@ -772,6 +775,7 @@
 <script src="tip.js"></script>
 <script src="ag-psd.js"></script>
 <script src="decideView.js"></script>
+<script src="res/js/zse-custom-sprite.js"></script>
 <script src="checkUpdate.js"></script>
 <script src="dialog_mode.js"></script>
 <script src="lipSync.js"></script>
