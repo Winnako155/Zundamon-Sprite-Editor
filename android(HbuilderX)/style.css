@@ -140,7 +140,8 @@ body[data-actor="雨衣"]{
 * {
     margin: 0;
     padding: 0;
-    font-family: 'xs';
+    /* 末位带中日文兜底字体，PSD 图层名等日文文字不会变成方块或空白 */
+    font-family: 'xs', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans', 'Yu Gothic', 'Meiryo', 'MS Gothic', 'Noto Sans CJK JP', 'Noto Sans CJK SC', sans-serif;
 }
 /* 整页不滚动：手机 WebView 一旦出现横向溢出会把页面缩放/撑宽，导致布局跳变 */
 html{
@@ -982,7 +983,8 @@ body.panelNavCompact #setView{
    反过来盖掉 #lipRegionTimeline .lipRegionJoint、#lipView .lipZoomButton 这些 110 的专属圆形按钮 */
 #bqbView .lipHelpButton, #lipView .lipHelpButton, #decideView .lipHelpButton,
 #setView .lipHelpButton, #dialogView .lipHelpButton,
-#dialogView_export .lipHelpButton, #dialogView_preset .lipHelpButton, #dialogView_region .lipHelpButton{
+#dialogView_export .lipHelpButton, #dialogView_preset .lipHelpButton, #dialogView_region .lipHelpButton,
+#zseSpriteAdjust .lipHelpButton, #localSpriteView .lipHelpButton{
     width: 18px;
     height: 18px;
     min-width: 18px;
@@ -1003,7 +1005,8 @@ body.panelNavCompact #setView{
 @media (hover: hover){
     #bqbView .lipHelpButton:hover, #lipView .lipHelpButton:hover, #decideView .lipHelpButton:hover,
     #setView .lipHelpButton:hover, #dialogView .lipHelpButton:hover,
-    #dialogView_export .lipHelpButton:hover, #dialogView_preset .lipHelpButton:hover, #dialogView_region .lipHelpButton:hover{
+    #dialogView_export .lipHelpButton:hover, #dialogView_preset .lipHelpButton:hover, #dialogView_region .lipHelpButton:hover,
+    #zseSpriteAdjust .lipHelpButton:hover, #localSpriteView .lipHelpButton:hover{
         opacity: 1;
         transform: none;
         background-color: var(--color-primary-dark); /* 悬浮统一深色主题色 */
@@ -1014,7 +1017,8 @@ body.panelNavCompact #setView{
 
 #bqbView .lipHelpButton:active, #lipView .lipHelpButton:active, #decideView .lipHelpButton:active,
 #setView .lipHelpButton:active, #dialogView .lipHelpButton:active,
-#dialogView_export .lipHelpButton:active, #dialogView_preset .lipHelpButton:active, #dialogView_region .lipHelpButton:active{
+#dialogView_export .lipHelpButton:active, #dialogView_preset .lipHelpButton:active, #dialogView_region .lipHelpButton:active,
+#zseSpriteAdjust .lipHelpButton:active, #localSpriteView .lipHelpButton:active{
     transform: scale(0.9);
 }
 /* 立绘编辑 / 对口型模式：预览区右下角浮动工具（放大、缩小、手型平移）

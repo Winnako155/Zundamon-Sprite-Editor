@@ -31,6 +31,9 @@ function showDialog(title, content, onClose, okText) {
     // 注意：不要取消 dialogViewModeHideTimer，它还要负责把模式选择窗设成 display:none。
     // 遮罩是否保持显示由 updateDialogBackdrop 判断，避免留下看不见却挡点击的遮罩层。
     dialogViewOnClose = (typeof onClose === "function") ? onClose : null;
+    //上一次多选弹窗留下的选项按钮先清掉，避免普通提示框里还带着旧选项~
+    var oldChoices = document.getElementById("dialogView_choices");
+    if (oldChoices && oldChoices.parentNode) { oldChoices.parentNode.removeChild(oldChoices); }
     document.getElementById("dialogView_title").innerHTML = title;
     document.getElementById("dialogView_content").innerHTML = content.replace(/\n/g, "<br>");
     //按钮文字默认“确定”；个别提示（例如对口型的嘴部提示）可以传自定义文案
@@ -61,6 +64,34 @@ function hideDialogView() {
         dialogViewOnClose = null;
         if (cb) { cb(); }
     }, 300);
+}
+
+//多选一对话框：复用现有 #dialogView 的标题、正文和按钮样式，在中间插入若干选项按钮~
+//choices: [{ label: "显示文字", onPick: function(){ ... } }, ...]；点现有“取消”按钮只关闭
+function showChoiceDialog(title, content, choices, onCancel) {
+    showDialog(title, content, onCancel, "取消");
+    var box = document.getElementById("dialogView");
+    if (!box) { return; }
+    var list = document.createElement("div");
+    list.id = "dialogView_choices";
+    list.className = "dialogView_confirm_buttons";
+    var listChoices = choices || [];
+    for (var i = 0; i < listChoices.length; i++) {
+        (function (choice) {
+            var btn = document.createElement("button");
+            btn.type = "button";
+            btn.textContent = choice.label;
+            btn.onclick = function () {
+                //已经选好了选项，收起弹窗时不要再触发“取消”回调的说~
+                dialogViewOnClose = null;
+                hideDialogView();
+                if (typeof choice.onPick === "function") { choice.onPick(); }
+            };
+            list.appendChild(btn);
+        })(listChoices[i]);
+    }
+    var okBtn = document.getElementById("dialogView_ok");
+    box.insertBefore(list, okBtn || null);
 }
 
 //确认对话框：点“确定”执行回调，点“取消”只关闭

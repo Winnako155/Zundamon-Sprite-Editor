@@ -1,19 +1,20 @@
 /* =========================================================
-   自定义立绘导入
-   - 允许导入任意分层 PSD，按 PSD 的组/图层现场生成左侧勾选列表
-   - 默认勾选与 PSD 里可见图层一致，成图即 PSD 的样子
-   - 导入结果沿用自带的 IndexedDB 存储，重启后立绘列表里还在
-   - 不改动 decideView.js：结构走 config.structureScript 扩展点，
-     卸载走一层薄包装，只在 config.custom 为真时接管
+   自定义立绘（PSD 导入）模块
+   - 允许导入任意分层 PSD：PSD 里的图层文件夹对应 rowList，文件夹里的图层对应每个 item
+   - 导入解析完先交给独立的「立绘调整」页面确认分组/顺序/名称/偏移，再登记到立绘列表
+   - 结构脚本 zse-custom-structure.js 加载后会回调这里，按保存的配置现场生成勾选列表
+   - 修改后的结构保存在本地 IndexedDB 里，重启后仍按保存的配置生成的说~
+   - 旧版 PSD 的图层名按 Shift-JIS / GBK 解码，渲染时带中日文兜底字体
    ========================================================= */
 (function () {
     "use strict";
 
     var CFG_KEY = "__zseCustomConfigs"; // 与已导入的立绘数据同库同表，单独一个键存登记信息
     var STRUCTURE_SCRIPT = "res/js/zse-custom-structure.js";
-    var UNGROUPED = "未分组图层";
-    var pendingRecord = null; //交给结构脚本的 PSD 图层数据
-    var idSeed = 0;
+    var DEFAULT_GROUP_NAME = "未分组图层";
+    // 浏览器里渲染 PSD 文字（图层名、文字图层兜底绘制）时统一使用的中日文兜底字体栈
+    var PSD_TEXT_FONT_FAMILY = "'xs', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans', 'Yu Gothic', 'Meiryo', 'MS Gothic', 'Noto Sans CJK JP', 'Noto Sans CJK SC', sans-serif";
+    var pendingRecord = null; // 交给结构脚本的 PSD 图层数据
 
     // ---------- IndexedDB 小工具 ----------
     function withStore(mode, fn, callback) {
@@ -51,61 +52,413 @@
         withStore("readwrite", function (store) { store.put(list, CFG_KEY); }, callback);
     }
 
-    // ---------- 结构生成：PSD 图层树 -> 左侧分组列表 ----------
+    // ---------- PSD 图层名解码 ----------
+    function tryDecodeBytes(bytes, encoding) {
+        try {
+            if (typeof TextDecoder === "function") {
+                return new TextDecoder(encoding).decode(bytes);
+            }
+        } catch (e) { }
+        return "";
+    }
+
+    // 旧版 PSD 的图层名按系统编码（日文 Shift-JIS / 中文 GBK）存成单字节串，
+    // ag-psd 会把每个字节当成一个字符返回；这里还原成正确的日文/中文，避免显示成方块或乱码
+    function decodePsdText(text) {
+        var str = String(text == null ? "" : text);
+        if (!str) { return ""; }
+        var hasHighByte = false;
+        var hasWideChar = false;
+        for (var i = 0; i < str.length; i++) {
+            var code = str.charCodeAt(i);
+            if (code > 0xFF) { hasWideChar = true; break; }
+            if (code >= 0x80) { hasHighByte = true; }
+        }
+        if (hasWideChar || !hasHighByte) { return str; }
+        var bytes = new Uint8Array(str.length);
+        for (var j = 0; j < str.length; j++) { bytes[j] = str.charCodeAt(j) & 0xFF; }
+        var candidates = ["shift_jis", "gbk", "utf-8"];
+        var fallback = "";
+        for (var k = 0; k < candidates.length; k++) {
+            var decoded = tryDecodeBytes(bytes, candidates[k]);
+            if (!decoded) { continue; }
+            if (!fallback) { fallback = decoded; }
+            if (decoded.indexOf("\uFFFD") === -1) { return decoded; }
+        }
+        return fallback || str;
+    }
+
+    // 元素缩放（10% ~ 300%）和透明度（0 ~ 1）的兜底归一化，和立绘调整页保持一致~
+    function normalizeItemScale(value) {
+        var n = Number(value);
+        if (!isFinite(n) || n <= 0) { return 1; }
+        if (n < 0.1) { return 0.1; }
+        if (n > 3) { return 3; }
+        return n;
+    }
+
+    function normalizeItemOpacity(value) {
+        var n = Number(value);
+        if (!isFinite(n)) { return 1; }
+        if (n < 0) { return 0; }
+        if (n > 1) { return 1; }
+        return n;
+    }
+
+    function normalizeItemFlipX(value) {
+        return value === true || value === 1 || value === "1" || value === "true";
+    }
+
+    function normalizeItemRotation(value) {
+        var n = Number(value);
+        if (!isFinite(n)) { return 0; }
+        n = n % 360;
+        if (n > 180) { n -= 360; }
+        if (n < -180) { n += 360; }
+        return n;
+    }
+
+    // ---------- PSD 解析 ----------
+    function canvasToImageUrl(canvas) {
+        var img = "";
+        try { img = canvas.toDataURL("image/webp", 0.92); } catch (e) { img = ""; }
+        if (!img || img.indexOf("data:image/webp") !== 0) {
+            try { img = canvas.toDataURL("image/png"); } catch (e) { return ""; }
+        }
+        if (!img || img.length < 32) { return ""; }
+        return img;
+    }
+
+    // PSD 文字图层没有栅格像素时，用浏览器画布兜底渲染文字；
+    // ctx.font 里指定中日文兜底字体，避免日文显示成方块或空白
+    function renderPsdTextLayerCanvas(node) {
+        try {
+            var t = node && node.text;
+            if (!t || !t.text) { return null; }
+            var text = String(t.text);
+            var left = Number(node.left) || 0;
+            var top = Number(node.top) || 0;
+            var right = Number(node.right) || 0;
+            var bottom = Number(node.bottom) || 0;
+            var w = Math.ceil(right - left);
+            var h = Math.ceil(bottom - top);
+            if (!(w > 0) || !(h > 0)) {
+                var bounds = t.bounds || t.boundingBox;
+                if (bounds) {
+                    w = Math.ceil((bounds.right || 0) - (bounds.left || 0));
+                    h = Math.ceil((bounds.bottom || 0) - (bounds.top || 0));
+                }
+            }
+            if (!(w > 0)) { w = 256; }
+            if (!(h > 0)) { h = 64; }
+            var c = document.createElement("canvas");
+            c.width = Math.max(1, w);
+            c.height = Math.max(1, h);
+            var ctx = c.getContext("2d");
+            if (!ctx) { return null; }
+            var style = t.style || {};
+            if ((!style.fontSize && !style.font) && t.styleRuns && t.styleRuns.length) {
+                style = t.styleRuns[0].style || style;
+            }
+            var fontSize = Number(style.fontSize) || Math.max(12, Math.round(c.height * 0.7));
+            var weight = style.fauxBold ? "bold " : "";
+            var italic = style.fauxItalic ? "italic " : "";
+            ctx.font = italic + weight + fontSize + "px " + PSD_TEXT_FONT_FAMILY;
+            ctx.fillStyle = "#000000";
+            ctx.textBaseline = "top";
+            var lines = text.replace(/\r\n?/g, "\n").split("\n");
+            var lineHeight = fontSize * 1.25;
+            var startY = Math.max(0, (c.height - lines.length * lineHeight) / 2);
+            for (var i = 0; i < lines.length; i++) {
+                ctx.fillText(lines[i], 0, startY + i * lineHeight);
+            }
+            return c;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    // 解析 PSD 图层树：
+    // - 图层文件夹 -> 分组（rowList）；文件夹里的直接图层 -> 分组的图层项（item）
+    // - 嵌套文件夹各自继续展开成分组；同一文件夹里被文件夹隔开的直接图层按连续段拆组，
+    //   保证每个图层在绘制顺序里的位置和 PSD 一致
+    // - 返回的 config.groups / group.items 都是“从上到下”的顺序（与面板和图层层次一致）
+    function parseCustomPsd(psd) {
+        var layers = [];
+        var groupsBottomUp = [];
+        var uidSeed = 0;
+
+        function makeLayer(node, parentHidden, folderPath, folderName) {
+            var canvas = node && node.canvas;
+            if ((!canvas || !canvas.width || !canvas.height) && node && node.text) {
+                canvas = renderPsdTextLayerCanvas(node);
+            }
+            if (!canvas || !canvas.width || !canvas.height) { return null; }
+            var img = canvasToImageUrl(canvas);
+            if (!img) { return null; }
+            var name = decodePsdText(node.name) || ("图层" + (layers.length + 1));
+            var layerHidden = !!node.hidden;
+            var layer = {
+                uid: "zseLayer_" + (++uidSeed),
+                name: name,
+                path: folderPath ? (folderPath + "/" + name) : name,
+                folderPath: folderPath || "",
+                folderName: folderName || "",
+                x: Number(node.left) || 0,
+                y: Number(node.top) || 0,
+                width: canvas.width,
+                height: canvas.height,
+                hidden: layerHidden,
+                visible: !(parentHidden || layerHidden),
+                img: img
+            };
+            layers.push(layer);
+            layer.index = layers.length - 1;
+            return layer;
+        }
+
+        function emitFolderRuns(folderName, segments) {
+            var runs = [];
+            for (var i = 0; i < segments.length; i++) {
+                if (segments[i].kind === "layers") { runs.push(segments[i]); }
+            }
+            var runNo = 0;
+            for (var s = 0; s < segments.length; s++) {
+                var seg = segments[s];
+                if (seg.kind === "layers") {
+                    runNo++;
+                    var gname = folderName || DEFAULT_GROUP_NAME;
+                    if (runs.length > 1) { gname += " (" + runNo + ")"; }
+                    groupsBottomUp.push({ name: gname, layers: seg.layers });
+                } else {
+                    walkFolder(seg.node, seg.parentHidden, seg.folderPath);
+                }
+            }
+        }
+
+        function walkFolder(node, parentHidden, parentPath) {
+            var folderHidden = parentHidden || !!node.hidden;
+            var folderName = decodePsdText(node.name) || "未命名分组";
+            var folderPath = parentPath ? (parentPath + "/" + folderName) : folderName;
+            var segments = [];
+            var pending = [];
+            var children = node.children || [];
+            function flush() {
+                if (pending.length) {
+                    segments.push({ kind: "layers", layers: pending });
+                    pending = [];
+                }
+            }
+            for (var i = 0; i < children.length; i++) {
+                var child = children[i];
+                if (!child) { continue; }
+                if (child.children) {
+                    flush();
+                    segments.push({ kind: "folder", node: child, parentHidden: folderHidden, folderPath: folderPath });
+                } else {
+                    var layer = makeLayer(child, folderHidden, folderPath, folderName);
+                    if (layer) { pending.push(layer); }
+                }
+            }
+            flush();
+            emitFolderRuns(folderName, segments);
+        }
+
+        var roots = psd.children || [];
+        var rootSegments = [];
+        var rootPending = [];
+        function flushRoot() {
+            if (rootPending.length) {
+                rootSegments.push({ kind: "layers", layers: rootPending });
+                rootPending = [];
+            }
+        }
+        for (var r = 0; r < roots.length; r++) {
+            var root = roots[r];
+            if (!root) { continue; }
+            if (root.children) {
+                flushRoot();
+                rootSegments.push({ kind: "folder", node: root, parentHidden: false, folderPath: "" });
+            } else {
+                var loose = makeLayer(root, false, "", "");
+                if (loose) { rootPending.push(loose); }
+            }
+        }
+        flushRoot();
+        emitFolderRuns(DEFAULT_GROUP_NAME, rootSegments);
+
+        // 输出是从下到上，翻成配置页使用的从上到下顺序
+        var groups = [];
+        for (var g = groupsBottomUp.length - 1; g >= 0; g--) {
+            var gb = groupsBottomUp[g];
+            var gItems = [];
+            for (var j = gb.layers.length - 1; j >= 0; j--) {
+                var L = gb.layers[j];
+                gItems.push({ layerIndex: L.index, name: L.name, dx: 0, dy: 0 });
+            }
+            if (gItems.length) {
+                groups.push({ name: gb.name, multiSelect: true, items: gItems });
+            }
+        }
+        return {
+            layers: layers,
+            config: { version: 1, groups: groups }
+        };
+    }
+
+    // ---------- 配置整理与旧数据兜底 ----------
+    // 旧版自定义立绘只存了扁平的 layers（带 path），按层级路径还原分组
+    function buildConfigFromFlatLayers(record) {
+        var layers = record.layers || [];
+        var bottomUp = [];
+        var current = null;
+        var lastFolder = null;
+        for (var i = 0; i < layers.length; i++) {
+            var L = layers[i] || {};
+            var p = String(L.path || L.name || "");
+            var segs = p.split("/").filter(function (s) { return !!s; });
+            var folderPath = segs.length > 1 ? segs.slice(0, segs.length - 1).join("/") : "";
+            var folderName = folderPath ? folderPath.split("/").pop() : DEFAULT_GROUP_NAME;
+            if (!current || folderPath !== lastFolder) {
+                current = { name: folderName, items: [] };
+                bottomUp.push(current);
+                lastFolder = folderPath;
+            }
+            current.items.push({
+                layerIndex: i,
+                name: L.name || segs[segs.length - 1] || ("图层" + (i + 1)),
+                dx: 0,
+                dy: 0
+            });
+        }
+        var groups = [];
+        for (var g = bottomUp.length - 1; g >= 0; g--) {
+            groups.push({ name: bottomUp[g].name, items: bottomUp[g].items.slice().reverse() });
+        }
+        return { version: 1, groups: groups };
+    }
+
+    // 把任意配置整理成合法结构；keepEmpty=true 时保留空分组（调整页新建了还没放图层的 rowList 的说~）
+    function sanitizeConfig(record, raw, keepEmpty) {
+        var layers = record.layers || [];
+        var groups = [];
+        var rawGroups = raw && raw.groups ? raw.groups : [];
+        var seenLayer = {};
+        for (var i = 0; i < rawGroups.length; i++) {
+            var rg = rawGroups[i] || {};
+            var items = [];
+            var rawItems = rg.items || [];
+            for (var j = 0; j < rawItems.length; j++) {
+                var ri = rawItems[j] || {};
+                var idx = Number(ri.layerIndex);
+                if (!isFinite(idx) || idx < 0 || idx >= layers.length) { continue; }
+                if (seenLayer[idx]) { continue; } // 同一个 PSD 图层只允许出现在一个分组里
+                seenLayer[idx] = true;
+                var L = layers[idx] || {};
+                items.push({
+                    layerIndex: idx,
+                    name: String(ri.name == null ? "" : ri.name).trim() || L.name || ("图层" + (idx + 1)),
+                    dx: Number(ri.dx) || 0,
+                    dy: Number(ri.dy) || 0,
+                    scale: normalizeItemScale(ri.scale),
+                    opacity: normalizeItemOpacity(ri.opacity),
+                    flipX: normalizeItemFlipX(ri.flipX),
+                    rotation: normalizeItemRotation(ri.rotation)
+                });
+            }
+            if (items.length || keepEmpty) {
+                groups.push({
+                    name: String(rg.name == null ? "" : rg.name).trim() || "未命名分组",
+                    //旧配置没有 multiSelect 字段时按可多选处理，和以前的行为保持一致~
+                    multiSelect: rg.multiSelect !== false,
+                    items: items
+                });
+            }
+        }
+        return { version: 1, groups: groups };
+    }
+
+    // 读取某个自定义立绘记录对应的配置；显式传了 keepEmpty 就按调用方要求决定要不要保留空分组
+    function getRecordConfig(record, keepEmpty) {
+        var keep = keepEmpty !== false;
+        if (record && record.config && record.config.groups && record.config.groups.length) {
+            var cfg = sanitizeConfig(record, record.config, keep);
+            if (cfg.groups.length) { return cfg; }
+        }
+        return buildConfigFromFlatLayers(record);
+    }
+
+    // ---------- 结构生成：PSD 图层文件夹 -> 左侧分组列表 ----------
     function buildStructure(record) {
         var layers = record.layers || [];
+        var cfg = getRecordConfig(record, true);
         canvasSizeX = record.canvasWidth || 1000;
         canvasSizeY = record.canvasHeight || 1000;
         nowActor = record.name || "自定义立绘";
-        var painterName = record.painter || "自定义";
-        window.painter = painterName;
+        window.painter = record.painter || "自定义";
         window.readMe = "自定义导入的立绘：" + (record.name || "") + "\n共 " + layers.length
-            + " 个图层，按 PSD 的图层组自动分组。\n素材版权与使用范围由你自行确认。";
+            + " 个元素，按 PSD 的图层文件夹自动分组，可在「立绘管理 - 设置」里调整的说~";
         document.body.dataset.actor = nowActor;
 
-        // 按 PSD 的第一层组名分组，保持 PSD 里的先后顺序
-        var order = [], groups = {};
-        for (var i = 0; i < layers.length; i++) {
-            var segs = String(layers[i].path || layers[i].name || "").split("/").filter(Boolean);
-            var gname = segs.length > 1 ? segs[0] : UNGROUPED;
-            if (!groups[gname]) { groups[gname] = []; order.push(gname); }
-            groups[gname].push(layers[i]);
-        }
-
-        // render() 会逆序遍历 allRowLists 绘制（后 init 的在底下），
-        // 所以这里按 PSD 的组倒序初始化，再把 DOM 顺序翻回来，保证面板顺序和成图层次都对
-        var setView = document.querySelector("#setView");
-        for (var g = order.length - 1; g >= 0; g--) {
-            var name = order[g];
-            var members = groups[name];
+        var built = 0;
+        for (var gi = 0; gi < cfg.groups.length; gi++) {
+            var group = cfg.groups[gi];
+            var items = group.items || [];
             var bin = [];
-            for (var k = 0; k < members.length; k++) {
-                var L = members[k];
+            var flags = [];
+            var opacities = [];
+            var rotations = [];
+            var flips = [];
+            // 配置里是“从上到下”，render() 按数组顺序从下往上绘制，所以这里反过来传
+            for (var ii = items.length - 1; ii >= 0; ii--) {
+                var entry = items[ii];
+                var L = layers[entry.layerIndex];
+                if (!L) { continue; }
+                var dx = Number(entry.dx) || 0;
+                var dy = Number(entry.dy) || 0;
+                var itemScale = normalizeItemScale(entry.scale);
+                var itemOpacity = normalizeItemOpacity(entry.opacity);
+                var itemRotation = normalizeItemRotation(entry.rotation);
+                var itemFlipX = normalizeItemFlipX(entry.flipX);
+                var baseW = Number(L.width) || 0;
+                var baseH = Number(L.height) || 0;
+                var newW = baseW * itemScale;
+                var newH = baseH * itemScale;
                 bin.push({
                     img: L.img,
-                    name: L.name || ("图层" + (k + 1)),
-                    id: "zseCustomItem_" + (++idSeed),
-                    x: L.x, y: L.y, width: L.width, height: L.height,
-                    psdName: L.path
+                    name: entry.name || L.name || ("图层" + (entry.layerIndex + 1)),
+                    // 元素 id 用 PSD 图层序号生成（而不是按分组/顺序递增计数）：
+                    // 这样在「分组与图层」里调顺序、挪分组、改名字/翻译名字，id 都不会变，
+                    // 用户写好的互斥规则就能一直对上同一个元素的说~
+                    id: "zseCustomItem_" + (Number(entry.layerIndex) + 1),
+                    // 缩放围绕原图中心展开，偏移量加完后把多出来的位移补回去~
+                    x: (Number(L.x) || 0) + dx + (baseW - newW) / 2,
+                    y: (Number(L.y) || 0) + dy + (baseH - newH) / 2,
+                    width: newW,
+                    height: newH,
+                    psdName: L.path || ""
                 });
+                flags.push(L.visible !== undefined ? !!L.visible : !L.hidden);
+                opacities.push(itemOpacity);
+                rotations.push(itemRotation);
+                flips.push(itemFlipX);
             }
-            // 全部按多选处理：任意组合，不会被同组互斥吃掉
-            rowList_init(name, true, bin);
+            // 新建的空分组也照样建出来，保证调整页里的分组和编辑器里一致；多选参数和配置页里的勾选一致~
+            rowList_init(group.name || "未命名分组", group.multiSelect !== false, bin);
             var list = allRowLists[allRowLists.length - 1];
-            if (setView && list) { //面板上按 PSD 从上到下的顺序排回去
-                if (list.theTitle && list.theTitle.parentNode === setView) {
-                    setView.insertBefore(list.theTitle, setView.firstChild);
-                    setView.insertBefore(list, list.theTitle.nextSibling);
+            if (list) {
+                // 默认勾选与 PSD 里实际可见的图层一致（父文件夹隐藏时子图层也视为隐藏）
+                for (var k = 0; k < list.items.length; k++) {
+                    if (flags[k]) { list.items[k].isSelected = true; }
+                    list.items[k].opacity = opacities[k] !== undefined ? opacities[k] : 1;
+                    list.items[k].rotation = rotations[k] !== undefined ? rotations[k] : 0;
+                    list.items[k].flipX = flips[k] !== undefined ? flips[k] : false;
                 }
             }
-            // 预选状态跟 PSD 一致：PSD 里可见的图层默认勾上
-            for (var m = 0; m < members.length; m++) {
-                var item = list.items[m];
-                if (item && !members[m].hidden) { item.isSelected = true; }
-            }
+            built++;
         }
         if (typeof syncAllRowListStyles === "function") { syncAllRowListStyles(); }
-        return { groups: order.length, items: layers.length };
+        return { groups: built, items: layers.length };
     }
 
     // 结构脚本（res/js/zse-custom-structure.js）被加载后回调这里
@@ -119,6 +472,7 @@
         try {
             buildStructure(record);
         } catch (e) {
+            console.error(e);
             showDialog("导入失败", "自定义立绘结构生成失败：" + (e && e.message ? e.message : "未知错误"));
         }
     };
@@ -131,16 +485,6 @@
     };
 
     // ---------- 登记到选立绘列表 ----------
-    function registerEntry(config, icon) {
-        if (!config || !config.actorKey || decideViewActorByKey[config.actorKey]) { return; }
-        externalSpriteConfigs[config.actorKey] = config;
-        if (typeof addItem === "function") {
-            addItem(icon || config.ico || "", config.name, "", config.actorKey,
-                config.character || "自定义立绘", config.painter || "自定义");
-        }
-        if (typeof renderDecideViewItemList === "function") { renderDecideViewItemList(); }
-    }
-
     function makeConfig(meta) {
         return {
             actorKey: meta.actorKey,
@@ -153,88 +497,26 @@
         };
     }
 
-    // ---------- 导入入口 ----------
-    window.zseOpenCustomPsdPicker = function () {
-        var input = document.getElementById("input_customSpritePsd");
-        if (!input) { return; }
-        input.value = "";
-        input.click();
-    };
-
-    function importFile(file) {
-        if (!file) { return; }
-        if (typeof agPsd === "undefined") { showDialog("导入失败", "PSD 解析库没有加载，无法导入。"); return; }
-        tip("正在解析 PSD，图层多的话要等几秒...", 4000);
-        agPsd.initializeCanvas(function (width, height) {
-            var c = document.createElement("canvas");
-            c.width = width;
-            c.height = height;
-            return c;
-        });
-        var reader = new FileReader();
-        reader.onload = function () {
-            var psd = null;
-            try {
-                psd = agPsd.readPsd(reader.result, { skipCompositeImageData: true, skipThumbnail: true });
-            } catch (e) {
-                showDialog("导入失败", "PSD 解析失败：" + (e && e.message ? e.message : "未知错误"));
-                return;
-            }
-            var layers = externalSpriteLayersFromPsd(psd);
-            if (!layers.length) {
-                showDialog("导入失败", "这个 PSD 里没有可用的图层。\n" +
-                    "如果导出时勾了「合并图层副本」或只保存了拼合图像，请保留分层再导出一次。");
-                return;
-            }
-            var name = String(file.name || "自定义立绘").replace(/\.[^.]+$/, "");
-            var key = "custom_" + Date.now().toString(36);
-            var meta = {
-                actorKey: key, name: name, character: "自定义立绘", painter: "自定义",
-                ico: layers[0].img
-            };
-            var record = {
-                actorKey: key, name: name, painter: "自定义", savedAt: Date.now(),
-                canvasWidth: psd.width || 1000, canvasHeight: psd.height || 1000, layers: layers
-            };
-            var config = makeConfig(meta);
-            readConfigList(function (list) {
-                list.push({
-                    actorKey: key, name: name, painter: "自定义",
-                    canvasWidth: record.canvasWidth, canvasHeight: record.canvasHeight
-                });
-                writeConfigList(list, function (ok) {
-                    if (!ok) { tip("自定义立绘登记失败，关掉软件后需要重新导入", 5000); }
-                    registerEntry(config, meta.ico);
-                    externalSpriteModels[key] = record;
-                    openExternalSpriteWithLayers(config, record);
-                });
-            });
-        };
-        reader.onerror = function () { showDialog("导入失败", "读取 PSD 文件失败。"); };
-        reader.readAsArrayBuffer(file);
+    function pickSpriteIcon(record) {
+        var layers = record.layers || [];
+        for (var i = 0; i < layers.length; i++) {
+            var L = layers[i];
+            if (L && L.visible && L.img) { return L.img; }
+        }
+        return (layers[0] && layers[0].img) || "";
     }
 
-    // ---------- 卸载：自定义项连登记一起清，列表里不留占位 ----------
-    var origUninstallExternalSprite = window.uninstallExternalSprite;
-    window.uninstallExternalSprite = function (config) {
-        if (!(config && config.custom)) { return origUninstallExternalSprite.apply(window, arguments); }
-        showConfirmView("卸载立绘",
-            "卸载会删除本地保存的自定义立绘「" + config.name + "」数据，并从立绘列表里移除。\n确定卸载吗？",
-            function () {
-                deleteExternalSpriteModel(config.actorKey, function (result) {
-                    if (result === "error") {
-                        showDialog("卸载失败", "本地数据删除失败，请重试。");
-                        return;
-                    }
-                    externalSpriteModels[config.actorKey] = null;
-                    forgetCustomSprite(config.actorKey, function () {
-                        renderLocalSpriteList();
-                        tip(config.name + "已卸载");
-                    });
-                });
-            });
-    };
+    function registerEntry(config, icon) {
+        if (!config || !config.actorKey || decideViewActorByKey[config.actorKey]) { return; }
+        externalSpriteConfigs[config.actorKey] = config;
+        if (typeof addItem === "function") {
+            addItem(icon || config.ico || "", config.name, "", config.actorKey,
+                config.character || "自定义立绘", config.painter || "自定义");
+        }
+        if (typeof renderDecideViewItemList === "function") { renderDecideViewItemList(); }
+    }
 
+    // 删除自定义立绘登记信息，并把选立绘列表里的占位项一起收走
     function forgetCustomSprite(actorKey, callback) {
         readConfigList(function (list) {
             var rest = [];
@@ -258,6 +540,179 @@
         });
     }
 
+    // 读取已导入立绘的完整记录：内存有缓存就直接用，没有再去 IndexedDB 里翻
+    function loadCustomRecord(actorKey, callback) {
+        if (externalSpriteModels[actorKey]) {
+            callback(externalSpriteModels[actorKey]);
+            return;
+        }
+        tip("正在读取立绘数据...");
+        loadExternalSpriteModel(actorKey, function (model) { callback(model); });
+    }
+
+    // ---------- 提交保存后的自定义立绘 ----------
+    function commitNewCustomSprite(record) {
+        var key = record.actorKey;
+        var name = record.name || "自定义立绘";
+        var icon = pickSpriteIcon(record);
+        var config = makeConfig({
+            actorKey: key, name: name, character: "自定义立绘",
+            painter: record.painter || "自定义", ico: icon
+        });
+        readConfigList(function (list) {
+            list = Array.isArray(list) ? list : [];
+            var found = false;
+            for (var i = 0; i < list.length; i++) {
+                if (list[i] && list[i].actorKey === key) {
+                    found = true;
+                    list[i].name = name;
+                    list[i].canvasWidth = record.canvasWidth;
+                    list[i].canvasHeight = record.canvasHeight;
+                }
+            }
+            if (!found) {
+                list.push({
+                    actorKey: key, name: name, painter: record.painter || "自定义",
+                    canvasWidth: record.canvasWidth, canvasHeight: record.canvasHeight
+                });
+            }
+            writeConfigList(list, function (ok) {
+                if (!ok) { tip("自定义立绘登记失败，关掉软件后需要重新导入", 5000); }
+                registerEntry(config, icon);
+                externalSpriteModels[key] = record;
+                if (typeof hideLocalSpriteView === "function") { hideLocalSpriteView(); }
+                openExternalSpriteWithLayers(config, record);
+            });
+        });
+    }
+
+    function commitEditedCustomSprite(record, actorKey, existingConfig) {
+        record.actorKey = actorKey;
+        var name = record.name || "自定义立绘";
+        var icon = pickSpriteIcon(record);
+        var config = existingConfig || externalSpriteConfigs[actorKey] || makeConfig({
+            actorKey: actorKey, name: name, character: "自定义立绘",
+            painter: record.painter || "自定义", ico: icon
+        });
+        config.actorKey = actorKey;
+        config.name = name;
+        config.custom = true;
+        config.structureScript = STRUCTURE_SCRIPT;
+        config.ico = icon;
+        externalSpriteConfigs[actorKey] = config;
+        var info = decideViewActorByKey[actorKey];
+        if (info) {
+            info.name = name;
+            info.icon = icon;
+            info.painter = config.painter || info.painter;
+        }
+        for (var i = 0; i < decideViewItemEntries.length; i++) {
+            if (decideViewItemEntries[i].actorKey === actorKey) {
+                var entry = decideViewItemEntries[i];
+                var imgEl = entry.item.querySelector("img");
+                if (imgEl) { imgEl.src = icon || ""; }
+                var pEl = entry.item.querySelector(".item p");
+                if (pEl) { pEl.textContent = name; }
+                break;
+            }
+        }
+        readConfigList(function (list) {
+            list = Array.isArray(list) ? list : [];
+            for (var k = 0; k < list.length; k++) {
+                if (list[k] && list[k].actorKey === actorKey) {
+                    list[k].name = name;
+                    list[k].painter = record.painter || "自定义";
+                    list[k].canvasWidth = record.canvasWidth;
+                    list[k].canvasHeight = record.canvasHeight;
+                }
+            }
+            writeConfigList(list, function () {
+                externalSpriteModels[actorKey] = record;
+                if (typeof hideLocalSpriteView === "function") { hideLocalSpriteView(); }
+                openExternalSpriteWithLayers(config, record);
+            });
+        });
+    }
+
+    // ---------- 对外接口：立绘调整页 / 立绘管理器用 ----------
+    window.zseCustomSprite = {
+        CFG_KEY: CFG_KEY,
+        getRecordConfig: getRecordConfig,
+        sanitizeConfig: sanitizeConfig,
+        readConfigList: readConfigList,
+        writeConfigList: writeConfigList,
+        loadCustomRecord: loadCustomRecord,
+        commitNew: commitNewCustomSprite,
+        commitEdited: commitEditedCustomSprite,
+        forget: forgetCustomSprite,
+        pickIcon: pickSpriteIcon
+    };
+
+    // ---------- 导入入口 ----------
+    function openCustomPsdPicker() {
+        var input = document.getElementById("input_customSpritePsd");
+        if (!input) { return; }
+        input.setAttribute("accept", "*/*");
+        input.removeAttribute("capture");
+        input.value = "";
+        input.click();
+    }
+    window.zseOpenCustomPsdPicker = openCustomPsdPicker;
+
+    function importFile(file) {
+        if (!file) { return; }
+        if (typeof agPsd === "undefined") { showDialog("导入失败", "PSD 解析库没有加载，无法导入。"); return; }
+        showLoading("正在解析 PSD...");
+        agPsd.initializeCanvas(function (width, height) {
+            var c = document.createElement("canvas");
+            c.width = width;
+            c.height = height;
+            return c;
+        });
+        var reader = new FileReader();
+        reader.onload = function () {
+            var psd = null;
+            try {
+                psd = agPsd.readPsd(reader.result, { skipCompositeImageData: true, skipThumbnail: true });
+            } catch (e) {
+                hideLoading();
+                showDialog("导入失败", "PSD 解析失败：" + (e && e.message ? e.message : "未知错误"));
+                return;
+            }
+            var parsed = parseCustomPsd(psd);
+            if (!parsed.layers.length) {
+                hideLoading();
+                showDialog("导入失败", "这个 PSD 里没有可用的图层。\n" +
+                    "如果导出时勾了「合并图层副本」或只保存了拼合图像，请保留分层再导出一次。");
+                return;
+            }
+            hideLoading();
+            var name = String(file.name || "自定义立绘").replace(/\.[^.]+$/, "") || "自定义立绘";
+            var key = "custom_" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
+            var record = {
+                actorKey: key,
+                name: name,
+                painter: "自定义",
+                savedAt: Date.now(),
+                canvasWidth: psd.width || 1000,
+                canvasHeight: psd.height || 1000,
+                layers: parsed.layers,
+                config: parsed.config
+            };
+            // 导入后交给独立的「立绘调整」页面确认结构，点应用才真正登记成自定义立绘的说~
+            if (window.zseSpriteAdjust && typeof window.zseSpriteAdjust.openCustomDraft === "function") {
+                window.zseSpriteAdjust.openCustomDraft(record);
+            } else {
+                showDialog("导入失败", "立绘调整模块没有加载，请检查 res/js/zse-sprite-adjust.js 是否存在。");
+            }
+        };
+        reader.onerror = function () {
+            hideLoading();
+            showDialog("导入失败", "读取 PSD 文件失败。");
+        };
+        reader.readAsArrayBuffer(file);
+    }
+
     // ---------- 启动时恢复已导入的自定义立绘 ----------
     function restore() {
         if (typeof openExternalSpriteDB !== "function" || typeof addItem !== "function") { return; }
@@ -270,13 +725,17 @@
                     return;
                 }
                 var meta = list[i++];
+                if (!meta || !meta.actorKey) { next(); return; }
                 loadExternalSpriteModel(meta.actorKey, function (model) {
                     if (model && model.layers && model.layers.length) {
                         externalSpriteModels[meta.actorKey] = model;
+                        var icon = pickSpriteIcon(model);
                         registerEntry(makeConfig({
-                            actorKey: meta.actorKey, name: meta.name, painter: meta.painter || "自定义",
-                            ico: (model.layers[0] && model.layers[0].img) || ""
-                        }), (model.layers[0] && model.layers[0].img) || "");
+                            actorKey: meta.actorKey,
+                            name: meta.name || model.name || "自定义立绘",
+                            painter: meta.painter || model.painter || "自定义",
+                            ico: icon
+                        }), icon);
                     }
                     next();
                 });
@@ -287,11 +746,14 @@
     // ---------- 绑定文件选择 ----------
     function bind() {
         var input = document.getElementById("input_customSpritePsd");
-        if (!input) { return; }
-        input.addEventListener("change", function () {
-            importFile(input.files && input.files[0]);
-            input.value = "";
-        });
+        if (input && !input._zseCustomBound) {
+            input._zseCustomBound = true;
+            input.addEventListener("change", function () {
+                var file = input.files && input.files[0];
+                input.value = "";
+                if (file) { importFile(file); }
+            });
+        }
         restore();
     }
 

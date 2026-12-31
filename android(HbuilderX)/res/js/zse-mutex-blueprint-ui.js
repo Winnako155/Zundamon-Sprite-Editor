@@ -1,0 +1,1241 @@
+/* =========================================================
+   立绘互斥逻辑 · 蓝图画布界面（独立模块）
+   - 负责「蓝图模式」那块的界面：左边节点栏、右边画布、节点卡片、拖拽、连线、注释、属性选择
+   - 节点图的数据规则、代码生成和反向解析都在 zse-mutex-blueprint.js 里，
+     这里只做界面和交互，改完节点图通过 onCommit 通知编辑器重新生成代码的说~
+   - 风格跟着立绘调整页走：白底圆角卡片 + 全局主题变量，颜色不写死~
+   ========================================================= */
+(function (root) {
+    "use strict";
+
+    var BP = root.zseMutexBlueprint;
+    var state = null;
+    var globalListener = null;
+    var propPicker = null; // 当前打开的元素选择弹窗（同一时间只留一个）
+    var PROP_PICKER_HIDE_DURATION = 300; // 和项目通用弹窗的收回动画时长保持一致
+
+    function safeTip(message) {
+        if (typeof root.tip === "function") {
+            try { root.tip(message, 2000); } catch (e) { /* 提示失败不影响操作 */ }
+        }
+    }
+
+    function makeEl(tag, className, text) {
+        var el = document.createElement(tag);
+        if (className) { el.className = className; }
+        if (text !== undefined && text !== null) { el.textContent = text; }
+        return el;
+    }
+
+    // ---------- 建立蓝图界面 DOM（只在第一次打开时建一次） ----------
+    function ensureMounted(container, options) {
+        if (container._zseBpUi) { return container._zseBpUi; }
+        if (!BP) { return null; }
+        container.innerHTML = "";
+
+        var palette = makeEl("div", "zseMutexPalette");
+        palette.setAttribute("aria-label", "可用节点");
+        palette.appendChild(makeEl("p", "zseMutexPaletteTitle", "可用节点"));
+        var paletteList = makeEl("div", "zseMutexPaletteList");
+        palette.appendChild(paletteList);
+
+        var canvasArea = makeEl("div", "zseMutexCanvasArea");
+        var canvasBar = makeEl("div", "zseMutexCanvasBar");
+        var zoomOutBtn = makeEl("button", "zseAdjustBtn zseMutexCanvasBtn zseMutexZoomBtn", "－");
+        zoomOutBtn.type = "button";
+        zoomOutBtn.title = "缩小画布";
+        zoomOutBtn.setAttribute("aria-label", "缩小画布");
+        var zoomLabel = makeEl("button", "zseAdjustBtn zseMutexCanvasBtn zseMutexZoomLabel", "100%");
+        zoomLabel.type = "button";
+        zoomLabel.title = "点一下恢复 100%";
+        var zoomInBtn = makeEl("button", "zseAdjustBtn zseMutexCanvasBtn zseMutexZoomBtn", "＋");
+        zoomInBtn.type = "button";
+        zoomInBtn.title = "放大画布";
+        zoomInBtn.setAttribute("aria-label", "放大画布");
+        var tidyBtn = makeEl("button", "zseAdjustBtn zseMutexCanvasBtn", "整理布局");
+        tidyBtn.type = "button";
+        tidyBtn.title = "按连线层级自动排一下节点位置";
+        canvasBar.appendChild(zoomOutBtn);
+        canvasBar.appendChild(zoomLabel);
+        canvasBar.appendChild(zoomInBtn);
+        canvasBar.appendChild(tidyBtn);
+        canvasArea.appendChild(canvasBar);
+
+        var canvasWrap = makeEl("div", "zseMutexCanvasWrap");
+        canvasWrap.tabIndex = 0;
+        // 场景层负责撑开滚动区域，缩放时把画布整体 transform:scale，不重新排节点~
+        var scene = makeEl("div", "zseMutexScene");
+        var canvas = makeEl("div", "zseMutexCanvas");
+        var svgNS = "http://www.w3.org/2000/svg";
+        var wires = document.createElementNS(svgNS, "svg");
+        wires.setAttribute("class", "zseMutexWires");
+        wires.setAttribute("aria-hidden", "true");
+        var nodesLayer = makeEl("div", "zseMutexNodes");
+        canvas.appendChild(wires);
+        canvas.appendChild(nodesLayer);
+        scene.appendChild(canvas);
+        canvasWrap.appendChild(scene);
+        canvasArea.appendChild(canvasWrap);
+
+        var diagnostics = makeEl("div", "zseMutexBpDiagnostics");
+        diagnostics.setAttribute("role", "list");
+        diagnostics.setAttribute("aria-live", "polite");
+        canvasArea.appendChild(diagnostics);
+
+        container.appendChild(palette);
+        container.appendChild(canvasArea);
+
+        var ui = {
+            container: container,
+            palette: palette,
+            paletteList: paletteList,
+            canvasArea: canvasArea,
+            canvasBar: canvasBar,
+            zoomOutBtn: zoomOutBtn,
+            zoomLabel: zoomLabel,
+            zoomInBtn: zoomInBtn,
+            tidyBtn: tidyBtn,
+            canvasWrap: canvasWrap,
+            scene: scene,
+            canvas: canvas,
+            wires: wires,
+            nodesLayer: nodesLayer,
+            diagnostics: diagnostics,
+            options: options || {},
+            graph: null,
+            reference: { groups: [] },
+            selectedNodeId: "",
+            editingCommentId: "",
+            wireDrag: null,
+            nodeDrag: null,
+            zoom: 1,
+            panDrag: null
+        };
+
+        bindEvents(ui);
+        container._zseBpUi = ui;
+        return ui;
+    }
+
+    function renderPalette(ui) {
+        if (!BP) { return; }
+        ui.paletteList.innerHTML = "";
+        var defs = BP.defList();
+        var order = BP.CATEGORY_ORDER || [];
+        for (var c = 0; c < order.length; c++) {
+            var category = order[c];
+            var items = [];
+            for (var i = 0; i < defs.length; i++) {
+                if (defs[i].category === category && defs[i].type !== "event") {
+                    items.push(defs[i]);
+                }
+            }
+            if (!items.length) { continue; }
+            ui.paletteList.appendChild(makeEl("p", "zseMutexPaletteCat", category));
+            for (var j = 0; j < items.length; j++) {
+                (function (def) {
+                    var btn = makeEl("button", "zseMutexPaletteItem");
+                    btn.type = "button";
+                    btn.setAttribute("data-node-type", def.type);
+                    btn.title = def.help || def.title;
+                    btn.appendChild(makeEl("span", "zseMutexPaletteItemName", def.title));
+                    if (def.subtitle) {
+                        btn.appendChild(makeEl("span", "zseMutexPaletteItemSub", def.subtitle));
+                    }
+                    btn.addEventListener("click", function () { addNodeFromPalette(ui, def.type); });
+                    ui.paletteList.appendChild(btn);
+                })(items[j]);
+            }
+        }
+    }
+
+    // ---------- 打开画布 ----------
+    // options = { graph, reference, onCommit(graph, meta), onRequestHelp? }
+    function open(container, options) {
+        if (!BP) { return null; }
+        closePropPicker(true);
+        options = options || {};
+        var ui = ensureMounted(container, options);
+        if (!ui) { return null; }
+        ui.options = options;
+        ui.graph = BP.normalizeGraph(options.graph || BP.createEmptyGraph());
+        ui.reference = options.reference || { groups: [] };
+        if (!BP.findNode(ui.graph, "n1") || !ui.graph.nodes.length) {
+            ui.graph = BP.createEmptyGraph();
+        }
+        ui.selectedNodeId = "";
+        ui.editingCommentId = "";
+        ui.wireDrag = null;
+        ui.nodeDrag = null;
+        if (typeof ui.zoom !== "number" || !isFinite(ui.zoom)) { ui.zoom = 1; }
+        renderPalette(ui);
+        updateZoomLabel(ui);
+        renderAll(ui);
+        return ui;
+    }
+
+    function close() {
+        closePropPicker(true);
+        if (globalListener) {
+            try { document.removeEventListener("keydown", globalListener); } catch (e) { /* 忽略 */ }
+            globalListener = null;
+        }
+        state = null;
+    }
+
+    function getGraph() {
+        return state ? state.graph : null;
+    }
+
+    function setGraph(graph) {
+        if (!state) { return; }
+        closePropPicker(true);
+        state.graph = BP.normalizeGraph(graph || BP.createEmptyGraph());
+        state.selectedNodeId = "";
+        state.editingCommentId = "";
+        renderAll(state);
+    }
+
+    function setReference(reference) {
+        if (!state) { return; }
+        state.reference = reference || { groups: [] };
+        renderNodes(state);
+        renderWires(state);
+    }
+
+    // ---------- 画布尺寸、缩放与连线 ----------
+    function updateCanvasSize(ui) {
+        var maxX = 900;
+        var maxY = 560;
+        var nodes = (ui.graph && ui.graph.nodes) || [];
+        for (var i = 0; i < nodes.length; i++) {
+            var n = nodes[i];
+            if (n.x + 320 > maxX) { maxX = n.x + 320; }
+            if (n.y + 300 > maxY) { maxY = n.y + 300; }
+        }
+        var zoom = ui.zoom || 1;
+        ui.canvas.style.width = maxX + "px";
+        ui.canvas.style.height = maxY + "px";
+        ui.canvas.style.transform = "scale(" + zoom + ")";
+        ui.scene.style.width = Math.round(maxX * zoom) + "px";
+        ui.scene.style.height = Math.round(maxY * zoom) + "px";
+        ui.canvasWrap.style.backgroundSize = (22 * zoom) + "px " + (22 * zoom) + "px";
+        ui.wires.setAttribute("width", String(maxX));
+        ui.wires.setAttribute("height", String(maxY));
+        ui.wires.setAttribute("viewBox", "0 0 " + maxX + " " + maxY);
+    }
+
+    function updateZoomLabel(ui) {
+        if (ui.zoomLabel) {
+            ui.zoomLabel.textContent = Math.round((ui.zoom || 1) * 100) + "%";
+        }
+    }
+
+    // 缩放画布：围绕指定屏幕位置缩放（不传就围绕画布可见区域中心）
+    function applyZoom(ui, nextZoom, anchorClientX, anchorClientY) {
+        var oldZoom = ui.zoom || 1;
+        var next = Math.max(0.4, Math.min(1.8, nextZoom));
+        if (Math.abs(next - oldZoom) < 0.001) { return; }
+        var wrap = ui.canvasWrap;
+        var wrapRect = wrap.getBoundingClientRect();
+        var ax = (typeof anchorClientX === "number") ? anchorClientX : wrapRect.left + wrap.clientWidth / 2;
+        var ay = (typeof anchorClientY === "number") ? anchorClientY : wrapRect.top + wrap.clientHeight / 2;
+        var canvasRect = ui.canvas.getBoundingClientRect();
+        // 鼠标下面是画布里的哪个逻辑坐标（缩放前）
+        var logicalX = (ax - canvasRect.left) / oldZoom;
+        var logicalY = (ay - canvasRect.top) / oldZoom;
+        ui.zoom = next;
+        updateCanvasSize(ui);
+        updateZoomLabel(ui);
+        renderWires(ui);
+        // 调整滚动位置，让刚才鼠标下的那个点缩放后还留在原地~
+        wrap.scrollLeft = Math.max(0, logicalX * next - (ax - wrapRect.left));
+        wrap.scrollTop = Math.max(0, logicalY * next - (ay - wrapRect.top));
+    }
+
+    function portElement(ui, nodeId, portId, dir) {
+        var selector = '.zseMutexPortDot[data-node-id="' + cssEscape(nodeId) + '"][data-port="' + cssEscape(portId) + '"][data-dir="' + dir + '"]';
+        try {
+            return ui.nodesLayer.querySelector(selector);
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function cssEscape(value) {
+        return String(value == null ? "" : value).replace(/["\\]/g, "\\$&");
+    }
+
+    function portPoint(ui, nodeId, portId, dir) {
+        var el = portElement(ui, nodeId, portId, dir);
+        if (!el) { return null; }
+        var zoom = ui.zoom || 1;
+        var cRect = ui.canvas.getBoundingClientRect();
+        var r = el.getBoundingClientRect();
+        // 画布可能被 transform:scale 缩放过，换算回画布内部坐标
+        return {
+            x: (r.left + r.width / 2 - cRect.left) / zoom,
+            y: (r.top + r.height / 2 - cRect.top) / zoom
+        };
+    }
+
+    function wirePath(p1, p2) {
+        var dx = Math.abs(p2.x - p1.x);
+        var curve = Math.max(40, Math.min(150, dx * 0.55));
+        return "M " + p1.x.toFixed(1) + " " + p1.y.toFixed(1)
+            + " C " + (p1.x + curve).toFixed(1) + " " + p1.y.toFixed(1)
+            + ", " + (p2.x - curve).toFixed(1) + " " + p2.y.toFixed(1)
+            + ", " + p2.x.toFixed(1) + " " + p2.y.toFixed(1);
+    }
+
+    function renderWires(ui) {
+        var svg = ui.wires;
+        while (svg.firstChild) { svg.removeChild(svg.firstChild); }
+        var svgNS = "http://www.w3.org/2000/svg";
+        var edges = (ui.graph && ui.graph.edges) || [];
+        for (var i = 0; i < edges.length; i++) {
+            var e = edges[i];
+            var fromNode = BP.findNode(ui.graph, e.from.node);
+            var toNode = BP.findNode(ui.graph, e.to.node);
+            if (!fromNode || !toNode) { continue; }
+            var outInfo = BP.getPortInfo(BP.nodeDef(fromNode.type), e.from.port, "out");
+            var inInfo = BP.getPortInfo(BP.nodeDef(toNode.type), e.to.port, "in");
+            if (!outInfo || !inInfo) { continue; }
+            var p1 = portPoint(ui, e.from.node, e.from.port, "out");
+            var p2 = portPoint(ui, e.to.node, e.to.port, "in");
+            if (!p1 || !p2) { continue; }
+            var d = wirePath(p1, p2);
+            var kindClass = outInfo.kind === "exec" ? "isExec" : "isBool";
+
+            var hit = document.createElementNS(svgNS, "path");
+            hit.setAttribute("d", d);
+            hit.setAttribute("class", "zseMutexWireHit " + kindClass);
+            hit.style.pointerEvents = "stroke";
+            var title = document.createElementNS(svgNS, "title");
+            title.textContent = "点一下断开这条线";
+            hit.appendChild(title);
+            (function (edge, nodeId) {
+                hit.addEventListener("click", function (ev) {
+                    if (ev && ev.stopPropagation) { ev.stopPropagation(); }
+                    removeEdge(ui, edge);
+                });
+            })(e, e.from.node);
+            svg.appendChild(hit);
+
+            var line = document.createElementNS(svgNS, "path");
+            line.setAttribute("d", d);
+            line.setAttribute("class", "zseMutexWire " + kindClass);
+            svg.appendChild(line);
+        }
+        if (ui.wireDrag && ui.wireDrag.tempPath) {
+            svg.appendChild(ui.wireDrag.tempPath);
+        }
+    }
+
+    // ---------- 节点卡片渲染 ----------
+    function renderAll(ui) {
+        updateCanvasSize(ui);
+        renderNodes(ui);
+        renderWires(ui);
+    }
+
+    function renderNodes(ui) {
+        var layer = ui.nodesLayer;
+        layer.innerHTML = "";
+        var nodes = (ui.graph && ui.graph.nodes) || [];
+        for (var i = 0; i < nodes.length; i++) {
+            layer.appendChild(renderNodeCard(ui, nodes[i]));
+        }
+    }
+
+    function renderNodeCard(ui, node) {
+        var def = BP.nodeDef(node.type);
+        if (!def) { return makeEl("div"); }
+        var card = makeEl("div", "zseMutexNode zseMutexNode--" + node.type);
+        card.setAttribute("data-node-id", node.id);
+        card.style.left = Math.round(node.x) + "px";
+        card.style.top = Math.round(node.y) + "px";
+        if (ui.selectedNodeId === node.id) { card.classList.add("isSelected"); }
+        if (ui.nodeHasError && ui.nodeHasError[node.id]) { card.classList.add("hasError"); }
+
+        // 标题栏（也是拖动把手）
+        var head = makeEl("div", "zseMutexNodeHead");
+        var headText = makeEl("div", "zseMutexNodeHeadText");
+        headText.appendChild(makeEl("span", "zseMutexNodeTitle", def.title));
+        if (def.subtitle) {
+            headText.appendChild(makeEl("span", "zseMutexNodeSub", def.subtitle));
+        }
+        head.appendChild(headText);
+        if (node.type !== "event") {
+            var delBtn = makeEl("button", "zseMutexNodeDelete", "×");
+            delBtn.type = "button";
+            delBtn.title = "删除这个节点";
+            delBtn.setAttribute("aria-label", "删除节点");
+            delBtn.addEventListener("click", function (ev) {
+                if (ev && ev.stopPropagation) { ev.stopPropagation(); }
+                deleteNode(ui, node.id);
+            });
+            head.appendChild(delBtn);
+        }
+        // 标题旁的小问号：点开看这个节点的说明（说明文字收进圆形问号里~）
+        var helpBtn = makeEl("button", "zseMutexNodeHelp", "?");
+        helpBtn.type = "button";
+        helpBtn.title = "节点说明";
+        helpBtn.setAttribute("aria-label", "节点说明");
+        helpBtn.addEventListener("click", function (ev) {
+            if (ev && ev.stopPropagation) { ev.stopPropagation(); }
+            if (typeof root.showDialog === "function") {
+                root.showDialog(def.title, (def.help || "") + "\n\n对应代码：" + (def.subtitle || def.title));
+            } else {
+                safeTip(def.help || def.title);
+            }
+        });
+        head.appendChild(helpBtn);
+        card.appendChild(head);
+
+        // 属性区：节点要选具体分组 / 元素（用第一阶段引擎认的 id）
+        if (def.props && def.props.length) {
+            var propsBox = makeEl("div", "zseMutexNodeProps");
+            for (var p = 0; p < def.props.length; p++) {
+                propsBox.appendChild(renderPropRow(ui, node, def.props[p]));
+            }
+            card.appendChild(propsBox);
+        }
+
+        // 输入 / 输出口
+        var ioBox = makeEl("div", "zseMutexNodeIo");
+        var ins = [];
+        if (def.execIn) { ins.push({ id: "exec", label: "执行", kind: "exec" }); }
+        for (var bi = 0; bi < (def.boolIns || []).length; bi++) {
+            ins.push({ id: def.boolIns[bi].id, label: def.boolIns[bi].label, kind: "bool" });
+        }
+        var outs = [];
+        for (var eo = 0; eo < (def.execOuts || []).length; eo++) {
+            outs.push({ id: def.execOuts[eo].id, label: def.execOuts[eo].label, kind: "exec" });
+        }
+        for (var bo = 0; bo < (def.boolOuts || []).length; bo++) {
+            outs.push({ id: def.boolOuts[bo].id, label: def.boolOuts[bo].label, kind: "bool" });
+        }
+        if (ins.length) {
+            var inCol = makeEl("div", "zseMutexNodeIoCol isIn");
+            for (var ii = 0; ii < ins.length; ii++) {
+                inCol.appendChild(renderPortRow(ui, node, ins[ii], "in"));
+            }
+            ioBox.appendChild(inCol);
+        }
+        if (outs.length) {
+            var outCol = makeEl("div", "zseMutexNodeIoCol isOut");
+            for (var oi = 0; oi < outs.length; oi++) {
+                outCol.appendChild(renderPortRow(ui, node, outs[oi], "out"));
+            }
+            ioBox.appendChild(outCol);
+        }
+        if (ioBox.childNodes.length) { card.appendChild(ioBox); }
+
+        // 注释区：平时直接显示在节点卡片上，点一下就能编辑
+        card.appendChild(renderCommentArea(ui, node));
+
+        // 整张卡片可拖动 / 选中（避开按钮、输入框、端口、注释编辑框）
+        card.addEventListener("pointerdown", function (ev) {
+            var t = ev.target;
+            if (t && t.closest) {
+                if (t.closest("button, select, input, textarea, .zseMutexNodeProps, .zseMutexPortDot, .zseMutexNodeCommentArea")) { return; }
+            }
+            startNodeDrag(ui, node, card, ev);
+        });
+        card.addEventListener("click", function (ev) {
+            if (ui.nodeDrag && ui.nodeDrag.moved) { return; }
+            var t = ev.target;
+            if (t && t.closest && t.closest("button, select, input, textarea")) { return; }
+            selectNode(ui, node.id);
+        });
+        return card;
+    }
+
+    function renderPropRow(ui, node, prop) {
+        // 选元素的属性用按钮 + 弹窗选；按钮不能嵌在 label 里，不然点一下会触发两次~
+        var row = makeEl(prop.kind === "item" ? "div" : "label", "zseMutexPropRow");
+        row.appendChild(makeEl("span", "zseMutexPropLabel", prop.label));
+        var current = node.props[prop.key] == null ? "" : String(node.props[prop.key]);
+        var control;
+        if (prop.kind === "item") {
+            var itemChoices = buildChoices(ui, "item");
+            if (itemChoices.length) {
+                var found = findItemChoice(itemChoices, current);
+                control = document.createElement("button");
+                control.type = "button";
+                control.className = "zseMutexPropPicker" + (!found ? " isPlaceholder" : "");
+                control.setAttribute("data-item-pick", prop.key);
+                // 选好元素后，属性按钮上也带个小缩略图，和弹窗里看到的一致~
+                if (found && found.img) {
+                    var pickerThumb = document.createElement("img");
+                    pickerThumb.className = "zseMutexPropPickerThumb";
+                    pickerThumb.src = found.img;
+                    pickerThumb.alt = "";
+                    pickerThumb.setAttribute("draggable", "false");
+                    control.appendChild(pickerThumb);
+                }
+                var pickerText = makeEl("span", "zseMutexPropPickerText",
+                    found ? (found.name + "（" + found.id + "）")
+                        : (current ? ("（对照表里没找到）" + current) : "点这里选元素…"));
+                control.appendChild(pickerText);
+                control.addEventListener("click", function (ev) {
+                    if (ev) {
+                        if (ev.preventDefault) { ev.preventDefault(); }
+                        if (ev.stopPropagation) { ev.stopPropagation(); }
+                    }
+                    openItemPicker(ui, node, prop);
+                });
+                control.title = current
+                    ? ("当前 id：" + current + "，点击打开元素选择弹窗")
+                    : "点击打开元素选择弹窗";
+                row.appendChild(control);
+                return row;
+            }
+            // 当前立绘还没有可选元素：退回手填 id，至少能继续编辑~
+            control = document.createElement("input");
+            control.type = "text";
+            control.className = "zseMutexPropInput";
+            control.value = current;
+            control.placeholder = "手填 id";
+            control.spellcheck = false;
+            control.addEventListener("change", function () {
+                node.props[prop.key] = control.value;
+                commit(ui, { semantic: true, reason: "prop" });
+            });
+            control.title = current ? ("当前 id：" + current) : "手填元素 id";
+            row.appendChild(control);
+            return row;
+        }
+        if (prop.kind === "group") {
+            var choices = buildChoices(ui, "group");
+            if (choices.length) {
+                control = document.createElement("select");
+                control.className = "zseMutexPropSelect";
+                var placeholder = document.createElement("option");
+                placeholder.value = "";
+                placeholder.textContent = "（请选择…）";
+                control.appendChild(placeholder);
+                var foundGroup = false;
+                for (var i = 0; i < choices.length; i++) {
+                    var gopt = document.createElement("option");
+                    gopt.value = choices[i].value;
+                    gopt.textContent = choices[i].label;
+                    if (choices[i].value === current) { gopt.selected = true; foundGroup = true; }
+                    control.appendChild(gopt);
+                }
+                if (current && !foundGroup) {
+                    var missing = document.createElement("option");
+                    missing.value = current;
+                    missing.textContent = "（对照表里没找到）" + current;
+                    missing.selected = true;
+                    control.appendChild(missing);
+                }
+                control.addEventListener("change", function () {
+                    node.props[prop.key] = control.value;
+                    commit(ui, { semantic: true, reason: "prop" });
+                    renderWires(ui);
+                });
+                row.title = current ? ("当前 id：" + current) : "从当前立绘的分组里选一个";
+            } else {
+                control = document.createElement("input");
+                control.type = "text";
+                control.className = "zseMutexPropInput";
+                control.value = current;
+                control.placeholder = "手填 id";
+                control.spellcheck = false;
+                control.addEventListener("change", function () {
+                    node.props[prop.key] = control.value;
+                    commit(ui, { semantic: true, reason: "prop" });
+                });
+            }
+        } else {
+            control = document.createElement("input");
+            control.type = prop.kind === "number" ? "number" : "text";
+            control.className = "zseMutexPropInput";
+            control.value = current;
+            if (prop.placeholder) { control.placeholder = prop.placeholder; }
+            control.spellcheck = false;
+            control.addEventListener("change", function () {
+                node.props[prop.key] = control.value;
+                commit(ui, { semantic: true, reason: "prop" });
+            });
+        }
+        control.title = "当前 id：" + current;
+        row.appendChild(control);
+        return row;
+    }
+
+    function findItemChoice(choices, itemId) {
+        if (!itemId) { return null; }
+        for (var i = 0; i < choices.length; i++) {
+            var opts = (choices[i] && choices[i].options) || [];
+            for (var j = 0; j < opts.length; j++) {
+                if (opts[j].value === itemId) { return opts[j]; }
+            }
+        }
+        return null;
+    }
+
+    function buildChoices(ui, kind) {
+        var groups = (ui.reference && ui.reference.groups) || [];
+        var out = [];
+        var i, j;
+        if (kind === "group") {
+            for (i = 0; i < groups.length; i++) {
+                var g = groups[i] || {};
+                var gid = g.id == null ? "" : String(g.id);
+                if (!gid) { continue; }
+                var gname = g.name == null ? gid : String(g.name);
+                out.push({
+                    value: gid,
+                    label: gid === gname ? gid : (gname + "（id：" + gid + "）")
+                });
+            }
+            return out;
+        }
+        for (i = 0; i < groups.length; i++) {
+            var group = groups[i] || {};
+            var items = group.items || [];
+            var opts = [];
+            for (j = 0; j < items.length; j++) {
+                var item = items[j] || {};
+                var iid = item.id == null ? "" : String(item.id);
+                if (!iid) { continue; }
+                var iname = item.name == null ? iid : String(item.name);
+                opts.push({
+                    value: iid,
+                    label: iname + "（" + iid + "）",
+                    id: iid,
+                    name: iname,
+                    // 从立绘调整页传过来的对照表带缩略图；旧数据没有就显示占位块~
+                    img: item.img ? String(item.img) : ""
+                });
+            }
+            if (opts.length) {
+                out.push({
+                    label: group.name || group.id || "分组",
+                    groupName: group.name || group.id || "分组",
+                    groupId: group.id == null ? "" : String(group.id),
+                    options: opts
+                });
+            }
+        }
+        return out;
+    }
+
+    // ---------- 元素选择弹窗 ----------
+    // 选元素的节点（「元素是否选择」等）点属性按钮后弹出来：
+    // 白色圆角卡片 + 半透明遮罩，风格和项目里的通用弹窗一致；
+    // 里面按分组一块一块排，每组元素横向排列，卡片上直接看得到图片、名字和第一阶段用的 id~
+    // immediate 为 true 时立即移除节点（切换/关闭编辑器用），否则播放和项目其它弹窗一致的收回动画后再移除~
+    function closePropPicker(immediate) {
+        if (!propPicker) { return; }
+        var picker = propPicker;
+        propPicker = null;
+        if (picker.onKeyDown) {
+            try { document.removeEventListener("keydown", picker.onKeyDown); } catch (e) { /* 忽略 */ }
+        }
+        if (!picker.backdrop) { return; }
+        if (immediate) {
+            if (picker.backdrop.parentNode) {
+                picker.backdrop.parentNode.removeChild(picker.backdrop);
+            }
+            return;
+        }
+        // 收回动画复用 dialog.css 里的 hideDialog / hideDialog_BackGround 关键帧~
+        if (picker.modal) { picker.modal.style.animation = "hideDialog 0.3s forwards ease"; }
+        picker.backdrop.style.animation = "hideDialog_BackGround 0.3s forwards ease";
+        var backdrop = picker.backdrop;
+        setTimeout(function () {
+            if (backdrop.parentNode) { backdrop.parentNode.removeChild(backdrop); }
+        }, PROP_PICKER_HIDE_DURATION);
+    }
+
+    function openItemPicker(ui, node, prop) {
+        if (!ui || !node || !prop) { return; }
+        closePropPicker(true);
+        var def = BP.nodeDef(node.type);
+        var current = node.props[prop.key] == null ? "" : String(node.props[prop.key]);
+        var choices = buildChoices(ui, "item");
+
+        var backdrop = makeEl("div", "zseMutexPickBackdrop");
+        var modal = makeEl("div", "zseMutexPickModal");
+        modal.setAttribute("role", "dialog");
+        modal.setAttribute("aria-modal", "true");
+        modal.setAttribute("aria-label", "选择元素");
+
+        modal.appendChild(makeEl("h2", "zseMutexPickTitle", "选择元素"));
+        if (def && def.title) {
+            modal.appendChild(makeEl("p", "zseMutexPickSub", "给「" + def.title + "」挑一个元素，点卡片就直接选中~"));
+        }
+
+        var groupsBox = makeEl("div", "zseMutexPickGroups");
+        if (!choices.length) {
+            groupsBox.appendChild(makeEl("p", "zseMutexPickEmpty", "当前立绘没有可选元素，先去「分组与图层」里配好分组和元素吧~"));
+        } else {
+            for (var gi = 0; gi < choices.length; gi++) {
+                (function (grp) {
+                    var groupBox = makeEl("section", "zseMutexPickGroup");
+                    var groupHead = makeEl("div", "zseMutexPickGroupHead");
+                    groupHead.appendChild(makeEl("span", "zseMutexPickGroupName", grp.groupName || grp.label || "分组"));
+                    if (grp.groupId) {
+                        groupHead.appendChild(makeEl("span", "zseMutexPickGroupId", "id：" + grp.groupId));
+                    }
+                    groupBox.appendChild(groupHead);
+
+                    var strip = makeEl("div", "zseMutexPickItems");
+                    for (var ii = 0; ii < grp.options.length; ii++) {
+                        (function (choice) {
+                            var card = document.createElement("button");
+                            card.type = "button";
+                            card.className = "zseMutexPickItem" + (choice.value === current ? " isSelected" : "");
+                            card.setAttribute("data-item-id", choice.value);
+                            card.title = choice.name + "（" + choice.id + "）";
+                            if (choice.img) {
+                                var img = document.createElement("img");
+                                img.className = "zseMutexPickThumb";
+                                img.src = choice.img;
+                                img.alt = "";
+                                img.setAttribute("draggable", "false");
+                                card.appendChild(img);
+                            } else {
+                                card.appendChild(makeEl("div", "zseMutexPickThumb isPlaceholder", "无图"));
+                            }
+                            card.appendChild(makeEl("span", "zseMutexPickItemName", choice.name));
+                            card.appendChild(makeEl("span", "zseMutexPickItemId", choice.id));
+                            card.addEventListener("click", function () {
+                                closePropPicker();
+                                node.props[prop.key] = choice.value;
+                                commit(ui, { semantic: true, reason: "prop" });
+                            });
+                            strip.appendChild(card);
+                        })(grp.options[ii]);
+                    }
+                    groupBox.appendChild(strip);
+                    groupsBox.appendChild(groupBox);
+                })(choices[gi]);
+            }
+        }
+        modal.appendChild(groupsBox);
+
+        var footer = makeEl("div", "zseMutexPickFooter");
+        var cancelBtn = makeEl("button", "zseMutexPickBtn", "取消");
+        cancelBtn.type = "button";
+        cancelBtn.addEventListener("click", function () { closePropPicker(); });
+        footer.appendChild(cancelBtn);
+        modal.appendChild(footer);
+
+        backdrop.appendChild(modal);
+        backdrop.addEventListener("click", function (ev) {
+            if (ev && ev.target === backdrop) { closePropPicker(); }
+        });
+        var onKeyDown = function (ev) {
+            if (ev && (ev.key === "Escape" || ev.key === "Esc")) {
+                if (ev.preventDefault) { ev.preventDefault(); }
+                closePropPicker();
+            }
+        };
+        document.addEventListener("keydown", onKeyDown);
+        document.body.appendChild(backdrop);
+        // 弹出动画复用 dialog.css 里的 showDialog / showDialog_BackGround 关键帧，和项目其它弹窗一致~
+        backdrop.style.animation = "showDialog_BackGround 0.3s forwards ease";
+        modal.style.animation = "showDialog 0.3s forwards ease";
+        propPicker = { backdrop: backdrop, modal: modal, onKeyDown: onKeyDown };
+    }
+
+    function renderPortRow(ui, node, port, dir) {
+        var row = makeEl("div", "zseMutexPortRow " + (dir === "in" ? "isIn" : "isOut") + " is" + (port.kind === "exec" ? "Exec" : "Bool"));
+        var dot = makeEl("span", "zseMutexPortDot is" + (port.kind === "exec" ? "Exec" : "Bool"));
+        dot.setAttribute("data-node-id", node.id);
+        dot.setAttribute("data-port", port.id);
+        dot.setAttribute("data-dir", dir);
+        dot.setAttribute("data-kind", port.kind);
+        dot.title = (dir === "in" ? "输入口" : "输出口") + "：" + (port.label || port.id)
+            + "（按住拖到对面的圆点上连线）";
+        dot.addEventListener("pointerdown", function (ev) {
+            if (ev && ev.preventDefault) { ev.preventDefault(); }
+            if (ev && ev.stopPropagation) { ev.stopPropagation(); }
+            startWireDrag(ui, node, port, dir, ev);
+        });
+        var label = makeEl("span", "zseMutexPortLabel", port.label || "");
+        if (dir === "in") {
+            row.appendChild(dot);
+            row.appendChild(label);
+        } else {
+            row.appendChild(label);
+            row.appendChild(dot);
+        }
+        return row;
+    }
+
+    function renderCommentArea(ui, node) {
+        var area = makeEl("div", "zseMutexNodeCommentArea");
+        if (ui.editingCommentId === node.id) {
+            var ta = document.createElement("textarea");
+            ta.className = "zseMutexNodeCommentInput";
+            ta.value = node.comment || "";
+            ta.rows = 2;
+            ta.placeholder = "写点注释吧，会直接显示在节点上的说~";
+            ta.spellcheck = false;
+            ta.addEventListener("pointerdown", function (ev) {
+                if (ev && ev.stopPropagation) { ev.stopPropagation(); }
+            });
+            ta.addEventListener("input", function () {
+                node.comment = ta.value;
+                commit(ui, { semantic: true, reason: "comment", silent: true });
+            });
+            ta.addEventListener("blur", function () {
+                if (ui.editingCommentId === node.id) {
+                    ui.editingCommentId = "";
+                    var card = ta.closest ? ta.closest(".zseMutexNode") : null;
+                    if (card) {
+                        var parent = card.parentNode;
+                        if (parent) {
+                            var fresh = renderNodeCard(ui, node);
+                            parent.replaceChild(fresh, card);
+                            renderWires(ui);
+                        }
+                    }
+                }
+            });
+            area.appendChild(ta);
+            setTimeout(function () {
+                try { ta.focus(); } catch (e) { /* 忽略 */ }
+            }, 0);
+            return area;
+        }
+        var display = makeEl("div", "zseMutexNodeCommentDisplay" + (node.comment && node.comment.trim() ? "" : " isEmpty"));
+        var text = (node.comment && node.comment.trim()) ? node.comment : "＋ 添加注释";
+        display.textContent = text;
+        display.title = "点一下编辑这个节点的注释";
+        display.addEventListener("pointerdown", function (ev) {
+            if (ev && ev.stopPropagation) { ev.stopPropagation(); }
+        });
+        display.addEventListener("click", function (ev) {
+            if (ev && ev.stopPropagation) { ev.stopPropagation(); }
+            ui.editingCommentId = node.id;
+            var card = display.closest ? display.closest(".zseMutexNode") : null;
+            if (card && card.parentNode) {
+                card.parentNode.replaceChild(renderNodeCard(ui, node), card);
+            }
+        });
+        area.appendChild(display);
+        return area;
+    }
+
+    // ---------- 状态变更统一出口 ----------
+    function commit(ui, meta) {
+        meta = meta || {};
+        if (meta.semantic) {
+            // 保留节点对象引用给正在编辑的输入框？统一重渲染更稳，注释编辑时 silent 跳过重渲染
+            if (!meta.silent) {
+                renderNodes(ui);
+            }
+            renderWires(ui);
+        } else {
+            renderWires(ui);
+        }
+        if (ui.options && typeof ui.options.onCommit === "function") {
+            ui.options.onCommit(ui.graph, meta);
+        }
+    }
+
+    function selectNode(ui, nodeId) {
+        if (ui.selectedNodeId === nodeId) { return; }
+        ui.selectedNodeId = nodeId;
+        var cards = ui.nodesLayer.querySelectorAll(".zseMutexNode");
+        for (var i = 0; i < cards.length; i++) {
+            cards[i].classList.toggle("isSelected", cards[i].getAttribute("data-node-id") === nodeId);
+        }
+    }
+
+    // ---------- 节点拖动 ----------
+    function startNodeDrag(ui, node, card, ev) {
+        if (ev.button !== undefined && ev.button !== 0 && ev.pointerType === "mouse") { return; }
+        if (ev && ev.preventDefault) { ev.preventDefault(); }
+        selectNode(ui, node.id);
+        var startX = ev.clientX;
+        var startY = ev.clientY;
+        var originX = node.x;
+        var originY = node.y;
+        var moved = false;
+        var zoom = ui.zoom || 1;
+        ui.nodeDrag = { node: node, card: card, moved: false };
+
+        function onMove(e) {
+            var dx = (e.clientX - startX) / zoom;
+            var dy = (e.clientY - startY) / zoom;
+            if (!moved && (Math.abs(dx) > 3 || Math.abs(dy) > 3)) { moved = true; ui.nodeDrag.moved = true; }
+            if (!moved) { return; }
+            node.x = Math.max(8, originX + dx);
+            node.y = Math.max(8, originY + dy);
+            card.style.left = Math.round(node.x) + "px";
+            card.style.top = Math.round(node.y) + "px";
+            updateCanvasSize(ui);
+            renderWires(ui);
+        }
+        function onUp() {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            window.removeEventListener("pointercancel", onUp);
+            if (moved) {
+                commit(ui, { semantic: false, reason: "move" });
+                // 拖动结束后保留“刚才拖过”的标记一小会儿，避免触发 click 取消选中
+                setTimeout(function () {
+                    if (ui.nodeDrag && ui.nodeDrag.node === node) { ui.nodeDrag = null; }
+                }, 0);
+            } else {
+                ui.nodeDrag = null;
+            }
+        }
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onUp);
+    }
+
+    // ---------- 连线拖动 ----------
+    function startWireDrag(ui, node, port, dir, ev) {
+        var target = ui.wireDrag;
+        if (target) { endWireDrag(ui, false); }
+        var svgNS = "http://www.w3.org/2000/svg";
+        var temp = document.createElementNS(svgNS, "path");
+        temp.setAttribute("class", "zseMutexWireTemp " + (port.kind === "exec" ? "isExec" : "isBool"));
+        ui.wires.appendChild(temp);
+        var cRect = ui.canvas.getBoundingClientRect();
+        var startPoint = { x: ev.clientX - cRect.left, y: ev.clientY - cRect.top };
+        var p = portPoint(ui, node.id, port.id, dir);
+        if (p) { startPoint = p; }
+        ui.wireDrag = {
+            nodeId: node.id,
+            port: port.id,
+            dir: dir,
+            kind: port.kind,
+            tempPath: temp,
+            start: startPoint
+        };
+
+        function onMove(e) {
+            if (!ui.wireDrag) { return; }
+            var rect = ui.canvas.getBoundingClientRect();
+            var zoom = ui.zoom || 1;
+            var endPoint = { x: (e.clientX - rect.left) / zoom, y: (e.clientY - rect.top) / zoom };
+            var p1 = dir === "out" ? startPoint : endPoint;
+            var p2 = dir === "out" ? endPoint : startPoint;
+            temp.setAttribute("d", wirePath(p1, p2));
+        }
+        function onUp(e) {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            window.removeEventListener("pointercancel", onUp);
+            var el = null;
+            try { el = document.elementFromPoint(e.clientX, e.clientY); } catch (err) { el = null; }
+            var dot = (el && el.closest) ? el.closest(".zseMutexPortDot") : null;
+            var handled = false;
+            if (dot) {
+                var otherNodeId = dot.getAttribute("data-node-id");
+                var otherPort = dot.getAttribute("data-port");
+                var otherDir = dot.getAttribute("data-dir");
+                var otherKind = dot.getAttribute("data-kind");
+                if (otherDir !== dir && otherKind === port.kind && otherNodeId !== node.id) {
+                    var outNodeId = dir === "out" ? node.id : otherNodeId;
+                    var outPort = dir === "out" ? port.id : otherPort;
+                    var inNodeId = dir === "out" ? otherNodeId : node.id;
+                    var inPort = dir === "out" ? otherPort : port.id;
+                    handled = connectPorts(ui, outNodeId, outPort, inNodeId, inPort, port.kind);
+                } else if (otherNodeId === node.id) {
+                    safeTip("节点不能自己连自己哦~");
+                } else if (otherDir === dir) {
+                    safeTip("要连到对面方向的口上，执行口连执行口、条件口连条件口~");
+                } else if (otherKind !== port.kind) {
+                    safeTip("执行线和条件线不能接在一起，请看清线的颜色再连的说~");
+                }
+            }
+            endWireDrag(ui, handled);
+        }
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onUp);
+    }
+
+    function endWireDrag(ui, handled) {
+        if (ui.wireDrag && ui.wireDrag.tempPath && ui.wireDrag.tempPath.parentNode) {
+            ui.wireDrag.tempPath.parentNode.removeChild(ui.wireDrag.tempPath);
+        }
+        ui.wireDrag = null;
+        renderWires(ui);
+        if (!handled) { /* 拖到空白处就取消，不提示 */ }
+    }
+
+    // 同类型的线会不会绕成圈：新边 out -> in，如果 in 已经能走到 out 就成环了
+    function wouldCreateCycle(ui, outNodeId, inNodeId, kind) {
+        var edges = ui.graph.edges || [];
+        var adj = {};
+        for (var i = 0; i < edges.length; i++) {
+            var e = edges[i];
+            var fromNode = BP.findNode(ui.graph, e.from.node);
+            if (!fromNode) { continue; }
+            var info = BP.getPortInfo(BP.nodeDef(fromNode.type), e.from.port, "out");
+            if (!info || info.kind !== kind) { continue; }
+            if (!adj[e.from.node]) { adj[e.from.node] = []; }
+            adj[e.from.node].push(e.to.node);
+        }
+        if (!adj[outNodeId]) { adj[outNodeId] = []; }
+        adj[outNodeId].push(inNodeId);
+        var seen = {};
+        var stack = [inNodeId];
+        while (stack.length) {
+            var cur = stack.pop();
+            if (cur === outNodeId) { return true; }
+            if (seen[cur]) { continue; }
+            seen[cur] = true;
+            var nexts = adj[cur] || [];
+            for (var j = 0; j < nexts.length; j++) { stack.push(nexts[j]); }
+        }
+        return false;
+    }
+
+    function connectPorts(ui, outNodeId, outPort, inNodeId, inPort, kind) {
+        if (wouldCreateCycle(ui, outNodeId, inNodeId, kind)) {
+            safeTip(kind === "exec" ? "这样连执行线会绕成圈圈啦~" : "这样连条件线会绕成圈圈啦~");
+            return false;
+        }
+        var edges = ui.graph.edges || [];
+        var next = [];
+        for (var i = 0; i < edges.length; i++) {
+            var e = edges[i];
+            var sameOut = kind === "exec" && e.from.node === outNodeId && e.from.port === outPort;
+            var sameIn = e.to.node === inNodeId && e.to.port === inPort;
+            if (sameOut || sameIn) { continue; }
+            next.push(e);
+        }
+        next.push({
+            from: { node: outNodeId, port: outPort },
+            to: { node: inNodeId, port: inPort }
+        });
+        ui.graph.edges = next;
+        commit(ui, { semantic: true, reason: "connect" });
+        return true;
+    }
+
+    function removeEdge(ui, edge) {
+        var edges = ui.graph.edges || [];
+        var next = [];
+        for (var i = 0; i < edges.length; i++) {
+            var e = edges[i];
+            if (e.from.node === edge.from.node && e.from.port === edge.from.port
+                && e.to.node === edge.to.node && e.to.port === edge.to.port) {
+                continue;
+            }
+            next.push(e);
+        }
+        ui.graph.edges = next;
+        commit(ui, { semantic: true, reason: "disconnect" });
+        safeTip("已断开这条线的说~");
+    }
+
+    // ---------- 增删节点 ----------
+    function addNodeFromPalette(ui, type) {
+        var def = BP.nodeDef(type);
+        if (!def) { return; }
+        var wrap = ui.canvasWrap;
+        var x = wrap.scrollLeft + Math.max(20, wrap.clientWidth / 2 - 140) + (ui.graph.nodes.length % 4) * 18;
+        var y = wrap.scrollTop + Math.max(20, wrap.clientHeight / 3 - 60) + (ui.graph.nodes.length % 4) * 18;
+        x = Math.max(12, Math.round(x / 10) * 10);
+        y = Math.max(12, Math.round(y / 10) * 10);
+        var node = BP.normalizeGraph({ nodes: [{
+            id: BP.nextNodeId(ui.graph),
+            type: type,
+            x: x,
+            y: y,
+            comment: "",
+            props: {}
+        }], edges: [] }).nodes[0];
+        ui.graph.nodes.push(node);
+        ui.selectedNodeId = node.id;
+        commit(ui, { semantic: true, reason: "add" });
+        safeTip("已添加「" + def.title + "」节点，拖到合适的位置吧~");
+    }
+
+    function deleteNode(ui, nodeId) {
+        var node = BP.findNode(ui.graph, nodeId);
+        if (!node) { return; }
+        if (node.type === "event") {
+            safeTip("事件入口节点是整张蓝图的起点，不能删除的说~");
+            return;
+        }
+        var nodes = [];
+        for (var i = 0; i < ui.graph.nodes.length; i++) {
+            if (ui.graph.nodes[i].id !== nodeId) { nodes.push(ui.graph.nodes[i]); }
+        }
+        var edges = [];
+        for (var j = 0; j < ui.graph.edges.length; j++) {
+            var e = ui.graph.edges[j];
+            if (e.from.node === nodeId || e.to.node === nodeId) { continue; }
+            edges.push(e);
+        }
+        ui.graph.nodes = nodes;
+        ui.graph.edges = edges;
+        if (ui.selectedNodeId === nodeId) { ui.selectedNodeId = ""; }
+        if (ui.editingCommentId === nodeId) { ui.editingCommentId = ""; }
+        commit(ui, { semantic: true, reason: "delete" });
+    }
+
+    // ---------- 校验结果展示 ----------
+    function setDiagnostics(check) {
+        if (!state) { return; }
+        var ui = state;
+        var box = ui.diagnostics;
+        box.innerHTML = "";
+        ui.nodeHasError = {};
+        var errors = (check && check.errors) || [];
+        var warnings = (check && check.warnings) || [];
+        var i;
+        for (i = 0; i < errors.length; i++) {
+            if (errors[i].nodeId) { ui.nodeHasError[errors[i].nodeId] = true; }
+        }
+        // 节点卡片的错误红边需要刷新
+        var cards = ui.nodesLayer.querySelectorAll(".zseMutexNode");
+        for (i = 0; i < cards.length; i++) {
+            var id = cards[i].getAttribute("data-node-id");
+            cards[i].classList.toggle("hasError", !!ui.nodeHasError[id]);
+        }
+        function appendItem(item, isWarning) {
+            var btn = makeEl("button", "zseMutexDiagnostic" + (isWarning ? " isRuntime" : ""), item.message || "");
+            btn.type = "button";
+            if (item.nodeId && BP.findNode(ui.graph, item.nodeId)) {
+                btn.title = "点一下定位到这个节点";
+                btn.addEventListener("click", function () {
+                    var node = BP.findNode(ui.graph, item.nodeId);
+                    if (!node) { return; }
+                    selectNode(ui, item.nodeId);
+                    // 把节点滚进视野中间（位置要乘上当前缩放）
+                    var zoom = ui.zoom || 1;
+                    var targetLeft = Math.max(0, node.x * zoom - 80);
+                    var targetTop = Math.max(0, node.y * zoom - 80);
+                    ui.canvasWrap.scrollLeft = targetLeft;
+                    ui.canvasWrap.scrollTop = targetTop;
+                });
+            }
+            box.appendChild(btn);
+        }
+        for (i = 0; i < errors.length; i++) { appendItem(errors[i], false); }
+        for (i = 0; i < warnings.length; i++) { appendItem(warnings[i], true); }
+    }
+
+    // 按住空白处拖动整个画布场景（滚动画布容器）
+    function startCanvasPan(ui, ev) {
+        if (ev.button !== undefined && ev.button !== 0 && ev.pointerType === "mouse") { return; }
+        if (ev && ev.preventDefault) { ev.preventDefault(); }
+        var wrap = ui.canvasWrap;
+        var startX = ev.clientX;
+        var startY = ev.clientY;
+        var startLeft = wrap.scrollLeft;
+        var startTop = wrap.scrollTop;
+        var moved = false;
+        ui.panDrag = { moved: false };
+        wrap.classList.add("isPanning");
+
+        function onMove(e) {
+            var dx = e.clientX - startX;
+            var dy = e.clientY - startY;
+            if (!moved && (Math.abs(dx) > 3 || Math.abs(dy) > 3)) {
+                moved = true;
+                ui.panDrag.moved = true;
+            }
+            if (!moved) { return; }
+            wrap.scrollLeft = startLeft - dx;
+            wrap.scrollTop = startTop - dy;
+        }
+        function onUp() {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            window.removeEventListener("pointercancel", onUp);
+            wrap.classList.remove("isPanning");
+            ui.panDrag = null;
+            if (!moved) {
+                // 没拖动就当成点了空白处：取消选中节点
+                ui.selectedNodeId = "";
+                var cards = ui.nodesLayer.querySelectorAll(".zseMutexNode");
+                for (var i = 0; i < cards.length; i++) { cards[i].classList.remove("isSelected"); }
+            }
+        }
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onUp);
+    }
+
+    function bindEvents(ui) {
+        ui.tidyBtn.addEventListener("click", function () {
+            if (!ui.graph) { return; }
+            BP.autoLayout(ui.graph);
+            commit(ui, { semantic: false, reason: "tidy" });
+            ui.canvasWrap.scrollLeft = 0;
+            ui.canvasWrap.scrollTop = 0;
+            safeTip("已经按连线层级整理好布局啦~");
+        });
+        ui.zoomOutBtn.addEventListener("click", function () {
+            applyZoom(ui, (ui.zoom || 1) / 1.15);
+        });
+        ui.zoomInBtn.addEventListener("click", function () {
+            applyZoom(ui, (ui.zoom || 1) * 1.15);
+        });
+        ui.zoomLabel.addEventListener("click", function () {
+            applyZoom(ui, 1);
+        });
+        // Ctrl + 滚轮（或触控板捏合）缩放画布
+        ui.canvasWrap.addEventListener("wheel", function (ev) {
+            if (!ev || (!ev.ctrlKey && !ev.metaKey)) { return; }
+            if (ev.preventDefault) { ev.preventDefault(); }
+            var factor = ev.deltaY < 0 ? 1.12 : (1 / 1.12);
+            applyZoom(ui, (ui.zoom || 1) * factor, ev.clientX, ev.clientY);
+        }, { passive: false });
+        // 按住画布空白处拖动：平移整个场景；没拖动就只是取消选中~
+        ui.canvasWrap.addEventListener("pointerdown", function (ev) {
+            var t = ev.target;
+            if (t === ui.canvas || t === ui.canvasWrap || t === ui.scene || t === ui.wires || t === ui.nodesLayer) {
+                startCanvasPan(ui, ev);
+            }
+        });
+        // 画布聚焦时按 Delete / Backspace 删除选中的节点
+        ui.canvasWrap.addEventListener("keydown", function (ev) {
+            if (!ev || (ev.key !== "Delete" && ev.key !== "Backspace")) { return; }
+            var active = document.activeElement;
+            if (active && active.closest && active.closest("input, textarea, select")) { return; }
+            if (!ui.selectedNodeId) { return; }
+            if (ev.preventDefault) { ev.preventDefault(); }
+            deleteNode(ui, ui.selectedNodeId);
+        });
+        // 窗口尺寸变化时重算连线坐标（文字折行会让端口位置变化）
+        if (!globalListener) {
+            globalListener = function () { /* 保留给多实例时清理用 */ };
+        }
+        if (typeof root.addEventListener === "function") {
+            root.addEventListener("resize", function () {
+                if (state && state === ui) { renderWires(ui); }
+            });
+        }
+    }
+
+    // 暴露给编辑器：打开 / 关闭 / 取图 / 设图 / 刷新参考 / 显示校验结果
+    root.zseMutexBlueprintUi = {
+        open: function (container, options) {
+            state = open(container, options);
+            // 刚切到蓝图模式时布局可能还没稳定，下一帧再画一次连线，避免第一次进来看不到线~
+            if (state) {
+                var ui = state;
+                if (typeof root.requestAnimationFrame === "function") {
+                    root.requestAnimationFrame(function () {
+                        if (state === ui) { renderWires(ui); }
+                    });
+                }
+            }
+            return state;
+        },
+        close: close,
+        getGraph: getGraph,
+        setGraph: setGraph,
+        setReference: setReference,
+        setDiagnostics: setDiagnostics
+    };
+})(typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : this));

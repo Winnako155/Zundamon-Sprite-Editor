@@ -1,6 +1,7 @@
 # ===== WPF / Visual Studio =====
 [Bb]in/
 [Oo]bj/
+desktop(wpf)/dist/
 .vs/
 packages/
 *.user

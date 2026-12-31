@@ -46,7 +46,8 @@
         transform: scale(1);
     }
 }
-#decideView_backGround{
+/* 底部弹出遮罩与面板：立绘选择页和自定义立绘配置页共用同一套样式与动画 */
+#decideView_backGround, .decideViewBackdrop{
     position: fixed;
     bottom: 0;
     left: 0;
@@ -56,7 +57,7 @@
     z-index: 1000;
     display: none;
 }
-#decideView{
+#decideView, .decideViewSheet{
     position: fixed;
     bottom: 0;
     width: 100%;

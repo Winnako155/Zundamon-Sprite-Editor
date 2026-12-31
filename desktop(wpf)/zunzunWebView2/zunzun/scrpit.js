@@ -24,15 +24,13 @@ if(isWebView2Desktop){
     img_canvasResult.setAttribute("draggable", "true");
 }
 let button_nowActor = document.getElementById("button_nowActor");
-//表情包模式：文本图层可用的内置字体（字体文件在 font 目录下，声明见 font.css）
-//family 里带上兜底字体，字体没加载完时先按兜底字体画，加载完再重绘
+//表情包模式：文本图层可用的系统字体（不内置字体文件，直接用系统已装字体渲染）
+//family 末尾带上通用字族兜底，个别系统缺字时仍能正常显示
 var bqbTextFonts = [
-    { key: "xiaoke", name: "小可奶酪体", family: "'bqbXiaoKeNaiLaoTi', sans-serif" },
-    { key: "deyihei", name: "得意黑", family: "'bqbDeYiHei', sans-serif" },
-    { key: "siyuansong", name: "思源宋体", family: "'bqbSiYuanSongTi', serif" },
-    { key: "siyuanhei", name: "思源黑体", family: "'bqbSiYuanHeiTi', sans-serif" },
-    { key: "hanyipixel", name: "汉仪像素9px", family: "'bqbHanYiPixel9px', monospace" },
-    { key: "k8x12", name: "K8x12像素", family: "'bqbK8x12Pixel', monospace" }
+    { key: "heiti", name: "系统黑体", family: "'Microsoft YaHei', '微软雅黑', 'Segoe UI', sans-serif" },
+    { key: "songti", name: "系统宋体", family: "'SimSun', '宋体', serif" },
+    { key: "kaiti", name: "系统楷体", family: "'KaiTi', '楷体', serif" },
+    { key: "fangsong", name: "系统仿宋", family: "'FangSong', '仿宋', serif" }
 ];
 var textLayerNameSeed = 0; //文本图层名字的自增序号（文本1、文本2……）
 var canvasSizeX = 1082;
@@ -102,8 +100,26 @@ async function render(){
     if(myGen !== renderGeneration) return;
     for(let k = 0; k < targets.length; k++){
         let t = targets[k];
-        ctx.drawImage(imgs[k], t.x, t.y, t.width, t.height);
+        // 元素透明度：没有设置过 opacity 的老素材按完全不透明画~
+        var alpha = (typeof t.opacity === "number" && isFinite(t.opacity)) ? Math.max(0, Math.min(1, t.opacity)) : 1;
+        // 旋转和水平翻转都围绕元素中心，没有设置过的老素材按原样画~
+        var rot = (typeof t.rotation === "number" && isFinite(t.rotation)) ? t.rotation : 0;
+        var flipX = !!t.flipX;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        if (rot || flipX) {
+            var cx = t.x + t.width / 2;
+            var cy = t.y + t.height / 2;
+            ctx.translate(cx, cy);
+            if (rot) { ctx.rotate(rot * Math.PI / 180); }
+            if (flipX) { ctx.scale(-1, 1); }
+            ctx.drawImage(imgs[k], -t.width / 2, -t.height / 2, t.width, t.height);
+        } else {
+            ctx.drawImage(imgs[k], t.x, t.y, t.width, t.height);
+        }
+        ctx.restore();
     }
+    ctx.globalAlpha = 1;
     latestRenderDoneGen = myGen;
     //通知等待首帧的界面（例如选立绘后的介绍界面需要截取当前画面）
     if(renderWaitCallbacks.length){
@@ -665,7 +681,6 @@ function switchMode(mode){
         nowMode = "bqb";
         tip("表情包模式");
         initBqbLayers();
-        preloadBqbTextFonts(); //文本图层用到的字体先读进来，避免手机上先用默认字体画一次
     }
     else if(mode == "lip"){
         nowMode = "lip";
@@ -870,33 +885,15 @@ function layerBaseScale(layer){
     if(!nat.w || !nat.h){ return 1; }
     return Math.min(bqbCanvasSize / nat.w, bqbCanvasSize / nat.h);
 }
-//按 key 找内置字体；没设置过字体（或字体被删掉）时统一回落到思源黑体
+//按 key 找系统字体；没设置过字体（或旧数据里的 key 已不存在）时统一回落到系统黑体
 function getBqbTextFont(key){
     for(let i = 0; i < bqbTextFonts.length; i++){
         if(bqbTextFonts[i].key == key){ return bqbTextFonts[i]; }
     }
     for(let i = 0; i < bqbTextFonts.length; i++){
-        if(bqbTextFonts[i].key == "siyuanhei"){ return bqbTextFonts[i]; }
+        if(bqbTextFonts[i].key == "heiti"){ return bqbTextFonts[i]; }
     }
     return bqbTextFonts[0];
-}
-//内置字体是按需加载的：先让浏览器把字体读进来，读完再重绘一次，
-//否则画布会先用兜底字体画一遍，手机上尤其明显
-function loadBqbFont(fontDef, weight){
-    try{
-        if(!document.fonts || !document.fonts.load){ return; }
-        var family = (fontDef && fontDef.family) || getBqbTextFont(null).family;
-        document.fonts.load((weight || 400) + " 16px " + family).then(function(){
-            if(nowMode == "bqb"){ drawBqbResult(); }
-        }, function(){});
-    }catch(e){ console.error(e); }
-}
-//进入表情包模式时，先把已有文本图层用到的字体加载好
-function preloadBqbTextFonts(){
-    for(const layer of bqbLayers){
-        if(layer.type != "text"){ continue; }
-        loadBqbFont(getBqbTextFont(layer.font), layer.weight);
-    }
 }
 //绘制单个图层：先套图层自己的透明度，再按类型画图片或文字
 function drawBqbLayer(layer, targetCtx){
@@ -1201,7 +1198,7 @@ function addTextLayer(){
         name: "文本" + textLayerNameSeed,
         type: "text",
         text: "文本",
-        font: "siyuanhei", //默认字体：思源黑体
+        font: "heiti", //默认字体：系统黑体
         fontSize: 46,
         weight: 400,
         color: "#FFFFFF",
@@ -1222,7 +1219,6 @@ function addTextLayer(){
     selectedLayerId = layer.id;
     renderBqbLayerList();
     syncLayerSliders();
-    loadBqbFont(getBqbTextFont(layer.font), layer.weight);
     drawBqbResult();
     tip("已新建：" + layer.name);
 }
@@ -1351,7 +1347,7 @@ function resetActorLayerTransform(){
 document.getElementById("backgroundColorWell").oninput = function(){
     render();
 };
-//把内置字体填进「文本图层」的字体下拉框（下拉框里的顺序和 bqbTextFonts 一致）
+//把系统字体填进「文本图层」的字体下拉框（下拉框里的顺序和 bqbTextFonts 一致）
 function initBqbTextFontSelect(){
     const select = document.getElementById("select_textLayerFont");
     if(!select){ return; }
@@ -1387,8 +1383,6 @@ document.getElementById("select_textLayerFont").onchange = function(){
     const layer = getSelectedLayer();
     if(!layer || layer.type != "text"){ return; }
     layer.font = this.value;
-    //换字体时先把字体读进来，读完 loadBqbFont 里会再重绘一次
-    loadBqbFont(getBqbTextFont(layer.font), layer.weight);
     drawBqbResult();
 };
 document.getElementById("input_textLayerFontSize").oninput = function(){
@@ -1403,7 +1397,6 @@ document.getElementById("input_textLayerWeight").oninput = function(){
     if(!layer || layer.type != "text"){ return; }
     layer.weight = Number(this.value);
     document.getElementById("input_textLayerWeightText").innerHTML = this.value;
-    loadBqbFont(getBqbTextFont(layer.font), layer.weight);
     drawBqbResult();
 };
 document.getElementById("textLayerColorWell").oninput = function(){

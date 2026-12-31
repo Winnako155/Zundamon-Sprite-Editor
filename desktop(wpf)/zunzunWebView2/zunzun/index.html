@@ -19,6 +19,8 @@
     <link rel="stylesheet" href="aboutView.css">
     <link rel="stylesheet" href="dialog.css">
     <link rel="stylesheet" href="dialog_mode.css">
+    <link rel="stylesheet" href="zse-custom-sprite.css">
+    <link rel="stylesheet" href="zse-mutex.css">
     <title>俊达萌立绘编辑器</title>
 </head>
 <body>
@@ -610,7 +612,7 @@
     </div>
 
     <!-- 选择框背景 -->
-    <div id="decideView_backGround" onclick="hideDecideView()">
+    <div id="decideView_backGround" class="decideViewBackdrop" onclick="hideDecideView()">
         <div id="aboutView">
             <div>
                 <p style="font-size: 18px; vertical-align: top; margin-top: 0; color: rgb(255, 255, 255);">俊达萌立绘编辑器<font id="nowBuildText" style="font-size: 12px; vertical-align: top; color: rgba(255, 255, 255, 0.575);">NaN</font></p>
@@ -645,7 +647,7 @@
     </div>
 
     <!-- 选择框 -->
-    <div id="decideView" style="z-index: 10000;">
+    <div id="decideView" class="decideViewSheet" style="z-index: 10000;">
         <p style="font-size: 30px;">立绘款式</p>
         <!-- 预设码导入：把别人分享的预设码粘贴进来，直接还原人物和图层 -->
         <div id="decideView_preset">
@@ -707,11 +709,14 @@
         <input type="file" accept="*/*" id="input_customSpritePsd" style="display: none;" />
     </div>
 
-    <!-- 立绘管理：查看已安装的本地立绘，并卸载（删除本地数据） -->
+    <!-- 立绘管理：列出内置立绘和本地导入的立绘，每个都能打开立绘调整；本地立绘可以卸载（删除本地数据） -->
     <div id="localSpriteView_backGround" onclick="hideLocalSpriteView()"></div>
     <div id="localSpriteView">
-        <h2>立绘管理</h2>
-        <p id="localSpriteView_hint">正在读取已安装的本地立绘...</p>
+        <div class="localSpriteTitleRow">
+            <h2>立绘管理</h2>
+            <button class="lipHelpButton" type="button" onclick="showLocalSpriteHelp()" aria-label="立绘管理说明">?</button>
+        </div>
+        <p id="localSpriteView_hint">正在读取立绘列表...</p>
         <div id="localSpriteView_list"></div>
         <div class="localSpriteView_buttons">
             <button type="button" id="button_customSpriteImport" onclick="zseOpenCustomPsdPicker()" style="padding: 10px 20px; margin-right: 10px; border: 1px solid var(--color-primary); border-radius: 5px; background-color: #ffffff; color: var(--color-primary); font-family: inherit; font-size: 14px; white-space: nowrap; cursor: pointer;">导入自定义立绘 PSD</button>
@@ -771,11 +776,20 @@
 
 <script src="rowList.js"></script>
 <script src="dialog.js"></script>
+<script src="loading.js"></script>
 <script src="scrpit.js"></script>
 <script src="tip.js"></script>
 <script src="ag-psd.js"></script>
 <script src="decideView.js"></script>
 <script src="res/js/zse-custom-sprite.js"></script>
+<!-- 互斥逻辑：执行引擎 / 本机存储 / 编辑器界面各管一块 -->
+<script src="res/js/zse-mutex-engine.js"></script>
+<script src="res/js/zse-mutex-store.js"></script>
+<script src="res/js/zse-mutex-blueprint.js"></script>
+<script src="res/js/zse-mutex-blueprint-ui.js"></script>
+<script src="res/js/zse-mutex-editor.js"></script>
+<script src="res/js/zse-sprite-adjust.js"></script>
+<script src="res/js/zse-sprite-manager.js"></script>
 <script src="checkUpdate.js"></script>
 <script src="dialog_mode.js"></script>
 <script src="lipSync.js"></script>

@@ -432,7 +432,10 @@ function lipRefreshStatic() {
                 x: item.x,
                 y: item.y,
                 width: item.width,
-                height: item.height
+                height: item.height,
+                opacity: item.opacity,
+                rotation: item.rotation,
+                flipX: item.flipX
             });
         }
     }
@@ -628,7 +631,25 @@ function lipDrawScene(ctx, w, h, openness, bgColor, timeSec) {
         else {
             var img = lipImgCache[op.img];
             if (!img) { continue; }
-            ctx.drawImage(img, op.x * sx, op.y * sy, op.width * sx, op.height * sy);
+            // 元素透明度：旧片段快照里没有 opacity 字段，按完全不透明处理~
+            var opAlpha = (typeof op.opacity === "number" && isFinite(op.opacity))
+                ? Math.max(0, Math.min(1, op.opacity)) : 1;
+            // 旋转和水平翻转：旧片段快照里没有这两个字段，按原样画~
+            var opRot = (typeof op.rotation === "number" && isFinite(op.rotation)) ? op.rotation : 0;
+            var opFlipX = !!op.flipX;
+            if (opRot || opFlipX) {
+                ctx.save();
+                ctx.globalAlpha = opAlpha;
+                ctx.translate((op.x + op.width / 2) * sx, (op.y + op.height / 2) * sy);
+                if (opRot) { ctx.rotate(opRot * Math.PI / 180); }
+                if (opFlipX) { ctx.scale(-1, 1); }
+                ctx.drawImage(img, -op.width * sx / 2, -op.height * sy / 2, op.width * sx, op.height * sy);
+                ctx.restore();
+            } else {
+                ctx.globalAlpha = opAlpha;
+                ctx.drawImage(img, op.x * sx, op.y * sy, op.width * sx, op.height * sy);
+                ctx.globalAlpha = 1;
+            }
         }
     }
     ctx.restore();
@@ -734,7 +755,10 @@ function lipCaptureRegionOps() {
                 x: item.x,
                 y: item.y,
                 width: item.width,
-                height: item.height
+                height: item.height,
+                opacity: item.opacity,
+                rotation: item.rotation,
+                flipX: item.flipX
             });
         }
     }
@@ -1631,6 +1655,7 @@ function lipLoadFile(file) {
     document.getElementById("text_lipAudioName").textContent = file.name;
     document.getElementById("text_lipAudioName").title = file.name;
     lipSetStatus("正在读取音频...");
+    showLoading("正在读取音频...");
 
     var audio = lipGetAudioEl();
     if (lipState.objectUrl) {
@@ -1646,6 +1671,7 @@ function lipLoadFile(file) {
         lipState.audioBuffer = buffer;
         lipState.duration = buffer.duration;
         lipSetStatus("正在分析口型...（" + buffer.duration.toFixed(1) + " 秒）");
+        setLoadingText("正在分析口型...（" + buffer.duration.toFixed(1) + " 秒）");
         // 分析是同步计算，先让界面刷新一下提示文字
         return lipYield().then(function () {
             if (reqId !== lipState.loadReq) { return; }
@@ -1656,12 +1682,14 @@ function lipLoadFile(file) {
             lipUpdateProgress(0);
             lipResetRegions(true); // 新音频：区间重置成一个铺满轨道的默认区间
             lipSetStatus("分析完成：" + buffer.duration.toFixed(1) + " 秒，可以播放预览了的说~");
+            hideLoading();
             tip("音频分析完成");
         });
     }).catch(function (err) {
         console.error("音频解析失败", err);
         if (reqId !== lipState.loadReq) { return; }
         lipSetStatus("音频解析失败，请换成 mp3 / wav / m4a 试试");
+        hideLoading();
         tip("音频解析失败", 3000, "#ff6b6b");
     });
 }
