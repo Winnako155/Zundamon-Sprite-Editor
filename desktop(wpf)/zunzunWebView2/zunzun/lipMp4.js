@@ -424,7 +424,9 @@
         }
         var mdat = box('mdat', [mdatData]);
 
-        return new Blob([ftyp, final.moov, mdat], { type: 'video/mp4' });
+        var blob = new Blob([ftyp, final.moov, mdat], { type: 'video/mp4' });
+        // 顺手把三段原始字节带出去：手机端保存要按段流式写盘，别为了拿字节再切一次 Blob
+        return { blob: blob, parts: [ftyp, final.moov, mdat] };
     }
 
     // ---------------- 编码驱动 ----------------
@@ -754,14 +756,15 @@
 
         report(1, 'MP4 已生成');
         return {
-            blob: blob,
+            blob: blob.blob,
+            parts: blob.parts,
             frames: vSamples.length,
             width: width,
             height: height,
             hasAudio: hasAudio,
             codec: codec,
             ms: Math.round(performance.now() - started),
-            bytes: blob.size
+            bytes: blob.blob.size
         };
     }
 

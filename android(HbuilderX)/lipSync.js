@@ -2513,6 +2513,201 @@ function lipSaveBlobToAlbum(blob, filename, onDone, onFail) {
     });
 }
 
+// ===== 手机端快存通道（MP4 用）=====
+// 上面那条老路：整个 Blob → 一个几 MB 的 base64 字符串 → 再按 2/8 KB 一段过桥解码。
+// 两个坑：字符串本身就占内存（小内存机器上会反复 GC），而且一段 2KB 意味着几千次桥调用。
+// 这里换法：编码结果本来就是几段 Uint8Array，那就一段 96KB 地转 base64、解码、写盘，
+// 每次桥调用搬的东西大 48 倍，桥往返次数少两三个数量级；写盘边写边让出主线程，进度条也能动。
+function lipBytesToBase64(bytes, start, end) {
+    var s = "";
+    var STEP = 8192; // fromCharCode 一次别塞太长的参数表，8000 左右稳
+    for (var i = start; i < end; i += STEP) {
+        var seg = bytes.subarray(i, Math.min(end, i + STEP));
+        s += String.fromCharCode.apply(null, seg);
+    }
+    return btoa(s);
+}
+
+// parts: Uint8Array 数组；返回 true 表示已接管本次保存
+function lipSaveMp4PartsFast(parts, filename, onDone, onFail) {
+    if (typeof plus === "undefined" || !plus.io || !plus.android) {
+        return false;
+    }
+    var segs = [];
+    var total = 0;
+    for (var i = 0; i < parts.length; i++) {
+        var p = parts[i];
+        if (p && p.length) { segs.push({ buf: p, at: 0 }); total += p.length; }
+    }
+    if (!segs.length) { return false; }
+
+    var tStart = Date.now();
+    var CHUNK = 96 * 1024;   // 单次过桥的数据量，约 128K 个 base64 字符
+    var MIN_CHUNK = 2 * 1024;
+    var FileOutputStream = null;
+    var B64 = null;
+    var out = null;
+    var written = 0;
+    var attempts = 0;
+
+    function fail(stage, err) {
+        try { if (out) { out.close(); } } catch (e0) { }
+        out = null;
+        var msg = stage + (err ? "：" + lipErrText(err) : "");
+        console.error("[lipExport] 快存失败：" + msg);
+        lipHideSaveProgress();
+        if (onFail) { onFail(msg); }
+    }
+
+    console.log("[lipExport] 快存开始：" + filename + "，" + total + " 字节，"
+        + segs.length + " 段，单片 " + CHUNK + " 字节");
+
+    lipShowSaveProgress();
+    lipSetSaveProgress(8);
+    lipSetExportStatus("正在保存...");
+
+    var rootConst = plus.io.PUBLIC_DOWNLOADS || plus.io.PRIVATE_DOC || "_downloads";
+    var fallbackConst = (plus.io.PRIVATE_DOC && rootConst !== plus.io.PRIVATE_DOC) ? plus.io.PRIVATE_DOC : null;
+    var name = lipUniqueFileName(filename);
+
+    function openRoot(rc, fb) {
+        plus.io.requestFileSystem(rc, function (fs) {
+            fs.root.getFile(name, { create: true }, function (entry) {
+                var abs = lipEntryAbsPath(entry);
+                if (!abs) { fail("无法推导绝对路径", null); return; }
+                startWrite(entry, abs);
+            }, function (err) { fail("创建文件失败", err); });
+        }, function (err) {
+            if (fb) { openRoot(fb, null); return; }
+            fail("打开文件系统失败", err);
+        });
+    }
+
+    function startWrite(entry, absPath) {
+        try {
+            FileOutputStream = plus.android.importClass("java.io.FileOutputStream");
+            B64 = plus.android.importClass("android.util.Base64");
+            out = new FileOutputStream(absPath);
+        } catch (e1) {
+            fail("打开写入流失败", e1);
+            return;
+        }
+        writeNext(entry, absPath);
+    }
+
+    // 一次写一个 seg 的一段；写完换下一段，全部写完再校验长度
+    function writeNext(entry, absPath) {
+        if (written >= total) {
+            finishWrite(entry, absPath);
+            return;
+        }
+        var segIdx = 0;
+        while (segIdx < segs.length && segs[segIdx].at >= segs[segIdx].buf.length) { segIdx++; }
+        var seg = segs[segIdx];
+        var segStart = seg.at;
+        var end = Math.min(seg.buf.length, seg.at + CHUNK);
+        var b64 = lipBytesToBase64(seg.buf, seg.at, end);
+        var bytes;
+        try {
+            bytes = B64.decode(b64, 0); // flags=0：每段各自带自己的补齐，段之间不用对齐
+            out.write(bytes);
+        } catch (e) {
+            // 桥扛不住这么大的字符串 / 内存不够：折半重来，同一位置，不丢数据
+            if (CHUNK > MIN_CHUNK) {
+                CHUNK = Math.max(MIN_CHUNK, Math.floor(CHUNK / 2) - (Math.floor(CHUNK / 2) % 3));
+                attempts++;
+                console.warn("[lipExport] 快存单片降到 " + CHUNK + " 字节后重试（" + lipErrText(e) + "）");
+                writeNext(entry, absPath);
+                return;
+            }
+            fail("写盘失败", e);
+            return;
+        }
+        seg.at = end;
+        written += end - segStart;
+        lipSetSaveProgress(8 + Math.round(written / total * 80));
+        lipSetExportStatus("正在保存 " + Math.round(written / total * 100) + "%");
+        setTimeout(function () { writeNext(entry, absPath); }, 0);
+    }
+
+    function finishWrite(entry, absPath) {
+        try { out.flush(); out.close(); } catch (e1) { }
+        out = null;
+        var writeMs = Date.now() - tStart;
+        var len = -1;
+        try {
+            var File = plus.android.importClass("java.io.File");
+            len = Number(new File(absPath).length());
+        } catch (e2) { }
+        if (len >= 0 && Math.abs(len - total) > 8) {
+            fail("文件长度不对（实际 " + len + "，应为 " + total + "）", null);
+            return;
+        }
+        console.log("[lipExport] 快存写盘完成：" + len + " 字节，耗时 " + writeMs
+            + " ms，单片 " + CHUNK + " 字节，降级次数 " + attempts);
+        lipSetSaveProgress(90);
+        lipSetExportStatus("正在存入相册...");
+        var galleryStart = Date.now();
+        var localUrl = entry.toLocalURL();
+        plus.gallery.save(localUrl, function () {
+            console.log("[lipExport] 快存完成：写盘 " + writeMs + " ms，相册 "
+                + (Date.now() - galleryStart) + " ms，总计 " + (Date.now() - tStart) + " ms");
+            lipSetSaveProgress(100);
+            lipSetExportStatus("保存完成");
+            setTimeout(function () { lipHideSaveProgress(); }, 500);
+            tip("已保存到相册", 3000);
+            if (onDone) { onDone(); }
+        }, function (err) {
+            if (absPath && absPath !== localUrl) {
+                plus.gallery.save(absPath, function () {
+                    lipSetSaveProgress(100);
+                    lipSetExportStatus("保存完成");
+                    setTimeout(function () { lipHideSaveProgress(); }, 500);
+                    tip("已保存到相册", 3000);
+                    if (onDone) { onDone(); }
+                }, function (err2) {
+                    fail("相册保存失败（文件在 " + absPath + "）", err2);
+                });
+                return;
+            }
+            fail("相册保存失败（文件在 " + absPath + "）", err);
+        });
+    }
+
+    openRoot(rootConst, fallbackConst);
+    return true;
+}
+
+// 控制台里手动跑一下，量一下这台手机的过桥甜点：lipSaveBench(4) 写 4MB 随机数据
+window.lipSaveBench = function (mb) {
+    var size = Math.max(1, Math.round(mb || 2)) * 1024 * 1024;
+    var buf = new Uint8Array(size);
+    for (var i = 0; i < size; i += 4096) { buf[i] = (i * 31) & 0xFF; }
+    var sizes = [262144, 131072, 65536, 32768, 8192, 2048];
+    var idx = 0;
+    function run() {
+        if (idx >= sizes.length) { console.log("[bench] 结束"); return; }
+        var chunk = sizes[idx++];
+        var t0 = Date.now();
+        var pos = 0, ok = true, msg = "";
+        try {
+            var FO = plus.android.importClass("java.io.FileOutputStream");
+            var B = plus.android.importClass("android.util.Base64");
+            var out = new FO("/sdcard/zse-bench.tmp");
+            while (pos < size) {
+                var end = Math.min(size, pos + chunk);
+                out.write(B.decode(lipBytesToBase64(buf, pos, end), 0));
+                pos = end;
+            }
+            out.flush(); out.close();
+        } catch (e) { ok = false; msg = lipErrText(e); }
+        var ms = Date.now() - t0;
+        console.log("[bench] 单片 " + chunk + " 字节：" + (ok ? ms + " ms（" + (size / 1024 / ms).toFixed(0) + " KB/ms）" : "失败 " + msg));
+        setTimeout(run, 30);
+    }
+    run();
+};
+
 // 找调色板里最接近的颜色
 function lipNearestColor(palette, r, g, b) {
     var best = 0;
@@ -3204,12 +3399,23 @@ function lipExportMp4Offline() {
             var secs = (res.ms / 1000).toFixed(1);
             var speed = res.ms > 0 ? (lipState.duration / (res.ms / 1000)).toFixed(1) : "-";
             lipSetExportStatus("MP4 已生成（" + res.frames + " 帧，用时 " + secs + " 秒，约 " + speed + "× 实时），正在保存...");
-            lipDownloadBlob(res.blob, lipSafeFileName() + "_蓝底对口型.mp4", function () {
-                lipSetExportStatus("MP4 导出完成（" + res.frames + " 帧 / " + secs + " 秒 / " + res.width + "x" + res.height + "）");
+            var mp4Name = lipSafeFileName() + "_蓝底对口型.mp4";
+            var okText = "MP4 导出完成（" + res.frames + " 帧 / " + secs + " 秒 / " + res.width + "x" + res.height + "）";
+            function onSaved() {
+                lipSetExportStatus(okText);
                 tip("MP4 导出完成");
-            }, function (msg) {
+            }
+            function onSaveFail(msg) {
                 lipSetExportStatus("视频保存失败：" + msg);
-            });
+            }
+            // 手机端优先走快存：分段流式写盘，不生成整包 base64；不支持或出错再退回老路
+            if (res.parts && lipSaveMp4PartsFast(res.parts, mp4Name, onSaved, function (msg) {
+                console.warn("[lipExport] 快存没成，退回整包保存：" + msg);
+                lipSaveBlobToAlbum(res.blob, mp4Name, onSaved, onSaveFail);
+            })) {
+                return;
+            }
+            lipDownloadBlob(res.blob, mp4Name, onSaved, onSaveFail);
         });
     }).catch(function (err) {
         lipState.exporting = false;
@@ -3674,9 +3880,8 @@ var lipHelpTexts = {
                     + "帧数也精确；电脑端推荐直接用「MP4输出」。";
             }
             return common
-                + "朗读对口型的 MP4 也是离线编码，出片很快；慢的不是编码，而是手机端保存："
-                + "成品要先转 base64 再经桥接写盘，几 MB 也要一会儿，写入期间界面会无响应。\n"
-                + "只想快速留个记录的话，「手动录屏」配合手机自带录屏仍然更省事。";
+                + "朗读对口型的 MP4 是离线编码，出片很快；保存也改成了分段直写，几 MB 一般一两秒写完，进度条会动。\n"
+                + "要是手机存储本身慢，那就只能等它写完。";
         }
     },
     presetRegion: {
