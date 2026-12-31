@@ -389,10 +389,10 @@
         <div class="lipExportContent">
             <!-- 对口型模式：GIF / MP4 导出选项 -->
             <div id="exportLipOptions">
-                <!-- 导出格式：透明 GIF（不推荐）/ MP4输出（不推荐）/ 手动录屏（仅手机端） -->
+                <!-- 导出格式：透明 GIF（不推荐）/ MP4输出（离线编码，推荐）/ 手动录屏（仅手机端） -->
                 <div class="lipExportTabs">
                     <button id="button_lipExportTabGif" class="lipExportTab" onclick="lipSelectExportKind('gif')">透明 GIF<span class="lipExportTabNote">不推荐</span></button>
-                    <button id="button_lipExportTabMp4" class="lipExportTab" onclick="lipSelectExportKind('mp4')">MP4输出<span class="lipExportTabNote">不推荐</span></button>
+                    <button id="button_lipExportTabMp4" class="lipExportTab" onclick="lipSelectExportKind('mp4')">MP4输出<span class="lipExportTabNote">推荐</span></button>
                     <button id="button_lipExportTabManual" class="lipExportTab" onclick="lipSelectExportKind('manual')">手动录屏</button>
                 </div>
                 <div class="lipExportRow" id="lipExportSizeRow">
@@ -731,6 +731,7 @@
 <script src="checkUpdate.js"></script>
 <script src="dialog_mode.js"></script>
 <script src="lipSync.js"></script>
+<script src="lipMp4.js"></script>
 <script src="splitter.js"></script>
 <script>
     checkUpdate();
