@@ -61,6 +61,12 @@ export class Engine {
       bypassCSP: true,
     });
 
+    // 界面文案是多语言的，默认按浏览器语言（无头浏览器是 en-US）切英文，
+    // 而 CLI 下面一堆按中文标签找元素的逻辑；先把语言钉成简体中文再进页面
+    await context.addInitScript(() => {
+      try { localStorage.setItem("lipLanguage", "zh-CN"); } catch (e) { }
+    });
+
     this.page = await context.newPage();
     this.page.setDefaultTimeout(this.opts.timeout);
     this.page.on("pageerror", (e) => this.pageErrors.push(e.message));

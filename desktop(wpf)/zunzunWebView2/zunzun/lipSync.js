@@ -2142,7 +2142,7 @@ function lipShowExportView() {
         var codeEl = document.getElementById("text_exportPresetCode");
         if (codeEl) {
             var code = buildCurrentPresetCode();
-            codeEl.value = code || "请先选择立绘";
+            codeEl.value = code || (window.lipT ? lipT("请先选择立绘") : "请先选择立绘");
         }
     }
     // 默认选中：手机端「手动录屏」，桌面端「MP4输出」
