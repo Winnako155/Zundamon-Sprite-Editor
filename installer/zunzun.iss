@@ -43,11 +43,10 @@
 #define WebView2SetupName "MicrosoftEdgeWebview2Setup.exe"
 #define DotNetSetupName "NDP472-KB4054530-x86-x64-AllOS-ENU.exe"
 
-; 有没有带 redist 只能在编译期判断：[Files] 是把这两个文件「编进 setup.exe」，
+; 有没有带 redist 不看 {src}：[Files] 是把这两个文件「编进 setup.exe」，
 ; 装的时候才解到 {tmp}，所以运行期 {src}\redist 是空的，靠它判断永远得到「没带」。
-; ISPP 的 FileExists 在编译时就看得到 redist 目录，用 #if 直接决定 [Code] 里写哪一句
-; （不能把 FileExists 的结果当值吐进 Pascal：它吐出来的是 0/1，`Result := (0) or ...`
-;  在 Pascal Script 里类型不对，编译期就报 Syntax error）
+; 这里直接看 {tmp}：带了就会解出来、没带就不会（[Files] 那条有 skipifsourcedoesntexist），
+; [Files] 的复制发生在 [Run] 之前，所以这个判断在 [Run] 的时刻已经准确。
 
 [Setup]
 ; AppId 一旦发布就不要再改，否则新版本会被当成另一个软件重复安装
@@ -237,25 +236,16 @@ begin
 end;
 
 { ---------- 是否带了 redist 安装器 ---------- }
-{ 带没带 redist 由文件头的 #if 在编译期决定（见上面的注释）；
-  {tmp} 那半句是兜底：万一以后改成装的时候从 {src}\redist 拷，也能认出来 }
+{ 带没带 redist 就看 {tmp} 里有没有解出来的安装器（见文件头的注释） }
 
 function BundledWebView2: Boolean;
 begin
-#if FileExists(AddBackslash(SourcePath) + 'redist\' + WebView2SetupName)
-  Result := True;
-#else
   Result := FileExists(ExpandConstant('{tmp}\{#WebView2SetupName}'));
-#endif
 end;
 
 function BundledDotNet: Boolean;
 begin
-#if FileExists(AddBackslash(SourcePath) + 'redist\' + DotNetSetupName)
-  Result := True;
-#else
   Result := FileExists(ExpandConstant('{tmp}\{#DotNetSetupName}'));
-#endif
 end;
 
 { [Files] / [Run] 的 Check 只看到"缺不缺"，[Run] 里还要确认 redist 真的在 }
