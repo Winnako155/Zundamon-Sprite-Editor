@@ -47,6 +47,8 @@ msbuild "desktop(wpf)\zunzunWebView2\zunzunWebView2.csproj" /p:Configuration=Rel
 
 **装到当前用户目录，不要管理员权限。** 桌面端启动时会去仓库查 `zunzun` 资源目录有没有更新，有更新就把 `<安装目录>\zunzun` 整包替换掉（`debug_WelcomePage.xaml.cs`）。程序要往自己的安装目录里写文件，所以安装位置固定是 `%LocalAppData%\Programs\ZundamonSpriteEditor`。装进 Program Files 的话自更新会一直失败，向导里选到那里会直接弹提示拦住。
 
+**有一步许可协议。** 向导第二页（`wpLicense`）显示仓库根的 `LICENSE`（GPL-3.0 原文），必须选「我接受」才能继续，选「我不接受」直接退出。正文在编译时被压进安装包，不用在 `zunzun.iss` 旁边另放副本；同一份文件还会装成 `%安装目录%\LICENSE.txt`，符合 GPL-3.0 分发二进制时随附协议原文的要求。Inno Setup 只支持一个 `LicenseFile`、不随 `[Languages]` 切语言，所以中英日界面下显示的都是这份英文原文——协议文本本身不做翻译。静默安装（`/SILENT`、`/VERYSILENT`）不显示协议页，这是 Inno 的固定行为。
+
 **运行时检测。** 装之前检查两样：
 
 - **WebView2 Runtime** — 查 `HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-...}`、32 位视图和 `HKCU` 三处的 `pv`
@@ -69,7 +71,7 @@ msbuild "desktop(wpf)\zunzunWebView2\zunzunWebView2.csproj" /p:Configuration=Rel
 
 ## 已知限制
 
-- 脚本在 Linux 上写的，**没在真机 Windows 上编译验证过**，第一次跑请留意 ISCC 报错。Inno Setup 7 的 64 位编译器默认仍产出 32 位安装包，脚本里又显式钉了 `SetupArchitecture=x86`，所以不必担心编译器版本影响产物。
-- `ChineseSimplified.isl` 是 Inno Setup 官方自带的语言文件（6、7 都带）；如果你的编译器里没有（老版本、精简版），删掉 `[Languages]` 里那一行即可，其余不受影响。
+- 脚本在 Linux 上写的。**已实测**：wine 10 + Inno Setup 7.1.1 能编出可用安装包（约 40 s / 101 MB），静默安装、卸载都跑通（装 1802 个文件、卸完 0 残留、HKCU 卸载登记正确）。**没实测的**：交互向导（三语界面、协议页勾选、选到 Program Files 的拦截提示）、`redist/` 带运行时的分支、装完程序能不能正常启动——wine 里没有 .NET Framework，桌面端跑不起来，这几项要在真 Windows 上看一眼。
+- 三语界面对应的 `ChineseSimplified.isl` / `Japanese.isl` 是 Inno Setup 官方自带的语言文件（6、7 都带）；如果你的编译器里没有（老版本、精简版），删掉 `[Languages]` 里那一行即可，其余不受影响。
 - 安装包只处理**程序本体**：`zunzun` 网页资源的后续更新靠程序自己的自更新，不通过安装包。
 - 没有签名。Windows SmartScreen 会拦一下「未知发布者」，要消掉得买代码签名证书。

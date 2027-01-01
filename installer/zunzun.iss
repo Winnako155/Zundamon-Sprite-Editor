@@ -18,6 +18,11 @@
 #define MyAppURL "https://github.com/Winnako155/Zundamon-Sprite-Editor"
 #define MyAppExeName "zunzunWebView2.exe"
 
+; 许可协议：仓库根的 LICENSE（GPL-3.0 原文）。安装向导第二页就是这个协议页，
+; 必须勾「我接受」才能继续。Inno Setup 只支持一个 LicenseFile、不随 [Languages]
+; 切语言，所以中英日哪个界面显示的都是这份英文原文；译文不放进来，避免改动协议文本。
+#define MyLicenseFile "..\LICENSE"
+
 ; 版本号默认取桌面端 AssemblyInfo.cs 里的 AssemblyVersion，可由 build-installer.ps1
 ; 用 /DMyAppVersion=x.y.z 覆盖（Build 脚本会自动读，不用手改这里）
 #ifndef MyAppVersion
@@ -60,6 +65,11 @@ VersionInfoProductName={#MyAppNameEn}
 DefaultDirName={localappdata}\Programs\ZundamonSpriteEditor
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
+; 许可协议页（wpLicense）：正文在编译时被压进安装包，运行时不需要旁边带 LICENSE；
+; 用户必须选「我接受」才能继续，选「我不接受」向导直接退出。
+; 静默安装（/SILENT、/VERYSILENT）不显示协议页，这是 Inno 的固定行为。
+LicenseFile={#MyLicenseFile}
+; 界面上「接受/不接受」这段标签本身由 ISL 语言文件翻译，跟上面三种语言一致
 ; 装到用户目录 + 不需要管理员，跟上面说的自更新写权限是配套的
 PrivilegesRequired=lowest
 ; WebView2 运行时与 .NET Framework 4.7.2 都要求 Win7 SP1 以上
@@ -117,6 +127,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 ; 桌面端 Release 输出：exe、WebView2 的 dll、ico、以及整份 zunzun 网页资源
 Source: "{#MySourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; GPL-3.0 要求分发二进制时随附协议原文，装一份到安装目录（桌面端顺手也换成 .txt）
+Source: "{#MyLicenseFile}"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 ; 运行时安装包（放 redist\ 下才带；没有就跳过，不影响编译）
 Source: "redist\{#WebView2SetupName}"; DestDir: "{tmp}"; Flags: deleteafterinstall skipifsourcedoesntexist; Check: NeedWebView2()
 Source: "redist\{#DotNetSetupName}"; DestDir: "{tmp}"; Flags: deleteafterinstall skipifsourcedoesntexist; Check: NeedDotNet()
