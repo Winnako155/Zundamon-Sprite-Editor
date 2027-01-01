@@ -143,6 +143,22 @@ async function main() {
     assert.ok(frames.frames.every((u) => u.startsWith("data:image/png;base64,")), "存在不是 PNG 的序列帧");
     ok(`PNG 序列帧 ${frames.count} 张`);
 
+    // 4c) MP4 编码方式：能选「实时录制」，且该模式不先探测 WebCodecs
+    const modeInfo = await engine.mp4EncoderMode();
+    assert.ok(modeInfo.exists, "导出面板里没有「编码方式」下拉");
+    assert.deepEqual(modeInfo.options, ["auto", "offline", "record"], `编码方式选项不对：${modeInfo.options.join("/")}`);
+    const recMode = await engine.mp4EncoderMode("record");
+    assert.equal(recMode.mode, "record", "选「实时录制」后 lipGetMp4Mode() 没对应上");
+    assert.equal(recMode.hint.length, 1, `提示应只显示一条，实际 ${recMode.hint.length} 条`);
+    const autoDispatch = await engine.probeMp4Dispatch("auto");
+    assert.equal(autoDispatch.probed, true, "auto 模式应该先探测编码能力");
+    assert.equal(autoDispatch.recorded, false, "auto 模式在探测阶段就把录制跑起来了");
+    const recDispatch = await engine.probeMp4Dispatch("record");
+    assert.equal(recDispatch.recorded, true, "record 模式没有直接走实时录制");
+    assert.equal(recDispatch.probed, false, "record 模式仍然先探测了 WebCodecs");
+    await engine.mp4EncoderMode("auto"); // 复位，别影响后面的用例
+    ok("MP4 编码方式可选，实时录制不探测");
+
     // 5) 自动眨眼（BETA）：开 / 关各出一版，瞳孔区域应有若干帧不同，且同参数可复现
     await engine.loadActor(ACTOR);
     const blinkAudio = makeWav(4);

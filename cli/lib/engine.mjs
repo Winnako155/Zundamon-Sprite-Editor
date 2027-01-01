@@ -396,6 +396,69 @@ export class Engine {
     }, sets);
   }
 
+  /**
+   * MP4 编码方式（导出面板的「编码方式」下拉）：读可选值、当前值、提示显隐。
+   * 传 mode 时顺便切换一次，方便测试与诊断；页面不在朗读模式时返回 { exists: false }。
+   */
+  async mp4EncoderMode(mode) {
+    return this.page.evaluate((m) => {
+      const sel = document.getElementById("input_lipMp4Mode");
+      if (!sel) { return { exists: false }; }
+      if (m) {
+        sel.value = m;
+        if (typeof window.lipSelectMp4Mode === "function") window.lipSelectMp4Mode();
+      }
+      const row = document.getElementById("lipExportModeRow");
+      const hint = document.getElementById("hint_lipExportMode");
+      const shown = hint
+        ? Array.from(hint.querySelectorAll("[data-mode-hint]")).filter(
+            (s) => getComputedStyle(s).display !== "none"
+          ).map((s) => s.textContent)
+        : [];
+      return {
+        exists: true,
+        value: sel.value,
+        options: Array.from(sel.options).map((o) => o.value),
+        labels: Array.from(sel.options).map((o) => o.textContent),
+        mode: typeof window.lipGetMp4Mode === "function" ? window.lipGetMp4Mode() : null,
+        rowVisible: row ? getComputedStyle(row).display !== "none" : false,
+        hint: shown,
+      };
+    }, mode || null);
+  }
+
+  /**
+   * 模拟一次 MP4 分发，回报实际走到哪条路：探测（离线编码）还是实时录制。
+   * 两条路都打桩，不产生真正的编码开销，用来证明「实时录制」不先探测 WebCodecs。
+   */
+  async probeMp4Dispatch(mode) {
+    return this.page.evaluate((m) => {
+      const sel = document.getElementById("input_lipMp4Mode");
+      if (!sel || typeof window.lipExportMp4 !== "function") { return { exists: false }; }
+      const backup = { probe: window.lipMp4Probe, rec: window.lipExportMp4ByRecording };
+      const flags = { probed: false, recorded: false };
+      window.lipMp4Probe = () => { flags.probed = true; throw new Error("probe should not run"); };
+      window.lipExportMp4ByRecording = () => { flags.recorded = true; };
+      const prevMode = sel.value;
+      const prevEnvelope = window.lipState.envelope;
+      sel.value = m;
+      window.lipState.exporting = false;
+      window.lipState.staticReady = true;
+      if (!window.lipState.envelope) window.lipState.envelope = { duration: 1 };
+      try {
+        window.lipExportMp4();
+      } catch (e) {
+        flags.error = String((e && e.message) || e);
+      } finally {
+        window.lipMp4Probe = backup.probe;
+        window.lipExportMp4ByRecording = backup.rec;
+        window.lipState.envelope = prevEnvelope;
+        sel.value = prevMode;
+      }
+      return { exists: true, mode: m, probed: flags.probed, recorded: flags.recorded, error: flags.error || null };
+    }, mode);
+  }
+
   /** 读当前勾选状态 → 面板结构 */
   async parts() {
     return this.page.evaluate(() => {
