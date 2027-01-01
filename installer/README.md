@@ -55,6 +55,8 @@ msbuild "desktop(wpf)\zunzunWebView2\zunzunWebView2.csproj" /p:Configuration=Rel
 
 **欢迎页的文案是改过的。** 默认那句「欢迎使用…安装向导」没说清装到哪、要不要管理员、缺什么运行时，所以用 `CurPageChanged` 把 `WelcomeLabel1/2` 换成三种语言各一段说明（`[CustomMessages]` 里的 `WelcomeTitle` / `WelcomeDesc`）。静默安装不显示这一页。
 
+注意 Inno 6 起欢迎页**默认是关的**（`DisableWelcomePage` 默认 `yes`），脚本里显式写了 `DisableWelcomePage=no`，不然上面那张大图和这段文案都不会出现。
+
 **运行时检测。** 装之前检查两样：
 
 - **WebView2 Runtime** — 查 `HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-...}`、32 位视图和 `HKCU` 三处的 `pv`
