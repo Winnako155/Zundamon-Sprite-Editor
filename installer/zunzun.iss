@@ -203,12 +203,18 @@ begin
   Result := True;
   if not DotNetInstalled and not BundledDotNet then
   begin
-    if MsgBox(ExpandConstant('{cm:MissingDotNet}'), mbConfirmation, MB_YESNO) = IDNO then
+    { 静默安装（/SILENT、/VERYSILENT）时不能弹窗，否则无人值守的流程会被挂在这里；
+      改成只写日志，事后翻安装日志就能看到 }
+    if WizardSilent then
+      Log('未检测到 .NET Framework 4.7.2+，安装包也没带离线安装器；静默安装继续，但程序启动会失败，需要手动装')
+    else if MsgBox(ExpandConstant('{cm:MissingDotNet}'), mbConfirmation, MB_YESNO) = IDNO then
       Result := False;
   end;
   if Result and not WebView2Installed and not BundledWebView2 then
   begin
-    if MsgBox(ExpandConstant('{cm:MissingRuntime}'), mbConfirmation, MB_YESNO) = IDNO then
+    if WizardSilent then
+      Log('未检测到 WebView2 运行时，安装包也没带安装器；静默安装继续，但程序启动会失败，需要手动装')
+    else if MsgBox(ExpandConstant('{cm:MissingRuntime}'), mbConfirmation, MB_YESNO) = IDNO then
       Result := False;
   end;
 end;
