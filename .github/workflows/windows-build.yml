@@ -55,13 +55,26 @@ jobs:
           & $env:NUGET restore "desktop(wpf)\zunzunWebView2.sln" -NonInteractive
           if ($LASTEXITCODE -ne 0) { throw "nuget restore 失败（退出码 $LASTEXITCODE）" }
 
+      - name: 定位 MSBuild
+        shell: pwsh
+        run: |
+          # msbuild.exe 不在 PATH 上，得用 vswhere 从 VS 安装目录里找
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          if (-not (Test-Path $vswhere)) { throw "没有 vswhere：$vswhere" }
+          $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild `
+            -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+          if (-not $msbuild) { throw '找不到 MSBuild.exe' }
+          "MSBUILD=$msbuild" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "用 $msbuild"
+
       - name: MSBuild（Release / AnyCPU）
         shell: pwsh
         run: |
           # 必须写 AnyCPU（不带空格）：老式 csproj 里条件是 'Release|AnyCPU'，
           # 传解决方案里显示的 "Any CPU" 匹配不上，会报 OutputPath 没设置
-          msbuild "desktop(wpf)\zunzunWebView2\zunzunWebView2.csproj" /nologo /v:m `
+          & $env:MSBUILD "desktop(wpf)\zunzunWebView2\zunzunWebView2.csproj" /nologo /v:m `
             /p:Configuration=Release /p:Platform=AnyCPU
+          if ($LASTEXITCODE -ne 0) { throw "MSBuild 失败（退出码 $LASTEXITCODE）" }
 
       - name: 校验产出
         shell: pwsh
