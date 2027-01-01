@@ -238,6 +238,42 @@
                 </label>
                 <button class="lipHelpButton" type="button" onclick="showActorHookHelp()" aria-label="自动适配人物图层说明">?</button>
             </div>
+
+            <!-- 项目文件：把立绘 / 图层勾选 / 朗读参数 / 区间样式 / 导出设置存成 .zseproj。
+                 默认不打包音频（只记文件名）；勾「连音频一起打包」时音频以 base64 内嵌，项目变成自包含单文件。
+                 自动保存用同一份格式写进浏览器本地存储，永远不含音频。 -->
+            <div class="lipSectionTitle">
+                <p>项目文件</p>
+            </div>
+            <div id="zseProjButtons" style="display: flex; flex-direction: row; align-items: center; gap: 5px; flex-wrap: wrap;">
+                <button onclick="zseProjSave(document.getElementById('input_zseProjEmbed').checked)">保存项目</button>
+                <button onclick="zseProjPickFile()">打开项目</button>
+                <button onclick="zseProjRestoreSaved()">恢复上次</button>
+                <input type="file" accept=".zseproj,application/json,text/plain" id="input_zseProjOpen" style="display: none;" />
+            </div>
+            <div class="switchRow">
+                <label class="switchLabel">
+                    <span class="switchBox" id="switchBox_zseProjEmbed">
+                        <input type="checkbox" id="input_zseProjEmbed"
+                               onchange="document.getElementById('switchBox_zseProjEmbed').classList.toggle('isOn', this.checked)" />
+                        <span class="switchTrack"></span>
+                    </span>
+                    <p>连音频一起打包</p>
+                </label>
+            </div>
+            <div class="switchRow">
+                <label class="switchLabel">
+                    <span class="switchBox isOn" id="switchBox_zseProjAuto">
+                        <input type="checkbox" id="input_zseProjAuto" checked
+                               onchange="this.closest('.switchBox').classList.toggle('isOn', this.checked); zseProjSetAutoSave(this.checked);" />
+                        <span class="switchTrack"></span>
+                    </span>
+                    <p>自动保存当前设置</p>
+                </label>
+            </div>
+            <p style="margin-top: 5px; font-size: 12px; color: var(--color-primary-dark);">项目里默认不含音频；勾「连音频一起打包」可以把音频一起塞进文件。</p>
+            <p style="margin-top: 3px; font-size: 12px; color: var(--color-primary-dark);">上次自动保存：<span id="text_zseProjAutoTime">尚未保存过</span></p>
+            <p id="text_zseProjStatus" style="margin-top: 3px; font-size: 12px; color: var(--color-primary-dark);"></p>
         </div>
 
         <div id="lipView"><!--朗读对口型设置视图（与表情包设置区同风格）-->
@@ -1085,6 +1121,7 @@
 <script src="checkUpdate.js"></script>
 <script src="dialog_mode.js"></script>
 <script src="lipSync.js"></script>
+<script src="zseProj.js"></script>
 <script src="lipMp4.js"></script>
 <script src="splitter.js"></script>
 <script src="theme.js"></script>
