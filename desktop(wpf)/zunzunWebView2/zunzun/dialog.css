@@ -34,6 +34,19 @@
         opacity: 0;
     }
 }
+/* ============================================================
+   弹窗层级（数字越大越靠上）
+   1000          立绘选择页遮罩
+   10000         立绘选择页
+   10007 / 10008 立绘调整页（zse-custom-sprite.css）
+   10009         共享遮罩（说明弹窗与模式选择弹窗共用，压住调整页、托住弹窗本体）
+   10010         说明弹窗 #dialogView
+   10012         模式选择弹窗 #dialogView_mode（dialog_mode.css）
+   10013 / 10014 确认框
+   10015         互斥元素选择弹窗（zse-mutex.css）
+   10020         右上角 tip（tip.css，pointer-events: none）
+   预览 iframe 内使用 +10000 的独立分层：20009 / 20010 / 20013 / 20014 / 20020
+   ============================================================ */
 #dialogView_backGround{
     position: absolute;
     top: 0;
@@ -41,6 +54,7 @@
     width: 100%;
     height: 100%;
     background-color: rgba(0, 0, 0, 0.5);
+    /* 与模式选择弹窗共用的遮罩：高于立绘选择页（10000）和调整页（10007 / 10008），低于所有弹窗本体 */
     z-index: 10009;
 }
 #dialogView{
@@ -59,8 +73,15 @@
     flex-direction: column;
     align-items: center;
 }
+#dialogView h2{
+    margin-bottom: 12px;
+    line-height: 1.35;
+    text-align: center;
+}
 #dialogView p{
     font-size: 20px;
+    line-height: 1.6;
+    margin-top: 0;
     margin-bottom: 20px;
     max-height: 60%;
     overflow: auto;
@@ -69,11 +90,15 @@
 /* 弹窗按钮统一用主题浅色打底、主题深色文字，悬停铺满主题色 */
 #dialogView button{
     box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     padding: 10px 20px;
     border-radius: 5px;
     border: 0;
     background-color: var(--color-primary-light);
     color: var(--color-primary-dark);
+    line-height: 1.4;
     cursor: pointer;
     margin-top: 20px;
     transition: all 0.1s ease;
@@ -93,7 +118,7 @@
     width: 100%;
     height: 100%;
     background-color: rgba(0, 0, 0, 0.5);
-    /* 确认弹窗要压在立绘调整页（10007 / 10008）和普通弹窗（10009 / 10010）上面，不然会被挡住看不到~ */
+    /* 确认弹窗要压在立绘调整页（10007 / 10008）、说明弹窗（10010）和模式弹窗（10012）上面，不然会被挡住看不到~ */
     z-index: 10013;
     display: none;
 }
@@ -117,10 +142,13 @@
 }
 #dialogView_confirm h2{
     margin-bottom: 12px;
+    line-height: 1.35;
+    text-align: center;
 }
 #dialogView_confirm p{
     font-size: 15px;
     line-height: 1.6;
+    margin-top: 0;
     margin-bottom: 20px;
     max-height: 50vh;
     overflow: auto;
@@ -137,19 +165,25 @@
 }
 /* 多选一弹窗里嵌在 #dialogView 的选项按钮：沿用 #dialogView button 的样式，只去掉多余的上边距 */
 #dialogView_choices{
+    width: 100%;
     max-height: 40vh;
     overflow-y: auto;
+    justify-content: center;
 }
 #dialogView_choices button{
     margin-top: 0;
 }
 #dialogView_confirm button{
     box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     padding: 10px 20px;
     border-radius: 5px;
     border: 0;
     background-color: var(--color-primary-light);
     color: var(--color-primary-dark);
+    line-height: 1.4;
     cursor: pointer;
     transition: all 0.1s ease;
 }
@@ -693,12 +727,17 @@
     align-items: center;
 }
 #dialogView_region h2{
-    margin-bottom: 6px;
+    margin-bottom: 12px;
+    line-height: 1.35;
+    text-align: center;
 }
 #dialogView_region .lipRegionPanelTime{
+    width: 100%;
     font-size: 13px;
+    line-height: 1.5;
     color: var(--ui-text-dim);
-    margin: 0 0 14px;
+    margin: 0 0 12px;
+    text-align: center;
 }
 #dialogView_region .lipRegionPanelStage{
     display: flex;
@@ -712,42 +751,59 @@
     align-items: center;
     gap: 8px;
     width: 100%;
+    min-height: 28px;
     margin-bottom: 10px;
     font-size: 14px;
+    line-height: 1.4;
     color: var(--ui-text);
 }
 #dialogView_region .lipRegionPanelRow > span{
     flex: 0 0 auto;
     width: 4.5em;
+    line-height: 1.4;
+    white-space: nowrap;
 }
 #dialogView_region .lipRegionPanelRow input[type="range"]{
     flex: 1;
     min-width: 0;
+    height: 24px;
     margin: 0;
+}
+#dialogView_region .lipRegionPanelRow .lipValueEdit{
+    flex: 0 0 auto;
+    height: 24px;
+    padding: 2px 6px;
+    line-height: 1.4;
 }
 #dialogView_region .lipRegionPanelValue{
     flex: 0 0 auto;
     min-width: 3.5em;
     margin: 0;
     font-size: 12px;
+    line-height: 1.4;
     color: var(--ui-text-dim);
     text-align: right;
+    white-space: nowrap;
 }
 #dialogView_region .lipRegionPanelHint{
     width: 100%;
     font-size: 12px;
-    line-height: 1.5;
+    line-height: 1.6;
     color: var(--ui-text-dim);
     margin: 0 0 12px;
     text-align: left;
 }
 #dialogView_region button{
     box-sizing: border-box;
-    padding: 8px 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 10px 20px;
     border-radius: 5px;
     border: 0;
     background-color: var(--color-primary-light);
     color: var(--color-primary-dark);
+    line-height: 1.4;
     cursor: pointer;
     transition: all 0.1s ease;
 }
@@ -763,7 +819,7 @@
     gap: 10px;
     width: 100%;
     justify-content: center;
-    margin-top: 8px;
+    margin-top: 10px;
 }
 #dialogView_region .dialogView_region_buttons button{
     flex: 1;
@@ -789,18 +845,20 @@
     flex-direction: row;
     gap: 10px;
     width: 100%;
-    margin: 2px 0 10px;
+    margin: 4px 0 12px;
 }
 #dialogView_region .lipRegionKeepCard{
     flex: 1;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
-    padding: 8px;
+    justify-content: center;
+    gap: 8px;
+    padding: 10px;
     background-color: var(--ui-surface);
     border: 1px solid var(--ui-border);
     border-radius: 8px;
+    line-height: 1.4;
     cursor: pointer;
 }
 /* 悬停用主题色描边和浅底提示，跟随当前人物主题 */
@@ -819,14 +877,17 @@
 }
 #dialogView_region .lipRegionKeepLabel{
     font-size: 12px;
+    line-height: 1.4;
     color: var(--ui-text);
 }
 /* 面板里的“交接处挤压回弹”沿用侧栏的小标题与开关样式 */
 #dialogView_region .lipSectionTitle{
     margin-top: 6px;
+    margin-bottom: 4px;
 }
 #dialogView_region .switchRow{
     width: 100%;
+    margin: 2px 0 8px;
 }
 /* 外部立绘未内置提示：素材禁止二次配布，样式跟随全局主题色 */
 #externalSpriteView_backGround{

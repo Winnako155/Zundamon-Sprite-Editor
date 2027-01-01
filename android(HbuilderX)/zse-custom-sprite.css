@@ -46,19 +46,22 @@
     display: flex;
     flex-direction: row;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     min-width: 0;
     flex: 1;
 }
 .zseAdjustTitle{
     font-size: 24px;
     font-weight: bold;
+    line-height: 1.2;
     color: var(--color-primary-dark);
     white-space: nowrap;
 }
 .zseAdjustSpriteName{
     min-width: 0;
+    padding-top: 2px;
     font-size: 13px;
+    line-height: 1.4;
     color: var(--color-primary-dark);
     opacity: 0.72;
     white-space: nowrap;
@@ -75,13 +78,17 @@
 /* 按钮沿用主题配色：白底描边，主操作铺满主题色 */
 .zseAdjustBtn{
     box-sizing: border-box;
-    padding: 6px 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 5px 14px;
     border: 1px solid var(--color-primary-border);
     border-radius: 6px;
     background-color: var(--ui-surface);
     color: var(--color-primary-dark);
     font-family: inherit;
     font-size: 13px;
+    line-height: 1.35;
     cursor: pointer;
     transition: all 0.1s ease;
     flex-shrink: 0;
@@ -114,6 +121,26 @@
     gap: 10px;
     overflow: hidden;
 }
+/* 预览页：内嵌主界面立绘编辑页的 iframe，铺满整个主区域 */
+.zsePreviewPanel{
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    border-radius: 8px;
+    overflow: hidden;
+    background-color: #ffffff;
+}
+.zsePreviewFrame{
+    flex: 1;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    border: 0;
+    display: block;
+    background-color: #ffffff;
+}
 /* 画板预览：样式对齐普通立绘编辑界面的 #canvasView（白底圆角卡片 + 居中展示） */
 .zseAdjustPreviewPane{
     flex: 0 0 clamp(180px, 30vw, 320px);
@@ -139,9 +166,13 @@
     object-fit: contain;
     border-radius: 4px;
     background-color: transparent;
-    cursor: pointer;
+    cursor: grab;
+    touch-action: none;
     user-select: none;
     -webkit-user-select: none;
+}
+.zseAdjustPreviewCanvas.isDragging{
+    cursor: grabbing;
 }
 /* 右侧配置面板：白底圆角卡片，只让分组的横向列表区域上下滚动，偏移面板固定在底部 */
 .zseAdjustPanel{
@@ -170,18 +201,21 @@
     box-sizing: border-box;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 6px;
-    padding: 6px 12px;
+    padding: 5px 12px;
     border: 1px dashed var(--color-primary);
     border-radius: 6px;
     background-color: var(--color-primary-light);
     color: var(--color-primary-dark);
     font-size: 13px;
+    line-height: 1.35;
     cursor: pointer;
     transition: all 0.1s ease;
     flex-shrink: 0;
 }
 .zseAdjustNewGroupBtn svg{
+    display: block;
     fill: none;
     stroke: currentColor;
     stroke-width: 1.8;
@@ -232,6 +266,8 @@
     flex-shrink: 0;
     min-width: 2em;
     font-size: 12px;
+    line-height: 1;
+    text-align: right;
     color: var(--color-primary-dark);
     opacity: 0.75;
 }
@@ -253,14 +289,22 @@
 }
 .zseAdjustGroupName{
     flex: 1;
+    height: 28px;
+    padding: 3px 8px;
     font-weight: bold;
+    line-height: 1.35;
 }
 /* 分组是否多选：复用项目通用滑动开关（.switchRow / .switchLabel / .switchBox / .switchTrack / .isOn），这里只收紧分组头部里的排版 */
 .zseAdjustGroupHeader .switchRow{
     margin: 0;
+    align-self: center;
+}
+.zseAdjustGroupHeader .switchLabel{
+    gap: 4px;
 }
 .zseAdjustGroupHeader .switchLabel p{
     font-size: 12px;
+    line-height: 1;
     white-space: nowrap;
     color: var(--color-primary-dark);
 }
@@ -330,10 +374,17 @@
     cursor: pointer;
     transition: all 0.1s ease;
 }
-/* 互斥演练里的「已勾选」状态：和真实素材面板一样用主题色铺满；取消后不留任何高亮残影~ */
-.zseAdjustItem.isPicked{
+/* 立绘调整页（10007 / 10008）之上各层的层级统一在 dialog.css / tip.css / zse-mutex.css 中维护，
+   这里不再用 !important 覆盖共享遮罩，避免把模式选择弹窗的遮罩抬到弹窗本体之上~ */
+
+/* 「分组与图层」页：卡片显示态可以多个同时亮，和单选聚焦互相独立~ */
+.zseAdjustItem.isShown{
     border-color: var(--color-primary);
     background-color: var(--color-primary);
+}
+.zseAdjustItem.isFocused{
+    border-color: var(--color-primary-dark);
+    box-shadow: 0 0 0 3px var(--color-primary-border);
 }
 .zseAdjustItemThumb{
     width: 72px;
@@ -345,8 +396,32 @@
 }
 .zseAdjustItemName{
     width: 100%;
+    height: 24px;
+    padding: 3px 6px;
     font-size: 12px;
+    line-height: 1.35;
     text-align: center;
+}
+/* 卡片上的「调节」按钮：点它聚焦到该元素并展开下方元素调节面板~ */
+.zseAdjustItemAdjustBtn{
+    width: 100%;
+    padding: 3px 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    font-size: 12px;
+    line-height: 1.35;
+    flex-shrink: 0;
+}
+.zseAdjustItemAdjustBtn svg{
+    display: block;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
 }
 /* 元素卡片操作按钮：前移 / 后移 / 移动分组 / 删除元素，排成两行两列刚好放进卡片宽度~ */
 .zseAdjustItemMoves{
@@ -370,7 +445,7 @@
     background-color: var(--ui-surface);
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 5px;
 }
 .zseAdjustInspectorHead{
     display: flex;
@@ -379,22 +454,27 @@
     gap: 8px;
     min-width: 0;
 }
+.zseAdjustInspectorHead .zseAdjustBtn{
+    padding: 4px 10px;
+}
 .zseAdjustInspectorTitle{
     display: flex;
     flex-direction: row;
     align-items: center;
-    gap: 5px;
+    gap: 6px;
     flex-shrink: 0;
 }
 .zseAdjustInspectorTitle p{
     font-size: 14px;
     font-weight: bold;
+    line-height: 1.3;
     color: var(--color-primary-dark);
 }
 .zseAdjustSelectedName{
     flex: 1;
     min-width: 0;
     font-size: 12px;
+    line-height: 1.4;
     color: var(--color-primary-dark);
     opacity: 0.75;
     white-space: nowrap;
@@ -410,11 +490,13 @@
 .zseAdjustOffsetRow input[type="range"]{
     flex: 1;
     min-width: 0;
+    margin: 0;
 }
 .zseAdjustOffsetLabel{
     flex-shrink: 0;
     width: 3em;
     font-size: 13px;
+    line-height: 1.4;
     color: var(--color-primary-dark);
 }
 /* 水平翻转按钮占满中间空位，翻转后用主题色高亮 */
@@ -422,12 +504,14 @@
     flex: 1;
     min-width: 0;
     padding: 4px 8px;
+    line-height: 1.35;
 }
 .zseAdjustOffsetValue{
     flex-shrink: 0;
     min-width: 4em;
     text-align: right;
     font-size: 13px;
+    line-height: 1.4;
     color: var(--color-primary-dark);
 }
 /* 竖屏 / 手机：和普通立绘编辑界面一致，预览固定在最上方，配置面板在下面滚动 */
