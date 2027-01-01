@@ -47,6 +47,8 @@
       "fps": 20,
       "width": 360,
       "sets": ["眼睛=笑眯眯"],
+      "blink": true,
+      "blink-speed": 1.5,
       "frames-dir": "out/frames/ankomon",
       "out": "安可萌-说话.gif"
     },
