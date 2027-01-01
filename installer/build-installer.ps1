@@ -1,0 +1,153 @@
+<#
+.SYNOPSIS
+    编译桌面端（zunzunWebView2）并用 Inno Setup 打出 Windows 安装包。
+
+.DESCRIPTION
+    1) nuget restore（老式 csproj + packages.config，包落在 desktop(wpf)\packages）
+    2) MSBuild 编译 Release
+    3) 从 AssemblyInfo.cs 读版本号（或用 -Version 覆盖）
+    4) ISCC 编译 installer\zunzun.iss → dist\ZundamonSpriteEditor-<版本>-setup.exe
+
+.PARAMETER Configuration
+    Debug / Release，默认 Release。Debug 打出来的包同样能装，只是体积大、带 pdb。
+
+.PARAMETER Version
+    覆盖版本号，形如 1.7.2（三段）。默认取 desktop(wpf)\zunzunWebView2\Properties\AssemblyInfo.cs。
+
+.PARAMETER SkipBuild
+    跳过 nuget restore + MSBuild，直接用现有的 bin\<Configuration> 目录打安装包。
+
+.PARAMETER Clean
+    编译前清掉 bin / obj 与 dist。
+
+.PARAMETER InnoPath
+    ISCC.exe 的路径。默认自动在 PATH、Program Files (x86)\Inno Setup 6、Program Files\Inno Setup 6 里找。
+
+.EXAMPLE
+    powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1
+
+.EXAMPLE
+    powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1 -Version 1.7.2 -Clean
+#>
+[CmdletBinding()]
+param(
+    [ValidateSet('Debug', 'Release')]
+    [string]$Configuration = 'Release',
+    [string]$Version,
+    [switch]$SkipBuild,
+    [switch]$Clean,
+    [string]$InnoPath
+)
+
+$ErrorActionPreference = 'Stop'
+
+$installerDir = $PSScriptRoot
+$root = Split-Path -Parent $installerDir
+$wpfDir = Join-Path $root 'desktop(wpf)'
+$projDir = Join-Path $wpfDir 'zunzunWebView2'
+$slnPath = Join-Path $wpfDir 'zunzunWebView2.sln'
+$csprojPath = Join-Path $projDir 'zunzunWebView2.csproj'
+$issPath = Join-Path $installerDir 'zunzun.iss'
+$outDir = Join-Path $root 'dist'
+$appExe = Join-Path $projDir ("bin\$Configuration\zunzunWebView2.exe")
+
+function Write-Step($text) { Write-Host "==> $text" -ForegroundColor Cyan }
+
+# ProgramFiles(x86) 这个环境变量名带括号，某些环境下取不到，取一次备用
+$pf32 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+if (-not $pf32) { $pf32 = [Environment]::GetEnvironmentVariable('ProgramFiles') }
+
+function Find-MSBuild {
+    if (-not $pf32) { throw ' 取不到 ProgramFiles 路径，环境异常' }
+    $vswhere = Join-Path $pf32 'Microsoft Visual Studio\Installer\vswhere.exe'
+    if (Test-Path $vswhere) {
+        $found = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild `
+            -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+        if ($found -and (Test-Path $found)) { return $found }
+    }
+    $cmd = Get-Command msbuild.exe -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    throw ' 找不到 MSBuild.exe：请装 Visual Studio（含 .NET 桌面开发）或 Build Tools，或改用 -SkipBuild'
+}
+
+function Find-NuGet {
+    $cmd = Get-Command nuget.exe -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    # 项目是 packages.config 老式工程，msbuild /t:restore 不认它，只能用 nuget.exe
+    $local = Join-Path $installerDir '.tools\nuget.exe'
+    if (-not (Test-Path $local)) {
+        Write-Step '没找到 nuget.exe，从 dist.nuget.org 下载一份到 installer\.tools\'
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $local) | Out-Null
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        Invoke-WebRequest -Uri 'https://dist.nuget.org/win-x86-commandline/latest/nuget.exe' -OutFile $local -UseBasicParsing
+    }
+    return $local
+}
+
+function Find-ISCC {
+    if ($InnoPath) {
+        if (-not (Test-Path $InnoPath)) { throw " -InnoPath 指向的文件不存在：$InnoPath" }
+        return $InnoPath
+    }
+    $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    $candidates = @()
+    if ($pf32) { $candidates += (Join-Path $pf32 'Inno Setup 6\ISCC.exe') }
+    if ($pf32 -and $pf32 -ne ${env:ProgramFiles}) { $candidates += (Join-Path ${env:ProgramFiles} 'Inno Setup 6\ISCC.exe') }
+    # 也认 Inno Setup 的卸载登记信息里记的安装路径
+    foreach ($hive in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1',
+                        'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1',
+                        'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1')) {
+        try {
+            $loc = (Get-ItemProperty -Path $hive -ErrorAction Stop).InstallLocation
+            if ($loc) { $candidates += (Join-Path $loc 'ISCC.exe') }
+        } catch { }
+    }
+    foreach ($c in $candidates) { if (Test-Path $c) { return $c } }
+    throw ' 找不到 ISCC.exe：请先装 Inno Setup 6（https://jrsoftware.org/isdl.php），或用 -InnoPath 指定'
+}
+
+function Get-AppVersion {
+    if ($Version) { return $Version }
+    $line = Select-String -Path (Join-Path $projDir 'Properties\AssemblyInfo.cs') `
+        -Pattern 'AssemblyVersion\("([\d\.]+)"\)' | Select-Object -First 1
+    if (-not $line) { throw ' 读不出 AssemblyVersion，请用 -Version 手动指定' }
+    $ver = $line.Matches[0].Groups[1].Value
+    # 1.7.1.0 → 1.7.1（安装包文件名用三段就够，第四段留给 VersionInfo）
+    return ($ver -split '\.')[0..2] -join '.'
+}
+
+if ($Clean) {
+    Write-Step '清理 bin / obj / dist'
+    foreach ($p in @((Join-Path $projDir 'bin'), (Join-Path $projDir 'obj'), $outDir)) {
+        if (Test-Path $p) { Remove-Item -Recurse -Force $p }
+    }
+}
+
+if (-not $SkipBuild) {
+    $msbuild = Find-MSBuild
+    $nuget = Find-NuGet
+    Write-Step "还原 NuGet 包 → desktop(wpf)\packages"
+    & $nuget restore $slnPath -NonInteractive
+    if ($LASTEXITCODE -ne 0) { throw " nuget restore 失败（退出码 $LASTEXITCODE）" }
+
+    Write-Step "MSBuild 编译 $Configuration"
+    & $msbuild $csprojPath /nologo /v:m /p:Configuration=$Configuration /p:Platform="Any CPU"
+    if ($LASTEXITCODE -ne 0) { throw " MSBuild 失败（退出码 $LASTEXITCODE）" }
+}
+
+if (-not (Test-Path $appExe)) { throw " 编译产物不存在：$appExe（确认 Configuration 与 -SkipBuild 是否对得上）" }
+
+$appVersion = Get-AppVersion
+$iscc = Find-ISCC
+if (-not (Test-Path $outDir)) { New-Item -ItemType Directory -Force -Path $outDir | Out-Null }
+
+Write-Step "ISCC 打包（版本 $appVersion）"
+& $iscc "/DMyAppVersion=$appVersion" "/DMySourceDir=..\desktop(wpf)\zunzunWebView2\bin\$Configuration" $issPath
+if ($LASTEXITCODE -ne 0) { throw " ISCC 编译失败（退出码 $LASTEXITCODE）" }
+
+$setupExe = Join-Path $outDir "ZundamonSpriteEditor-$appVersion-setup.exe"
+if (-not (Test-Path $setupExe)) { throw " 没生成安装包：$setupExe" }
+$size = [Math]::Round((Get-Item $setupExe).Length / 1MB, 2)
+Write-Host ''
+Write-Host "完成：$setupExe（$size MB）" -ForegroundColor Green

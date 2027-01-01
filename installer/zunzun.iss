@@ -1,0 +1,222 @@
+; ============================================================================
+;  俊达萌立绘编辑器（桌面端 zunzunWebView2）Windows 安装包
+;  Inno Setup 6 脚本
+;
+;  编译（在 Windows 上）：
+;    "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\zunzun.iss
+;  或直接跑 installer\build-installer.ps1（会先 msbuild 编译桌面端，再调 ISCC）
+;
+;  关于安装位置：桌面端启动时会检查远端仓库的 zunzun 资源目录，有更新就把
+;  <安装目录>\zunzun 整包替换掉（见 debug_WelcomePage.xaml.cs）。也就是说程序
+;  要往自己的安装目录里写文件，所以这里固定装到当前用户目录
+;  （%LocalAppData%\Programs），不要装进 Program Files，否则自更新会因权限失败。
+; ============================================================================
+
+#define MyAppName "俊达萌立绘编辑器"
+#define MyAppNameEn "Zundamon Sprite Editor"
+#define MyAppPublisher "Winnako155"
+#define MyAppURL "https://github.com/Winnako155/Zundamon-Sprite-Editor"
+#define MyAppExeName "zunzunWebView2.exe"
+
+; 版本号默认取桌面端 AssemblyInfo.cs 里的 AssemblyVersion，可由 build-installer.ps1
+; 用 /DMyAppVersion=x.y.z 覆盖（Build 脚本会自动读，不用手改这里）
+#ifndef MyAppVersion
+  #define MyAppVersion "1.7.1"
+#endif
+
+; 桌面端 Release 输出目录（相对脚本所在目录）
+#ifndef MySourceDir
+  #define MySourceDir "..\desktop(wpf)\zunzunWebView2\bin\Release"
+#endif
+
+; 可选：把两个运行时安装包放到 installer\redist\ 下，装包就会在缺运行时时静默装
+;   1) MicrosoftEdgeWebview2Setup.exe —— WebView2 Evergreen 引导器（约 2 MB）
+;   2) NDP472-KB4054530-x86-x64-AllOS-ENU.exe —— .NET Framework 4.7.2 离线安装包（约 60 MB）
+; 找不到这两个文件时脚本照样能编译，只是改成提示用户自己去下载。
+#define WebView2SetupName "MicrosoftEdgeWebview2Setup.exe"
+#define DotNetSetupName "NDP472-KB4054530-x86-x64-AllOS-ENU.exe"
+
+[Setup]
+; AppId 一旦发布就不要再改，否则新版本会被当成另一个软件重复安装
+AppId={{4F0720FD-0592-4E68-AE33-FC3A1F1461F0}
+AppName={#MyAppName}
+AppVersion={#MyAppVersion}
+AppVerName={#MyAppName} {#MyAppVersion}
+AppPublisher={#MyAppPublisher}
+AppPublisherURL={#MyAppURL}
+AppSupportURL={#MyAppURL}/issues
+AppUpdatesURL={#MyAppURL}/releases
+VersionInfoVersion={#MyAppVersion}.0
+VersionInfoCompany={#MyAppPublisher}
+VersionInfoDescription={#MyAppNameEn} Setup
+VersionInfoProductName={#MyAppNameEn}
+DefaultDirName={localappdata}\Programs\ZundamonSpriteEditor
+DefaultGroupName={#MyAppName}
+DisableProgramGroupPage=yes
+; 装到用户目录 + 不需要管理员，跟上面说的自更新写权限是配套的
+PrivilegesRequired=lowest
+; WebView2 运行时与 .NET Framework 4.7.2 都要求 Win7 SP1 以上
+MinVersion=6.1sp1
+OutputDir=..\dist
+OutputBaseFilename=ZundamonSpriteEditor-{#MyAppVersion}-setup
+SetupIconFile=..\desktop(wpf)\zunzunWebView2\ico_256x256.ico
+UninstallDisplayIcon={app}\{#MyAppExeName}
+UninstallDisplayName={#MyAppName}
+Compression=lzma2/max
+SolidCompression=yes
+WizardStyle=modern
+CloseApplications=yes
+RestartApplications=no
+AllowNoIcons=yes
+SetupLogging=yes
+; 卸载时把用户改过的配置留着，只清程序自身
+UsePreviousAppDir=yes
+
+[Languages]
+Name: "en"; MessagesFile: "compiler:Default.isl"
+; 官方 Inno Setup 6 自带 ChineseSimplified.isl；若你的编译器里没有这个文件
+; （老版本或精简版），把下面这行删掉即可，其它不受影响
+Name: "zhcn"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+Name: "ja"; MessagesFile: "compiler:Languages\Japanese.isl"
+
+[CustomMessages]
+en.LaunchApp=Launch {#MyAppNameEn}
+zhcn.LaunchApp=启动俊达萌立绘编辑器
+ja.LaunchApp=起動する
+
+en.InstallWebView2=Microsoft Edge WebView2 Runtime (required by the app)
+zhcn.InstallWebView2=Microsoft Edge WebView2 运行时（程序必须依赖）
+ja.InstallWebView2=Microsoft Edge WebView2 ランタイム（必須）
+
+en.InstallDotNet=.NET Framework 4.7.2 (required by the app)
+zhcn.InstallDotNet=.NET Framework 4.7.2（程序必须依赖）
+ja.InstallDotNet=.NET Framework 4.7.2（必須）
+
+en.MissingRuntime=WebView2 Runtime is not installed on this machine.%n%nThe installer did not find a bundled copy, so it cannot install it for you. After finishing, please install "Microsoft Edge WebView2 Runtime" from Microsoft's download page, otherwise the app will not start.%n%nContinue anyway?
+zhcn.MissingRuntime=这台机器上没装 WebView2 运行时。%n%n安装包里也没有附带安装器，所以没法替你装上。装完之后请到微软官方页面下载「Microsoft Edge WebView2 Runtime」安装，否则程序打不开。%n%n仍然继续吗？
+ja.MissingRuntime=この PC には WebView2 ランタイムが入っていません。%n%n同梱のインストーラーも見つからないため、こちらでは導入できません。インストール完了後、Microsoft の配布ページから「Microsoft Edge WebView2 Runtime」を導入してください。導入しないとアプリは起動しません。%n%nこのまま続行しますか？
+
+en.MissingDotNet=.NET Framework 4.7.2 or newer was not found.%n%nThe app needs it. No bundled installer was found either, so please install it manually and run this setup again.%n%nContinue anyway?
+zhcn.MissingDotNet=没检测到 .NET Framework 4.7.2 或更高版本。%n%n程序需要它才能跑，安装包里也没附带离线安装器。请先手动装好 .NET Framework 4.7.2，再重新运行这个安装包。%n%n仍然继续吗？
+ja.MissingDotNet=.NET Framework 4.7.2 以上が見つかりません。%n%nアプリの実行に必要です。同梱のインストーラーも無いため、手動で導入してから再度セットアップを実行してください。%n%nこのまま続行しますか？
+
+en.ProgramFilesWarn=The app keeps the web assets in its own folder and rewrites them when it updates itself. If it is installed under Program Files, that write fails and the built-in updater stops working. Please keep the default folder under your user directory.
+zhcn.ProgramFilesWarn=程序会把自己目录里的网页资源整包替换来实现自更新。装到 Program Files 下就没法写回自己的目录，自更新会一直失败。请把安装路径留在默认的用户目录里。
+ja.ProgramFilesWarn=アプリは自分自身のフォルダー内の資産を書き換えて自動更新します。Program Files 以下に置くと書き込みできず、更新が失敗し続けます。既定のユーザーフォルダーのままにしてください。
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+
+[Files]
+; 桌面端 Release 输出：exe、WebView2 的 dll、ico、以及整份 zunzun 网页资源
+Source: "{#MySourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; 运行时安装包（放 redist\ 下才带；没有就跳过，不影响编译）
+Source: "redist\{#WebView2SetupName}"; DestDir: "{tmp}"; Flags: deleteafterinstall skipifsourcedoesntexist; Check: NeedWebView2()
+Source: "redist\{#DotNetSetupName}"; DestDir: "{tmp}"; Flags: deleteafterinstall skipifsourcedoesntexist; Check: NeedDotNet()
+
+[Icons]
+Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{autoprograms}\卸载 {#MyAppName}"; Filename: "{uninstallexe}"
+
+[Run]
+; 缺运行时先静默装，再启动程序
+Filename: "{tmp}\{#WebView2SetupName}"; Parameters: "/silent /install"; StatusMsg: "{cm:InstallWebView2}"; Flags: waituntilterminated runhidden; Check: NeedWebView2() and BundledWebView2()
+Filename: "{tmp}\{#DotNetSetupName}"; Parameters: "/q /norestart"; StatusMsg: "{cm:InstallDotNet}"; Flags: waituntilterminated runhidden; Check: NeedDotNet() and BundledDotNet()
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent
+
+[UninstallDelete]
+; 自更新会把整份 zunzun 换成本地下载的新版本，安装记录里没有这些文件，得手动清
+Type: filesandordirs; Name: "{app}\zunzun"
+Type: filesandordirs; Name: "{app}\zunzun_new"
+
+[Code]
+const
+  WebView2ClientKey = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
+  DotNetFullKey = 'SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full';
+  DotNetMinRelease = 461808;  { 4.7.2 }
+
+{ ---------- 运行时检测 ---------- }
+
+function RegValueNonEmpty(RootKey: Integer; SubKey, ValueName: String): Boolean;
+var
+  Value: String;
+begin
+  Result := RegQueryStringValue(RootKey, SubKey, ValueName, Value) and (Value <> '') and (Value <> '0.0.0.0');
+end;
+
+function WebView2Installed: Boolean;
+begin
+  { 64 位机器上系统级安装落在 WOW6432Node，用户级安装落在 HKCU }
+  Result :=
+    RegValueNonEmpty(HKLM, 'SOFTWARE\WOW6432Node\' + WebView2ClientKey, 'pv') or
+    RegValueNonEmpty(HKLM, 'SOFTWARE\' + WebView2ClientKey, 'pv') or
+    RegValueNonEmpty(HKCU, 'Software\' + WebView2ClientKey, 'pv');
+end;
+
+function DotNetInstalled: Boolean;
+var
+  Release: Cardinal;
+begin
+  Result := RegQueryDWordValue(HKLM, DotNetFullKey, 'Release', Release) and (Release >= DotNetMinRelease);
+  if not Result then
+  begin
+    { 用户级安装少见，但 .NET 4.7.2+ 也可能只对当前用户装 }
+    Result := RegQueryDWordValue(HKCU, DotNetFullKey, 'Release', Release) and (Release >= DotNetMinRelease);
+  end;
+end;
+
+{ ---------- 是否带了 redist 安装器 ---------- }
+
+function BundledWebView2: Boolean;
+begin
+  Result := FileExists(ExpandConstant('{src}\redist\{#WebView2SetupName}'));
+end;
+
+function BundledDotNet: Boolean;
+begin
+  Result := FileExists(ExpandConstant('{src}\redist\{#DotNetSetupName}'));
+end;
+
+{ [Files] / [Run] 的 Check 只看到"缺不缺"，[Run] 里还要确认 redist 真的在 }
+function NeedWebView2: Boolean;
+begin
+  Result := not WebView2Installed;
+end;
+
+function NeedDotNet: Boolean;
+begin
+  Result := not DotNetInstalled;
+end;
+
+{ ---------- 安装前先把缺的东西讲清楚 ---------- }
+
+function InitializeSetup: Boolean;
+begin
+  Result := True;
+  if not DotNetInstalled and not BundledDotNet then
+  begin
+    if MsgBox(ExpandConstant('{cm:MissingDotNet}'), mbConfirmation, MB_YESNO) = IDNO then
+      Result := False;
+  end;
+  if Result and not WebView2Installed and not BundledWebView2 then
+  begin
+    if MsgBox(ExpandConstant('{cm:MissingRuntime}'), mbConfirmation, MB_YESNO) = IDNO then
+      Result := False;
+  end;
+end;
+
+{ ---------- 兜一层：装到 Program Files 会让自更新失败 ---------- }
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if CurPageID = wpSelectDir then
+  begin
+    if Pos(ExpandConstant('{commonpf}'), WizardForm.DirEdit.Text) = 1 then
+    begin
+      MsgBox(ExpandConstant('{cm:ProgramFilesWarn}'), mbError, MB_OK);
+      Result := False;
+    end;
+  end;
+end;

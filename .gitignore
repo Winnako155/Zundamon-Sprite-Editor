@@ -40,3 +40,9 @@ debug.log
 !**/res/zunJJ/ico.png
 **/res/kiritanJJ/**/*.png
 !**/res/kiritanJJ/ico.png
+
+# ===== 安装包产物 / Inno Setup 临时文件 =====
+dist/
+installer/.tools/
+installer/redist/
+*.iss.bak
