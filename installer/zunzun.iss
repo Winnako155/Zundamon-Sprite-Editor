@@ -236,7 +236,7 @@ begin
 end;
 
 { ---------- 是否带了 redist 安装器 ---------- }
-{ 带没带 redist 就看 {tmp} 里有没有解出来的安装器（见文件头的注释） }
+(* 带没带 redist 就看临时目录里有没有解出来的安装器（见文件头的注释） *)
 
 function BundledWebView2: Boolean;
 begin
