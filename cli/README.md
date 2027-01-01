@@ -244,7 +244,7 @@ zse anim (-c <id> | --preset <码>) --audio <文件> [选项]
 | `--blink` | 自动眨眼（BETA）：按随机间隔走「睁 → 半闭 → 闭 → 半闭 → 睁」，需要该立绘自带闭眼素材；**不给就是关**，和编辑器默认一致 |
 | `--blink-speed <倍率>` | 眨眼速度 0.5~2.0，默认 1.0；间隔和合眼时长一起缩放，越快眨得越频繁 |
 | `--format <gif\|mp4\|webm>` | 默认 `gif`；`mp4` 走离线编码，`webm` 仍走实时录制 |
-| `--encoder <auto\|offline\|record>` | MP4 编码方式，默认 `auto`：先试离线编码，环境不支持才退回实时录制；`record` 是老的 `MediaRecorder` 实时录制 |
+| `--encoder <auto\|offline\|record>` | MP4 编码方式，默认 `auto`：先试离线编码，环境不支持才退回实时录制；`record` 是老的 `MediaRecorder` 实时录制，不先探测，长音频在低内存机器上更稳（与页面「编码方式」下拉同义） |
 | `--bg <颜色\|none>` | MP4 背景色，默认 `#0000ff`（编辑器同款蓝底）；`none` = 透明底，但 MP4 不带 alpha，实际会填黑 |
 | `--bitrate <比特/秒>` | MP4 视频码率，默认按 `宽×高×fps×0.1` 估 |
 | `--no-audio` | 只出画面，不封音轨 |
