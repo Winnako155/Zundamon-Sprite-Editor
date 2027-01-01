@@ -1145,6 +1145,7 @@
             raw: null,
             rawItemMap: null
         };
+        adjustState.__sig = adjustSignature(adjustState);
         showAdjustPage();
     }
 
@@ -1186,6 +1187,7 @@
                     groups: groups,
                     selected: pickInitialSelection(groups)
                 };
+                adjustState.__sig = adjustSignature(adjustState);
                 showAdjustPage();
             };
             var loadRaw = function (model) {
@@ -1245,6 +1247,7 @@
                     raw: null,
                     rawItemMap: null
                 };
+                adjustState.__sig = adjustSignature(adjustState);
                 showAdjustPage();
             });
             return;
@@ -2716,6 +2719,30 @@
     };
 
     // ---------- 应用 / 取消 ----------
+    // 结构签名：只取会影响结果的部分（分组顺序、名字、元素名、偏移），
+    // 用来判断「打开之后有没有改过还没应用」。
+    function adjustSignature(st) {
+        if (!st) { return ""; }
+        var parts = [st.kind, st.mode, st.actorKey, st.name];
+        var groups = st.groups || [];
+        for (var i = 0; i < groups.length; i++) {
+            var g = groups[i];
+            parts.push("G" + (g.id || "") + "|" + (g.name || "") + "|" + (g.multiSelect ? 1 : 0));
+            var items = g.items || [];
+            for (var j = 0; j < items.length; j++) {
+                var it = items[j];
+                parts.push("I" + (it.layerIndex == null ? "" : it.layerIndex) + "|" + (it.name || "") +
+                    "|" + (it.dx || 0) + "|" + (it.dy || 0));
+            }
+        }
+        return parts.join("\n");
+    }
+
+    function hasUnsavedChanges() {
+        if (!adjustState || adjustState.__sig == null) { return false; }
+        return adjustSignature(adjustState) !== adjustState.__sig;
+    }
+
     function applyAdjustPage() {
         if (!adjustState) { return; }
         // 互斥逻辑有没保存的修改时先拦一下，别让点「应用」把代码悄悄弄丢了~
@@ -2860,6 +2887,8 @@
         openCustomDraft: openCustomDraft,
         hasLocalAdjust: function (actorKey) {
             return !!(adjustCache && adjustCache[actorKey]);
-        }
+        },
+        // 切换语言要整页重载，靠这个先问一句「还有没保存的修改」
+        hasUnsavedChanges: hasUnsavedChanges
     };
 })();

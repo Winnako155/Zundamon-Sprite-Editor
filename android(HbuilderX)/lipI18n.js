@@ -43,11 +43,15 @@
             try { list.push(navigator.userLanguage); } catch (e3) { }
             try { list.push(navigator.browserLanguage); } catch (e4) { }
         }
+        var sawTag = false;
         for (var i = 0; i < list.length; i++) {
+            if (String(list[i] == null ? "" : list[i]).trim()) { sawTag = true; }
             var code = normalize(list[i]);
             if (code) { return code; }
         }
-        return "en"; // 一个都不认识：按需求回退英文
+        // 系统给得出语言但一个都不支持 → 英文（国际默认）；
+        // 语言列表整个拿不到（老 WebView 的 navigator 异常）→ 简体中文，别把中文老用户首启踢成英文界面
+        return sawTag ? "en" : DEFAULT_LANG;
     }
 
     function readPref() {
@@ -269,7 +273,6 @@
         "区间分界设置（第 ": "Boundary settings (no. ",
         "区间预设码": "Section preset code",
         "参与口型：": "Mouths used: ",
-        "嘴巴": "Mouth",
         "在不同时间段内显示立绘的不同样式。\n整个音频默认只有一个区间，直接铺满整条轨道；把播放指针移到想分开的位置，点轨道上方的「裁切」就会一分为二。\n轻点时间轴上的区间会把播放指针跳到该位置，并自动选中该区间；两个区间中间的按钮可以删除区间或更改分界位置。\n选中某个区间后，修改立绘样式会自动保存到该区间，区间内的嘴部仍会根据音频自动对口型。": "Show a different sprite style in each part of the audio.\nBy default the whole audio is one section covering the track; move the playhead where you want a split and tap Cut above the timeline.\nTap a section on the timeline to jump the playhead there and select it; the buttons between two sections delete a section or move the boundary.\nWhile a section is selected, any style change is saved to that section - the mouth still follows the audio.",
         "复制失败，请手动选中预设码复制": "Copy failed - select the code and copy it manually",
         "复制当前区间的预设码，或粘贴别人的区间预设码导入。\n预设码会记录图层和嘴部序号；对口型模式导入时嘴部仍跟随音频，不会被覆盖。": "Copy this section's preset code, or paste someone else's to import it.\nThe code stores the sprite id and every layer index; in lip-sync mode the mouth still follows the audio and the mouth part of the code is ignored.",
@@ -591,7 +594,6 @@
         "事件入口节点是整张蓝图的起点，不能删除的说~": "The event entry node is the start of the whole blueprint and cannot be deleted~",
         "从当前立绘的分组里选一个": "Pick one from the current sprite's groups",
         "写点注释吧，会直接显示在节点上的说~": "Write a note - it shows right on the node~",
-        "分组": "Group",
         "删除节点": "Delete node",
         "删除这个节点": "Delete this node",
         "可用节点": "Available nodes",
@@ -646,7 +648,6 @@
         "【蓝图模式】顶部可以切换「代码 / 蓝图」两种模式：它们说的是同一条规则，随时可以互相切换的说~": "[Blueprint mode] The top switches between Code and Blueprint - they describe the same rule and you can switch back and forth at any time~",
         "【蓝图节点说明】": "[Blueprint node reference]",
         "中文": "Chinese",
-        "互斥逻辑": "Mutex logic",
         "互斥逻辑代码": "Mutex logic code",
         "互斥逻辑参考资料": "Mutex logic reference",
         "互斥逻辑模块没有加载完全，请检查 res/js/zse-mutex-*.js 是否存在的说~": "The mutex logic modules are not fully loaded - check that res/js/zse-mutex-*.js exist~",
@@ -656,7 +657,6 @@
         "使用本机保存的规则（立即生效）": "Use the rule saved on this device (takes effect immediately)",
         "保存到本机失败，请再试一次的说~": "Could not save on this device - please try again~",
         "保存并生效": "Save and apply",
-        "元素": "Element",
         "兼容旧写法（英文）": "Legacy syntax (English)",
         "内置立绘会把原本 actorHooks 里的规则预填进来，可以照着改；自定义 PSD 立绘从空白开始，点「载入示例」能看到一份可以直接参考的示例。": "Built-in sprites come with their actorHooks rules pre-filled, so you can edit from there; custom PSD sprites start empty, and Load example gives you a ready reference.",
         "内置立绘把编辑器清空后保存，表示这个立绘不执行互斥规则；想回到内置规则，点「恢复内置规则」再保存就好。": "Saving an emptied editor for a built-in sprite means that sprite runs no mutex rule; to go back to the built-in rule, tap Restore built-in rule and save.",
@@ -666,7 +666,6 @@
         "函数名已切换为英文（还没保存）": "Function names switched to English (not saved yet)",
         "函数名语言": "Function-name language",
         "函数提示": "Function hints",
-        "分组": "Group",
         "分组和元素都是按 id 查找的：分组参数要填分组 id（内置立绘的分组 id 通常就是中文分组名，改名后以 ID 对照表为准），元素参数要填元素 id；中文 id 不影响使用，照抄 ID 对照表里的内容就好。": "Groups and elements are looked up by id: group parameters take a group id (a built-in sprite's group id is usually the Chinese group name - after renaming, trust the ID reference table), and element parameters take an element id; Chinese ids are fine to use, just copy them from the ID reference table.",
         "列表中已选": "list has selection",
         "列表选中项": "list selected item",
@@ -717,7 +716,6 @@
         "规则写法：直接写语句（推荐），或者整段 function(clickItem){ ... } 贴进来，两种写法都能用下面的函数：": "Rule syntax: write plain statements (recommended), or paste a whole function(clickItem){ ... } block - both forms can use the functions below:",
         "规则只保存在本机 IndexedDB，不会改仓库里的立绘 js；切换立绘、重开软件后仍然按你保存的规则执行。想恢复原样就点「恢复内置规则」（自定义立绘是「清空规则」）再保存~": "Rules live only in this device's IndexedDB and never touch the sprite js in the repo; they keep applying after you switch sprites or restart the app. Tap Restore built-in rule (Clear rule for custom sprites) and save to go back~",
         "规则只有在「立绘设置」里的「自动适配人物图层」开关开着时才会执行；关掉以后所有素材都可以自由多选。": "A rule only runs while Auto-fit character layers is on in sprite settings; with it off every material can be selected freely.",
-        "规则运行出错": "A rule failed while running",
         "语法检查未通过": "Syntax check failed",
         "语法检查未通过，改好后再保存的说~": "The syntax check failed - fix it and save again~",
         "语法检查通过，点「保存并生效」后生效的说~": "The syntax check passed - it takes effect after you tap Save and apply~",
@@ -738,10 +736,7 @@
         "（空分组）": "(empty group)",
         "上下文对象": "context object",
         "元素 id": "element id",
-        "兼容旧写法（英文）": "Legacy syntax (English)",
         "分组 id（和 list.id 比较，不是标题显示文字）": "group id (compared with list.id, not the displayed title)",
-        "列表中已选": "list has selection",
-        "列表选中项": "list selected item",
         "判断某个元素当前是否被勾选": "Check whether an element is currently ticked",
         "判断某个分组里现在有没有选中元素": "Check whether a group currently has any element selected",
         "原因": "reason",
@@ -752,72 +747,58 @@
         "字符串没有闭合（少了结尾的 ": "String is not closed (missing the closing ",
         "属性：id（元素 id）、name（元素名）、addTarget（所属分组对象；addTarget.id 是分组 id，addTarget.theTitle.innerText 是分组显示标题）；应用预设时 id 为 __preset__": "Properties: id (element id), name (element name), addTarget (the owning group object; addTarget.id is the group id, addTarget.theTitle.innerText is the displayed group title); when applying a preset the id is __preset__",
         "左括号 '": "Opening bracket '",
-        "已选中": "is selected",
         "已选中返回 true，否则返回 false": "Returns true when selected, otherwise false",
-        "当前列表": "current list",
         "当前列表()": "The array of all group objects of the current sprite (a variable); the functions above are usually enough",
-        "当前立绘的所有分组对象数组（变量），一般用上面的函数就够了": "Bracket mismatch: no. ",
-        "括号不匹配：第 ": "Gets the currently selected element object of a group",
-        "拿到某个分组当前选中的元素对象": "Gets the group id of the group that owns the element tapped this time",
-        "拿到这次点选元素所在分组的 id": "Recommended (Chinese)",
-        "推荐（中文）": "The hint text",
-        "提示(文字, 时长?, 颜色?)": "Hint bar colour, e.g. \\\"#ff6b6b\\\"; the theme colour is used when omitted",
-        "提示内容": "Hint bar colour, optional",
-        "提示条颜色，例如 \\\"#ff6b6b\\\"，不传用默认主题色": "text",
-        "提示条颜色，可选": "duration",
-        "文字": "show or hide",
-        "时长": "select or not",
-        "是否显示": "show list",
-        "是否选中": "Shows a group; with a reason the suffix after the title is dropped",
-        "显示列表": "Duration in ms; the hint default is used when omitted",
-        "显示列表(分组id, 原因?)": "Duration in ms, optional",
-        "显示某个分组；带原因时标题会去掉「（原因后使用）」后缀": "Returns true when something is selected, otherwise false",
-        "显示毫秒数，不传用提示默认值": "The local mutex rule could not be compiled",
-        "显示毫秒数，可选": "Note text appended after the title, e.g. \\\"used after selecting 白目\\\"; when omitted or empty the title is left alone",
-        "有选中元素返回 true，否则返回 false": "Note text appended after the title; passing an empty value leaves the title and only shows or hides it",
-        "本机保存的互斥规则无法编译": "Note appended after the title; when omitted or empty the group title is hidden along with it",
-        "标题后面的说明文字，例如「选中白目后使用」；不传或传 \\\"\\\" 时只做显示，不改标题": "Template string is not closed (missing the closing `)",
-        "标题后面的说明文字；传空值时不改标题、改为直接显隐标题": "Regular expression is not closed",
-        "标题后面附加的说明文字；不传或传 \\\"\\\" 时连分组标题一起隐藏": "Each group object has id, theTitle, items, isSelected and other fields",
-        "模板字符串没有闭合（少了结尾的 `）": "no return value",
-        "正则表达式没有闭合": "clear list",
-        "每个分组对象含 id、theTitle、items、isSelected 等字段": "Sets the tick state of an element directly",
-        "没有返回值": "Original sprite-js function: pop a hint",
-        "清空列表": "Original sprite-js function: show or hide a group, optionally maintaining the title suffix and the tick cache from before hiding",
-        "清空列表(分组id)": "Original sprite-js function: clear every tick in a group",
-        "直接设置某个元素的勾选状态": "Original sprite-js function: set an element's selected state and refresh the view",
-        "立绘 js 原版函数：弹一条提示": "Original sprite-js function: read an element's selected state",
-        "立绘 js 原版函数：显示或隐藏分组，可同时维护标题后缀和隐藏前的勾选缓存": "Original sprite-js function: read the currently selected element of a group",
-        "立绘 js 原版函数：清空某个分组的全部勾选": "Group id to test (see the ID reference table)",
-        "立绘 js 原版函数：设置某个元素的选中状态并刷新画面": "Element id to operate on",
-        "立绘 js 原版函数：读取某个元素的选中状态": "Group id to show / hide",
-        "立绘 js 原版函数：读取某个分组当前选中的元素": "Group id to show",
-        "要判断的分组 id（看 ID 对照表）": "Element id to look up (see the ID reference table)",
-        "要操作的元素 id": "Group id to look up",
-        "要显示/隐藏的分组 id": "Group id to clear",
-        "要显示的分组 id": "Group id to hide",
-        "要查询的元素 id（看 ID 对照表）": "The rule is too long (over ",
-        "要查询的分组 id": "The rule did not compile into an executable function",
-        "要清空的分组 id": "The rule has a syntax error and cannot run",
-        "要隐藏的分组 id": "Syntax error",
-        "规则太长了（超过 ": "Syntax error: ",
-        "规则没有编译成可执行的函数": "Syntax error: the code looks unfinished, possibly a missing closing bracket (} ) ])",
-        "规则语法错误，无法运行": "Run error: ",
-        "语法错误": "Group id of the group tapped this time; applying a preset or a neutral refresh uses a placeholder id (such as __preset__)",
-        "语法错误：": "The element object tapped this time (a variable); legacy sprite rules use its fields",
-        "语法错误：代码没有写完，可能少了右括号（} ) ]）": "The selected element object (read .id / .name / .img and so on); returns null when nothing is selected",
-        "运行出错：": "The selected element object, or null when nothing is selected",
-        "这次点击的分组 id；应用预设或中性刷新时是占位 id（如 __preset__）": "Returns true when selected, otherwise false",
-        "这次点选的元素对象（变量），兼容旧立绘规则时会用到它的字段": "selected item",
-        "选中的元素对象（可读 .id / .name / .img 等），没选中返回 null": "hide list",
-        "选中的元素对象，没有选中返回 null": "Hides a group and temporarily collapses its ticks (restored when shown again)",
-        "选中返回 true，否则返回 false": "colour",
-        "选中项": "Element",
-        "选中项(元素id, 是否选中?)": "Show or hide a group, keeping the title suffix and the tick cache",
-        "隐藏列表": "Clear every tick in a group",
-        "隐藏列表(分组id, 原因?)": "Set an element's selected state and refresh the view",
-        "隐藏某个分组并临时收起里面的勾选（显示时会恢复）": "Read an element's selected state",
-        "颜色": "Read the currently selected element of a group",
+        "当前立绘的所有分组对象数组（变量），一般用上面的函数就够了": "The array of all group objects of the current sprite (a variable); the functions above are usually enough",
+        "括号不匹配：第 ": "Bracket mismatch: no. ",
+        "拿到某个分组当前选中的元素对象": "Gets the currently selected element object of a group",
+        "拿到这次点选元素所在分组的 id": "Gets the group id of the group that owns the element tapped this time",
+        "提示内容": "The hint text",
+        "提示条颜色，例如 \"#ff6b6b\"，不传用默认主题色": "Hint bar colour, e.g. \"#ff6b6b\"; the theme colour is used when omitted",
+        "提示条颜色，可选": "Hint bar colour, optional",
+        "文字": "text",
+        "时长": "duration",
+        "是否显示": "show or hide",
+        "是否选中": "select or not",
+        "显示某个分组；带原因时标题会去掉「（原因后使用）」后缀": "Shows a group; with a reason the suffix after the title is dropped",
+        "显示毫秒数，不传用提示默认值": "Duration in ms; the hint default is used when omitted",
+        "显示毫秒数，可选": "Duration in ms, optional",
+        "有选中元素返回 true，否则返回 false": "Returns true when something is selected, otherwise false",
+        "本机保存的互斥规则无法编译": "The local mutex rule could not be compiled",
+        "标题后面的说明文字，例如「选中白目后使用」；不传或传 \"\" 时只做显示，不改标题": "Note text appended after the title, e.g. \"used after selecting 白目\"; when omitted or empty the title is left alone",
+        "标题后面的说明文字；传空值时不改标题、改为直接显隐标题": "Note text appended after the title; passing an empty value leaves the title and only shows or hides it",
+        "标题后面附加的说明文字；不传或传 \"\" 时连分组标题一起隐藏": "Note appended after the title; when omitted or empty the group title is hidden along with it",
+        "模板字符串没有闭合（少了结尾的 `）": "Template string is not closed (missing the closing `)",
+        "正则表达式没有闭合": "Regular expression is not closed",
+        "每个分组对象含 id、theTitle、items、isSelected 等字段": "Each group object has id, theTitle, items, isSelected and other fields",
+        "没有返回值": "no return value",
+        "直接设置某个元素的勾选状态": "Sets the tick state of an element directly",
+        "立绘 js 原版函数：弹一条提示": "Original sprite-js function: pop a hint",
+        "立绘 js 原版函数：显示或隐藏分组，可同时维护标题后缀和隐藏前的勾选缓存": "Original sprite-js function: show or hide a group, optionally maintaining the title suffix and the tick cache from before hiding",
+        "立绘 js 原版函数：清空某个分组的全部勾选": "Original sprite-js function: clear every tick in a group",
+        "立绘 js 原版函数：设置某个元素的选中状态并刷新画面": "Original sprite-js function: set an element's selected state and refresh the view",
+        "立绘 js 原版函数：读取某个元素的选中状态": "Original sprite-js function: read an element's selected state",
+        "立绘 js 原版函数：读取某个分组当前选中的元素": "Original sprite-js function: read the currently selected element of a group",
+        "要判断的分组 id（看 ID 对照表）": "Group id to test (see the ID reference table)",
+        "要操作的元素 id": "Element id to operate on",
+        "要显示/隐藏的分组 id": "Group id to show / hide",
+        "要显示的分组 id": "Group id to show",
+        "要查询的元素 id（看 ID 对照表）": "Element id to look up (see the ID reference table)",
+        "要查询的分组 id": "Group id to look up",
+        "要清空的分组 id": "Group id to clear",
+        "要隐藏的分组 id": "Group id to hide",
+        "规则太长了（超过 ": "The rule is too long (over ",
+        "规则没有编译成可执行的函数": "The rule did not compile into an executable function",
+        "规则语法错误，无法运行": "The rule has a syntax error and cannot run",
+        "语法错误：": "Syntax error: ",
+        "语法错误：代码没有写完，可能少了右括号（} ) ]）": "Syntax error: the code looks unfinished, possibly a missing closing bracket (} ) ])",
+        "这次点击的分组 id；应用预设或中性刷新时是占位 id（如 __preset__）": "Group id of the group tapped this time; applying a preset or a neutral refresh uses a placeholder id (such as __preset__)",
+        "这次点选的元素对象（变量），兼容旧立绘规则时会用到它的字段": "The element object tapped this time (a variable); legacy sprite rules use its fields",
+        "选中的元素对象（可读 .id / .name / .img 等），没选中返回 null": "The selected element object (read .id / .name / .img and so on); returns null when nothing is selected",
+        "选中的元素对象，没有选中返回 null": "The selected element object, or null when nothing is selected",
+        "选中返回 true，否则返回 false": "Returns true when selected, otherwise false",
+        "隐藏某个分组并临时收起里面的勾选（显示时会恢复）": "Hides a group and temporarily collapses its ticks (restored when shown again)",
+        "颜色": "colour",
         "」上没有输入口 ": "\" has no input port ",
         "」上没有输出口 ": "\" has no output port ",
         "」口只能接一条条件线~": "\" port takes only one condition line~",
@@ -839,14 +820,11 @@
         "事件入口 · 整张蓝图从这里开始": "Event entry · the whole blueprint starts here",
         "代码还没写完，少了表达式": "The code is unfinished - an expression is missing",
         "任意一个条件成立就为真": "True when either condition is true",
-        "元素": "Element",
         "元素是否选择": "Element selected?",
-        "分组": "Group",
         "分组 A": "Group A",
         "分组 B": "Group B",
         "分组互斥": "Group mutex",
         "分组内有选中项吗": "Has selection in group?",
-        "列表中已选": "list has selection",
         "列表选中项 / getListSelectStateByID 是否为空": "Whether list selected item / getListSelectStateByID is empty",
         "判断当前选择的元素所在分组，在点击生效之前原本有没有选中项；不用指定分组，跟着这次点击走~": "Checks whether the group of the element picked this time had a selection before the click took effect; no group needs to be given, it follows this click~",
         "判断某个元素当前是否处于选择状态（也就是有没有被勾选）；把结果连到条件分支的「条件」口上就能用~": "Checks whether an element is currently selected (ticked); connect the result to a condition branch's condition port to use it~",
@@ -855,16 +833,13 @@
         "判断这次点选的元素是不是指定元素（和「元素是否选择」不同，这个看的是刚刚点的是谁）~": "Checks whether the element tapped this time is the given element (unlike Element selected?, this looks at what was just tapped)~",
         "动作": "Action",
         "勾选元素": "Tick element",
-        "原因": "Reason",
         "取反（非）": "Not (invert)",
         "取消勾选元素": "Untick element",
         "可留空": "Can be left empty",
         "否则": "Otherwise",
         "在屏幕上弹一条提示条；时长不填就用默认值，颜色不填就用主题色~": "Pops a hint bar on screen; the default duration is used when empty, the theme colour when no colour is given~",
-        "块注释没有闭合（少了结尾的 */）": "Block comment is not closed (missing the closing */)",
         "如 #ff6b6b，可留空": "e.g. #ff6b6b, can be left empty",
         "字符串": "string",
-        "字符串没有闭合（少了结尾的 ": "String is not closed (missing the closing ",
         "左边和右边的条件都为真时，结果才为真~": "True only when both the left and right conditions are true~",
         "左边或右边任意一个条件为真，结果就为真~": "True when either the left or the right condition is true~",
         "弹出提示": "Popped hint",
@@ -874,8 +849,6 @@
         "成立": "True",
         "成立走一条线，否则走另一条线": "The true path goes one way, the false path the other",
         "或者（或）": "Or (any)",
-        "执行": "Execute",
-        "执行线和条件线不能接在一起，请看清线的颜色再连的说~": "An execute line and a condition line cannot be joined - check the line colour before connecting~",
         "执行线绕成圈啦，节点会一直转圈圈的说~": "The execute line loops back, so the node would spin forever~",
         "把指定元素勾上（和手动点它一下效果一样）~": "Ticks the given element (same as tapping it by hand)~",
         "把指定元素取消勾选~": "Unticks the given element~",
@@ -903,7 +876,6 @@
         "结果": "Result",
         "而且（与）": "And (all)",
         "节点 id 重复了：": "Duplicate node id: ",
-        "节点不能自己连自己哦~": "A node cannot connect to itself~",
         "蓝图模式不认识条件函数「": "Blueprint mode does not know the condition function \"",
         "蓝图模式不认识的字符：": "A character blueprint mode does not understand: ",
         "蓝图模式不认这种语句（第 ": "Blueprint mode does not understand this kind of statement (no. ",
@@ -920,8 +892,17 @@
         "这里应该是「": "This should be \"",
         "逻辑": "Logic",
         "隐藏分组": "Hide group",
-        "隐藏列表": "hide list",
         "（蓝图模式只认由蓝图生成或几种常见写法，复杂代码可以继续在代码模式里编辑的说~）": "(Blueprint mode only accepts blueprint-generated or a few common forms; complex code can keep being edited in code mode~)",
+        "显示或隐藏分组，可同时维护标题后缀和隐藏前的勾选缓存": "Show or hide a group, keeping the title suffix and the tick cache",
+        "清空某个分组的全部勾选": "Clear every tick in a group",
+        "设置某个元素的选中状态并刷新画面": "Set an element's selected state and refresh the view",
+        "读取某个元素的选中状态": "Read an element's selected state",
+        "读取某个分组当前选中的元素": "Read the currently selected element of a group",
+
+        "切换语言": "Switch language",
+        "界面语言说明": "About the language menu",
+        "互斥逻辑 / 蓝图 / 立绘调整里还有没保存的修改，切换语言会重新载入页面，这些修改会丢掉。\n确定要切换吗？": "The mutex editor, blueprint or sprite adjustment page still has unsaved edits; switching language reloads the page and those edits will be lost.\nSwitch anyway?",
+        "第一次打开会按系统语言自动选择：繁体中文用简体中文界面，其它中文用简体中文，日语用日语，其余语言回退英文。\n在这里可以随时手动改；切换语言会重新载入页面。": "On first launch the UI follows the system language: Traditional Chinese uses the Simplified Chinese UI, other Chinese locales use Simplified Chinese, Japanese uses Japanese, and everything else falls back to English.\nYou can change it here at any time; switching language reloads the page.",
     };
     var DICT_JA = {
         "123云盘": "123クラウド",
@@ -1118,7 +1099,6 @@
         "区间分界设置（第 ": "区間境界の設定（",
         "区间预设码": "区間プリセットコード",
         "参与口型：": "使う口元：",
-        "嘴巴": "口元",
         "在不同时间段内显示立绘的不同样式。\n整个音频默认只有一个区间，直接铺满整条轨道；把播放指针移到想分开的位置，点轨道上方的「裁切」就会一分为二。\n轻点时间轴上的区间会把播放指针跳到该位置，并自动选中该区间；两个区间中间的按钮可以删除区间或更改分界位置。\n选中某个区间后，修改立绘样式会自动保存到该区间，区间内的嘴部仍会根据音频自动对口型。": "音声の時間ごとに立ち絵のスタイルを変えられます。\n最初は音声全体が1つの区間でトラックを埋めています。分けたい位置に再生ヘッドを移動して、トラック上の「カット」を押すと2つに分かれます。\nタイムライン上の区間をタップすると再生ヘッドがその位置に移動して区間が選ばれます。区間と区間の間のボタンで区間の削除や境界の移動ができます。\n区間を選んだ状態でスタイルを変えると、その区間に自動で保存されます。口元は音声に合わせて動いたままです。",
         "复制失败，请手动选中预设码复制": "コピーできませんでした。コードを選択して手動でコピーしてください",
         "复制当前区间的预设码，或粘贴别人的区间预设码导入。\n预设码会记录图层和嘴部序号；对口型模式导入时嘴部仍跟随音频，不会被覆盖。": "この区間のプリセットコードをコピー、または他の人のコードを貼り付けて読み込みます。\nコードには立ち絵IDと各レイヤーの番号が入ります。リップシンクモードでは口元は音声に従うため、読み込み時はコードの口元部分は無視されます。",
@@ -1440,7 +1420,6 @@
         "事件入口节点是整张蓝图的起点，不能删除的说~": "イベント入口ノードはブループリント全体の起点で、削除できない的说～",
         "从当前立绘的分组里选一个": "現在の立ち絵のグループから 1 つ選ぶ",
         "写点注释吧，会直接显示在节点上的说~": "コメントを書いてみましょう。ノード上にそのまま表示されます的说～",
-        "分组": "グループ",
         "删除节点": "ノードを削除",
         "删除这个节点": "このノードを削除",
         "可用节点": "使用できるノード",
@@ -1495,7 +1474,6 @@
         "【蓝图模式】顶部可以切换「代码 / 蓝图」两种模式：它们说的是同一条规则，随时可以互相切换的说~": "【ブループリントモード】上部で「コード / ブループリント」を切り替えられます。どちらも同じ 1 つのルールを表していて、いつでも相互に切り替えられる的说～",
         "【蓝图节点说明】": "【ブループリントのノード説明】",
         "中文": "中国語",
-        "互斥逻辑": "排他ロジック",
         "互斥逻辑代码": "排他ロジックのコード",
         "互斥逻辑参考资料": "排他ロジックの参考資料",
         "互斥逻辑模块没有加载完全，请检查 res/js/zse-mutex-*.js 是否存在的说~": "排他ロジックのモジュールが完全に読み込まれていません。res/js/zse-mutex-*.js があるか確認してください的说～",
@@ -1505,7 +1483,6 @@
         "使用本机保存的规则（立即生效）": "この端末に保存されたルールを使う（すぐに有効）",
         "保存到本机失败，请再试一次的说~": "この端末への保存に失敗しました。もう一度試してください的说～",
         "保存并生效": "保存して適用",
-        "元素": "要素",
         "兼容旧写法（英文）": "旧い書き方との互換（英語）",
         "内置立绘会把原本 actorHooks 里的规则预填进来，可以照着改；自定义 PSD 立绘从空白开始，点「载入示例」能看到一份可以直接参考的示例。": "内蔵立ち絵は元の actorHooks のルールが最初から入っているので、それを手直しできます。カスタム PSD 立ち絵は空から始まり、「サンプルを読み込む」でそのまま参考にできる例が見られます。",
         "内置立绘把编辑器清空后保存，表示这个立绘不执行互斥规则；想回到内置规则，点「恢复内置规则」再保存就好。": "内蔵立ち絵でエディタを空にして保存すると、その立ち絵は排他ルールを実行しません。内蔵ルールに戻したいときは「内蔵ルールを復元」を押してから保存してください。",
@@ -1515,7 +1492,6 @@
         "函数名已切换为英文（还没保存）": "関数名を英語に切り替えました（未保存）",
         "函数名语言": "関数名の言語",
         "函数提示": "関数ヒント",
-        "分组": "グループ",
         "分组和元素都是按 id 查找的：分组参数要填分组 id（内置立绘的分组 id 通常就是中文分组名，改名后以 ID 对照表为准），元素参数要填元素 id；中文 id 不影响使用，照抄 ID 对照表里的内容就好。": "グループも要素も id で検索します。グループの引数にはグループ id（内蔵立ち絵のグループ id は通常そのまま中国語のグループ名です。名前を変えた場合は ID 対照表に従ってください）、要素の引数には要素 id を入れます。中国語の id でも問題なく使えるので、ID 対照表の内容をそのままコピーしてください。",
         "列表中已选": "リストで選択済み",
         "列表选中项": "リストの選択項目",
@@ -1566,7 +1542,6 @@
         "规则写法：直接写语句（推荐），或者整段 function(clickItem){ ... } 贴进来，两种写法都能用下面的函数：": "ルールの書き方：文をそのまま書く（推奨）、または function(clickItem){ ... } 全体を貼り付ける。どちらの書き方でも下の関数が使えます：",
         "规则只保存在本机 IndexedDB，不会改仓库里的立绘 js；切换立绘、重开软件后仍然按你保存的规则执行。想恢复原样就点「恢复内置规则」（自定义立绘是「清空规则」）再保存~": "ルールはこの端末の IndexedDB にだけ保存され、リポジトリ内の立ち絵 js は変更されません。立ち絵を切り替えたりソフトを再起動しても、保存したルールで実行されます。元に戻したいときは「内蔵ルールを復元」（カスタム立ち絵は「ルールをクリア」）を押して保存してください的说～",
         "规则只有在「立绘设置」里的「自动适配人物图层」开关开着时才会执行；关掉以后所有素材都可以自由多选。": "ルールは「立ち絵設定」の「人物レイヤーを自動で合わせる」スイッチがオンになっているときだけ実行されます。オフにするとすべての素材を自由に複数選択できます。",
-        "规则运行出错": "ルールの実行中にエラー",
         "语法检查未通过": "構文チェックに通りませんでした",
         "语法检查未通过，改好后再保存的说~": "構文チェックに通りませんでした。直してから保存してください的说～",
         "语法检查通过，点「保存并生效」后生效的说~": "構文チェックが通りました。「保存して適用」を押すと有効になります的说～",
@@ -1587,10 +1562,7 @@
         "（空分组）": "（空のグループ）",
         "上下文对象": "コンテキストオブジェクト",
         "元素 id": "要素 id",
-        "兼容旧写法（英文）": "旧い書き方との互換（英語）",
         "分组 id（和 list.id 比较，不是标题显示文字）": "グループ id（list.id と比較するもので、タイトル表示文字ではありません）",
-        "列表中已选": "リストで選択済み",
-        "列表选中项": "リストの選択項目",
         "判断某个元素当前是否被勾选": "ある要素が現在チェックされているかを判定",
         "判断某个分组里现在有没有选中元素": "あるグループに今選択中の要素があるかを判定",
         "原因": "理由",
@@ -1601,72 +1573,58 @@
         "字符串没有闭合（少了结尾的 ": "文字列が閉じていません（末尾の ",
         "属性：id（元素 id）、name（元素名）、addTarget（所属分组对象；addTarget.id 是分组 id，addTarget.theTitle.innerText 是分组显示标题）；应用预设时 id 为 __preset__": "プロパティ：id（要素 id）、name（要素名）、addTarget（所属グループのオブジェクト。addTarget.id はグループ id、addTarget.theTitle.innerText はグループの表示タイトル）。プリセット適用時の id は __preset__",
         "左括号 '": "左括弧 '",
-        "已选中": "選択済み",
         "已选中返回 true，否则返回 false": "選択されていれば true、そうでなければ false を返す",
-        "当前列表": "現在のリスト",
         "当前列表()": "現在の立ち絵の全グループオブジェクト配列（変数）。通常は上の関数で足ります",
-        "当前立绘的所有分组对象数组（变量），一般用上面的函数就够了": "括弧が一致しません：第 ",
-        "括号不匹配：第 ": "あるグループで現在選択中の要素オブジェクトを取得",
-        "拿到某个分组当前选中的元素对象": "今回押した要素が属するグループの id を取得",
-        "拿到这次点选元素所在分组的 id": "推奨（中国語）",
-        "推荐（中文）": "ヒントの内容",
-        "提示(文字, 时长?, 颜色?)": "ヒントバーの色。例：\\\"#ff6b6b\\\"。省略時は既定のテーマ色",
-        "提示内容": "ヒントバーの色（任意）",
-        "提示条颜色，例如 \\\"#ff6b6b\\\"，不传用默认主题色": "文字",
-        "提示条颜色，可选": "表示時間",
-        "文字": "表示するか",
-        "时长": "選択するか",
-        "是否显示": "リストを表示",
-        "是否选中": "あるグループを表示。理由を付けるとタイトルの「（理由後に使用）」の接尾辞が外れます",
-        "显示列表": "表示ミリ秒。省略時はヒントの既定値",
-        "显示列表(分组id, 原因?)": "表示ミリ秒（任意）",
-        "显示某个分组；带原因时标题会去掉「（原因后使用）」后缀": "選択中の要素があれば true、なければ false を返す",
-        "显示毫秒数，不传用提示默认值": "この端末に保存された排他ルールをコンパイルできません",
-        "显示毫秒数，可选": "タイトルの後ろに付ける説明文。例：「白目を選んだ後に使用」。省略または空文字なら表示だけ行い、タイトルは変えません",
-        "有选中元素返回 true，否则返回 false": "タイトルの後ろに付ける説明文。空値を渡すとタイトルは変えず、表示／非表示だけ切り替えます",
-        "本机保存的互斥规则无法编译": "タイトルの後ろに付ける説明文。省略または空文字ならグループのタイトルごと隠します",
-        "标题后面的说明文字，例如「选中白目后使用」；不传或传 \\\"\\\" 时只做显示，不改标题": "テンプレート文字列が閉じていません（末尾の ` がありません）",
-        "标题后面的说明文字；传空值时不改标题、改为直接显隐标题": "正規表現が閉じていません",
-        "标题后面附加的说明文字；不传或传 \\\"\\\" 时连分组标题一起隐藏": "各グループオブジェクトは id、theTitle、items、isSelected などのフィールドを持ちます",
-        "模板字符串没有闭合（少了结尾的 `）": "戻り値なし",
-        "正则表达式没有闭合": "リストをクリア",
-        "每个分组对象含 id、theTitle、items、isSelected 等字段": "ある要素のチェック状態を直接設定",
-        "没有返回值": "立ち絵 js の元関数：ヒントを 1 本出す",
-        "清空列表": "立ち絵 js の元関数：グループを表示／非表示。タイトルの接尾辞と非表示前のチェック状態のキャッシュも同時に保てます",
-        "清空列表(分组id)": "立ち絵 js の元関数：あるグループのチェックをすべて外す",
-        "直接设置某个元素的勾选状态": "立ち絵 js の元関数：ある要素の選択状態を設定して画面を更新",
-        "立绘 js 原版函数：弹一条提示": "立ち絵 js の元関数：ある要素の選択状態を読む",
-        "立绘 js 原版函数：显示或隐藏分组，可同时维护标题后缀和隐藏前的勾选缓存": "立ち絵 js の元関数：あるグループで現在選択中の要素を読む",
-        "立绘 js 原版函数：清空某个分组的全部勾选": "判定するグループ id（ID 対照表を見てください）",
-        "立绘 js 原版函数：设置某个元素的选中状态并刷新画面": "操作する要素 id",
-        "立绘 js 原版函数：读取某个元素的选中状态": "表示／非表示するグループ id",
-        "立绘 js 原版函数：读取某个分组当前选中的元素": "表示するグループ id",
-        "要判断的分组 id（看 ID 对照表）": "照会する要素 id（ID 対照表を見てください）",
-        "要操作的元素 id": "照会するグループ id",
-        "要显示/隐藏的分组 id": "クリアするグループ id",
-        "要显示的分组 id": "非表示にするグループ id",
-        "要查询的元素 id（看 ID 对照表）": "ルールが長すぎます（超 ",
-        "要查询的分组 id": "ルールが実行可能な関数にコンパイルされませんでした",
-        "要清空的分组 id": "ルールに構文エラーがあり実行できません",
-        "要隐藏的分组 id": "構文エラー",
-        "规则太长了（超过 ": "構文エラー：",
-        "规则没有编译成可执行的函数": "構文エラー：コードが書き終わっていない可能性があります。閉じ括弧（} ) ]）が足りないかもしれません",
-        "规则语法错误，无法运行": "実行エラー：",
-        "语法错误": "今回押したグループの id。プリセット適用や中立の再描画ではプレースホルダ id（__preset__ など）になります",
-        "语法错误：": "今回押した要素のオブジェクト（変数）。旧い立ち絵ルールとの互換時にそのフィールドを使います",
-        "语法错误：代码没有写完，可能少了右括号（} ) ]）": "選択中の要素オブジェクト（.id / .name / .img などを読めます）。選択が無ければ null",
-        "运行出错：": "選択中の要素オブジェクト。選択が無ければ null",
-        "这次点击的分组 id；应用预设或中性刷新时是占位 id（如 __preset__）": "選択されていれば true、そうでなければ false を返す",
-        "这次点选的元素对象（变量），兼容旧立绘规则时会用到它的字段": "選択項目",
-        "选中的元素对象（可读 .id / .name / .img 等），没选中返回 null": "リストを非表示",
-        "选中的元素对象，没有选中返回 null": "あるグループを隠し、中のチェックを一時的に畳みます（表示に戻すと復元されます）",
-        "选中返回 true，否则返回 false": "色",
-        "选中项": "要素",
-        "选中项(元素id, 是否选中?)": "グループを表示／非表示。タイトルの接尾辞とチェック状態のキャッシュを保持します",
-        "隐藏列表": "あるグループのチェックをすべて外します",
-        "隐藏列表(分组id, 原因?)": "ある要素の選択状態を設定して画面を更新します",
-        "隐藏某个分组并临时收起里面的勾选（显示时会恢复）": "ある要素の選択状態を読みます",
-        "颜色": "あるグループで現在選択中の要素を読みます",
+        "当前立绘的所有分组对象数组（变量），一般用上面的函数就够了": "現在の立ち絵の全グループオブジェクト配列（変数）。通常は上の関数で足ります",
+        "括号不匹配：第 ": "括弧が一致しません：第 ",
+        "拿到某个分组当前选中的元素对象": "あるグループで現在選択中の要素オブジェクトを取得",
+        "拿到这次点选元素所在分组的 id": "今回押した要素が属するグループの id を取得",
+        "提示内容": "ヒントの内容",
+        "提示条颜色，例如 \"#ff6b6b\"，不传用默认主题色": "ヒントバーの色。例：「#ff6b6b」。省略時は既定のテーマ色",
+        "提示条颜色，可选": "ヒントバーの色（任意）",
+        "文字": "文字",
+        "时长": "表示時間",
+        "是否显示": "表示するか",
+        "是否选中": "選択するか",
+        "显示某个分组；带原因时标题会去掉「（原因后使用）」后缀": "あるグループを表示。理由を付けるとタイトルの「（理由後に使用）」の接尾辞が外れます",
+        "显示毫秒数，不传用提示默认值": "表示ミリ秒。省略時はヒントの既定値",
+        "显示毫秒数，可选": "表示ミリ秒（任意）",
+        "有选中元素返回 true，否则返回 false": "選択中の要素があれば true、なければ false を返す",
+        "本机保存的互斥规则无法编译": "この端末に保存された排他ルールをコンパイルできません",
+        "标题后面的说明文字，例如「选中白目后使用」；不传或传 \"\" 时只做显示，不改标题": "タイトルの後ろに付ける説明文。例：「白目を選んだ後に使用」。省略または空文字なら表示だけ行い、タイトルは変えません",
+        "标题后面的说明文字；传空值时不改标题、改为直接显隐标题": "タイトルの後ろに付ける説明文。空値を渡すとタイトルは変えず、表示／非表示だけ切り替えます",
+        "标题后面附加的说明文字；不传或传 \"\" 时连分组标题一起隐藏": "タイトルの後ろに付ける説明文。省略または空文字ならグループのタイトルごと隠します",
+        "模板字符串没有闭合（少了结尾的 `）": "テンプレート文字列が閉じていません（末尾の ` がありません）",
+        "正则表达式没有闭合": "正規表現が閉じていません",
+        "每个分组对象含 id、theTitle、items、isSelected 等字段": "各グループオブジェクトは id、theTitle、items、isSelected などのフィールドを持ちます",
+        "没有返回值": "戻り値なし",
+        "直接设置某个元素的勾选状态": "ある要素のチェック状態を直接設定",
+        "立绘 js 原版函数：弹一条提示": "立ち絵 js の元関数：ヒントを 1 本出す",
+        "立绘 js 原版函数：显示或隐藏分组，可同时维护标题后缀和隐藏前的勾选缓存": "立ち絵 js の元関数：グループを表示／非表示。タイトルの接尾辞と非表示前のチェック状態のキャッシュも同時に保てます",
+        "立绘 js 原版函数：清空某个分组的全部勾选": "立ち絵 js の元関数：あるグループのチェックをすべて外す",
+        "立绘 js 原版函数：设置某个元素的选中状态并刷新画面": "立ち絵 js の元関数：ある要素の選択状態を設定して画面を更新",
+        "立绘 js 原版函数：读取某个元素的选中状态": "立ち絵 js の元関数：ある要素の選択状態を読む",
+        "立绘 js 原版函数：读取某个分组当前选中的元素": "立ち絵 js の元関数：あるグループで現在選択中の要素を読む",
+        "要判断的分组 id（看 ID 对照表）": "判定するグループ id（ID 対照表を見てください）",
+        "要操作的元素 id": "操作する要素 id",
+        "要显示/隐藏的分组 id": "表示／非表示するグループ id",
+        "要显示的分组 id": "表示するグループ id",
+        "要查询的元素 id（看 ID 对照表）": "照会する要素 id（ID 対照表を見てください）",
+        "要查询的分组 id": "照会するグループ id",
+        "要清空的分组 id": "クリアするグループ id",
+        "要隐藏的分组 id": "非表示にするグループ id",
+        "规则太长了（超过 ": "ルールが長すぎます（超 ",
+        "规则没有编译成可执行的函数": "ルールが実行可能な関数にコンパイルされませんでした",
+        "规则语法错误，无法运行": "ルールに構文エラーがあり実行できません",
+        "语法错误：": "構文エラー：",
+        "语法错误：代码没有写完，可能少了右括号（} ) ]）": "構文エラー：コードが書き終わっていない可能性があります。閉じ括弧（} ) ]）が足りないかもしれません",
+        "这次点击的分组 id；应用预设或中性刷新时是占位 id（如 __preset__）": "今回押したグループの id。プリセット適用や中立の再描画ではプレースホルダ id（__preset__ など）になります",
+        "这次点选的元素对象（变量），兼容旧立绘规则时会用到它的字段": "今回押した要素のオブジェクト（変数）。旧い立ち絵ルールとの互換時にそのフィールドを使います",
+        "选中的元素对象（可读 .id / .name / .img 等），没选中返回 null": "選択中の要素オブジェクト（.id / .name / .img などを読めます）。選択が無ければ null",
+        "选中的元素对象，没有选中返回 null": "選択中の要素オブジェクト。選択が無ければ null",
+        "选中返回 true，否则返回 false": "選択されていれば true、そうでなければ false を返す",
+        "隐藏某个分组并临时收起里面的勾选（显示时会恢复）": "あるグループを隠し、中のチェックを一時的に畳みます（表示に戻すと復元されます）",
+        "颜色": "色",
         "」上没有输入口 ": "」に入力口がありません ",
         "」上没有输出口 ": "」に出力口がありません ",
         "」口只能接一条条件线~": "」口は条件線を 1 本しかつなげません的说～",
@@ -1688,14 +1646,11 @@
         "事件入口 · 整张蓝图从这里开始": "イベント入口 · ブループリント全体はここから始まる",
         "代码还没写完，少了表达式": "コードが書き終わっていません。式が足りません",
         "任意一个条件成立就为真": "どちらかの条件が成立すれば真",
-        "元素": "要素",
         "元素是否选择": "要素を選択しているか",
-        "分组": "グループ",
         "分组 A": "グループ A",
         "分组 B": "グループ B",
         "分组互斥": "グループ排他",
         "分组内有选中项吗": "グループ内に選択項目があるか",
-        "列表中已选": "リストで選択済み",
         "列表选中项 / getListSelectStateByID 是否为空": "リストの選択項目 / getListSelectStateByID が空かどうか",
         "判断当前选择的元素所在分组，在点击生效之前原本有没有选中项；不用指定分组，跟着这次点击走~": "今回選んだ要素の属するグループに、クリックが効く前に選択項目があったかを判定します。グループを指定する必要はなく、このクリックに付いて回ります的说～",
         "判断某个元素当前是否处于选择状态（也就是有没有被勾选）；把结果连到条件分支的「条件」口上就能用~": "ある要素が現在選択状態（チェック済み）かを判定します。結果を条件分岐の「条件」口につなげば使えます的说～",
@@ -1704,16 +1659,13 @@
         "判断这次点选的元素是不是指定元素（和「元素是否选择」不同，这个看的是刚刚点的是谁）~": "今回選んだ要素が指定の要素かを判定します（「要素を選択しているか」と違い、こちらは今押したのが誰かを見ます）的说～",
         "动作": "動作",
         "勾选元素": "要素をチェック",
-        "原因": "理由",
         "取反（非）": "反転（否定）",
         "取消勾选元素": "要素のチェックを外す",
         "可留空": "空欄可",
         "否则": "それ以外",
         "在屏幕上弹一条提示条；时长不填就用默认值，颜色不填就用主题色~": "画面にヒントバーを出します。時間が空なら既定値、色が空ならテーマ色を使います的说～",
-        "块注释没有闭合（少了结尾的 */）": "ブロックコメントが閉じていません（末尾の */ がありません）",
         "如 #ff6b6b，可留空": "例：#ff6b6b、空欄可",
         "字符串": "文字列",
-        "字符串没有闭合（少了结尾的 ": "文字列が閉じていません（末尾の ",
         "左边和右边的条件都为真时，结果才为真~": "左と右の条件が両方とも真のときだけ真になります的说～",
         "左边或右边任意一个条件为真，结果就为真~": "左または右のどちらかの条件が真なら真になります的说～",
         "弹出提示": "ヒントを表示",
@@ -1723,8 +1675,6 @@
         "成立": "成立",
         "成立走一条线，否则走另一条线": "成立は一方の線へ、それ以外はもう一方の線へ",
         "或者（或）": "または（いずれか）",
-        "执行": "実行",
-        "执行线和条件线不能接在一起，请看清线的颜色再连的说~": "実行線と条件線はつなげません。線の色をよく見てから接続してください的说～",
         "执行线绕成圈啦，节点会一直转圈圈的说~": "実行線が輪になって、ノードがずっと回り続けてしまいます的说～",
         "把指定元素勾上（和手动点它一下效果一样）~": "指定の要素をチェックします（手で 1 回押したのと同じ効果）的说～",
         "把指定元素取消勾选~": "指定の要素のチェックを外します的说～",
@@ -1752,7 +1702,6 @@
         "结果": "結果",
         "而且（与）": "かつ（すべて）",
         "节点 id 重复了：": "ノード id が重複しています：",
-        "节点不能自己连自己哦~": "ノードは自分自身につなげません的说～",
         "蓝图模式不认识条件函数「": "ブループリントモードが認識しない条件関数「",
         "蓝图模式不认识的字符：": "ブループリントモードが認識しない文字：",
         "蓝图模式不认这种语句（第 ": "ブループリントモードが認識しない文です（第 ",
@@ -1769,8 +1718,17 @@
         "这里应该是「": "ここは「",
         "逻辑": "ロジック",
         "隐藏分组": "グループを非表示",
-        "隐藏列表": "リストを非表示",
         "（蓝图模式只认由蓝图生成或几种常见写法，复杂代码可以继续在代码模式里编辑的说~）": "（ブループリントモードはブループリント生成またはいくつかの一般的な書き方だけを認識します。複雑なコードはコードモードで編集を続けられます的说～）",
+        "显示或隐藏分组，可同时维护标题后缀和隐藏前的勾选缓存": "グループを表示／非表示。タイトルの接尾辞とチェック状態のキャッシュを保持します",
+        "清空某个分组的全部勾选": "あるグループのチェックをすべて外します",
+        "设置某个元素的选中状态并刷新画面": "ある要素の選択状態を設定して画面を更新します",
+        "读取某个元素的选中状态": "ある要素の選択状態を読みます",
+        "读取某个分组当前选中的元素": "あるグループで現在選択中の要素を読みます",
+
+        "切换语言": "言語を切り替え",
+        "界面语言说明": "言語メニューの説明",
+        "互斥逻辑 / 蓝图 / 立绘调整里还有没保存的修改，切换语言会重新载入页面，这些修改会丢掉。\n确定要切换吗？": "排他ロジック・ブループリント・立ち絵調整に保存していない変更があります。言語を切り替えるとページを再読み込みするため、その変更は失われます。\n切り替えますか？",
+        "第一次打开会按系统语言自动选择：繁体中文用简体中文界面，其它中文用简体中文，日语用日语，其余语言回退英文。\n在这里可以随时手动改；切换语言会重新载入页面。": "初回起動時はシステム言語に従います（繁体字中国語は簡体字中国語の画面、その他の中国語も簡体字中国語、日本語は日本語、それ以外は英語）。\\nここでいつでも変更できます。言語を切り替えるとページを再読み込みします。",
     };
 
     // 两套译文按「中文原文」合并成一张表：缺哪边就缺哪边，查不到就用中文兜底
@@ -1800,7 +1758,26 @@
         [/^MP4 导出完成（(\d+) 帧 \/ ([\d.]+) 秒 \/ (\d+x\d+)）$/, "MP4 exported ($1 frames / $2s / $3)", "MP4書き出し完了（$1 フレーム / $2 秒 / $3）"],
         [/^MP4 已生成（(\d+) 帧，用时 ([\d.]+) 秒，约 ([\d.]+)× 实时），正在保存\.\.\.$/, "MP4 ready ($1 frames, $2s, about $3x realtime), saving...", "MP4を作成しました（$1 フレーム、$2 秒、約 $3 倍速）、保存中..."],
         [/^GIF 导出完成（(\d+) 帧 \/ ([\d.]+) 秒 \/ (\d+x\d+)）$/, "GIF exported ($1 frames / $2s / $3)", "GIF書き出し完了（$1 フレーム / $2 秒 / $3）"],
-        [/^已删除区间，共剩 (\d+) 个$/, "Section deleted, $1 left", "区間を削除しました（残り $1）"]
+        [/^已删除区间，共剩 (\d+) 个$/, "Section deleted, $1 left", "区間を削除しました（残り $1）"],
+        // 下面这批是「前缀 + 立绘名/分组名/数量」拼出来的动态提示（tip(a + b)），
+        // 精确查表匹配不到，只能按正则把可变部分当 $1 留在原位；名字本身是数据，不翻。
+        [/^(.+)导入成功$/, "$1 imported", "$1 を読み込みました"],
+        [/^(.+)已导入；当前环境无法保存，下次需要重新导入$/, "$1 imported; this environment cannot save, import it again next time", "$1 を読み込みました。この環境では保存できないため、次回もう一度読み込んでください"],
+        [/^(.+)切换成功$/, "$1 switched", "$1 に切り替えました"],
+        [/^(.+)已卸载$/, "$1 unloaded", "$1 を読み込み解除しました"],
+        [/^分界已移到 (.+)$/, "Boundary moved to $1", "境界を $1 に移動しました"],
+        [/^已套用到全部 (.+)$/, "Applied to all $1", "すべての $1 に適用しました"],
+        [/^已插入 (.+)$/, "Inserted $1", "$1 を挿入しました"],
+        [/^互斥规则：(.+)$/, "Mutex rules: $1", "排他ルール：$1"],
+        [/^已添加：(.+)$/, "Added: $1", "追加しました：$1"],
+        [/^已新建：(.+)$/, "Created: $1", "作成しました：$1"],
+        [/^已删除：(.+)$/, "Deleted: $1", "削除しました：$1"],
+        [/^已复制：(.+)$/, "Copied: $1", "コピーしました：$1"],
+        [/^播放失败：(.*)$/, "Playback failed: $1", "再生に失敗しました：$1"],
+        [/^录制失败：(.*)$/, "Recording failed: $1", "録画に失敗しました：$1"],
+        [/^创建录制器失败：(.*)$/, "Could not create the recorder: $1", "レコーダーを作成できませんでした：$1"],
+        [/^无法录制画布：(.*)$/, "Cannot record the canvas: $1", "キャンバスを録画できません：$1"],
+        [/^蓝奏云提取码：(.*)$/, "Lanzou cloud code: $1", "藍奏雲の抽出コード：$1"]
     ];
 
     // ---------------- 查表 ----------------
@@ -1837,8 +1814,41 @@
 
     var CJK = /[\u4e00-\u9fff]/;
 
+    // ---------------- 只翻界面文案，不碰数据 ----------------
+    // 项目里不少数据跟界面文案长得一模一样（分组就叫「嘴巴」「眼睛」，图层叫「缩小」「翻转」），
+    // 而这些文字参与逻辑比较（互斥规则里 theTitle.innerText == "眼睛"、ID 对照表、预设码），
+    // 一旦被改写，规则、对照表、预设都会跟着坏。所以先把数据区划出来，一律不翻。
+    var SKIP_SEL = [
+        "pre", "code", "kbd", "samp", "textarea", "input", "select",
+        "[contenteditable]", "[contenteditable='true']",
+        "[data-i18n-skip]", "[data-no-i18n]",
+        ".rowList", ".rowList_Item", "p[id^='text_']",
+        ".localSpriteRow_name", ".decideView_item",
+        ".zseMutexIdName", ".zseMutexIdItemName", ".zseMutexIdChipText", ".zseMutexIdItems", ".zseMutexGutter",
+        "#zseAdjustSelectedName", ".zseAdjustNameInput", ".zseAdjustGroupName", ".zseAdjustItemName",
+        ".zseMutexPickItem", ".zseMutexPropSelect"
+    ].join(",");
+
+    // 老 WebView 没有 Element.closest 时自己往上找
+    function inSkipZone(el) {
+        if (!el || el.nodeType !== 1) { return false; }
+        if (el.closest) { try { return !!el.closest(SKIP_SEL); } catch (e) { /* 选择器不支持就退回手写遍历 */ } }
+        for (var n = el; n && n.nodeType === 1; n = n.parentNode) {
+            var tag = n.tagName || "";
+            if (tag === "PRE" || tag === "CODE" || tag === "TEXTAREA" || tag === "INPUT" || tag === "SELECT" ||
+                tag === "KBD" || tag === "SAMP") { return true; }
+            if (n.isContentEditable) { return true; }
+            if (n.getAttribute && (n.getAttribute("data-i18n-skip") != null || n.getAttribute("data-no-i18n") != null)) { return true; }
+            var cls = typeof n.className === "string" ? " " + n.className + " " : "";
+            if (/ rowList | rowList_Item | localSpriteRow_name | decideView_item | zseMutexIdName | zseMutexIdItemName | zseMutexIdChipText | zseMutexIdItems | zseMutexGutter | zseAdjustNameInput | zseAdjustGroupName | zseAdjustItemName | zseMutexPickItem | zseMutexPropSelect /.test(cls)) { return true; }
+            if (n.id === "zseAdjustSelectedName" || (n.id && n.id.indexOf("text_") === 0)) { return true; }
+        }
+        return false;
+    }
+
     // 节点文本翻译：只处理含中日韩字符、又不是纯数字/纯符号的短文本
     function translateNode(node) {
+        if (inSkipZone(node.parentNode)) { return; }
         var raw = node.nodeValue;
         if (!raw || !CJK.test(raw)) { return; }
         var lead = /^\s*/.exec(raw)[0];
@@ -1854,6 +1864,7 @@
     function translateElement(el) {
         if (!el || el.nodeType !== 1) { return; }
         if (el.tagName === "SCRIPT" || el.tagName === "STYLE") { return; }
+        if (inSkipZone(el)) { return; }
         for (var i = 0; i < ATTRS.length; i++) {
             var name = ATTRS[i];
             var v = el.getAttribute(name);
@@ -1879,12 +1890,23 @@
 
     var applying = false;
 
+    // <head> 里的 title 不在 body 内，DOM 遍历翻不到，单独查一次表
+    function applyDocumentTitle() {
+        try {
+            var t = document.title;
+            if (!t) { return; }
+            var hit = lookup(t);
+            if (hit != null) { document.title = hit; }
+        } catch (e) { }
+    }
+
     function applyAll() {
         if (lang === "zh-CN") { return; }
         applying = true;
         try {
             translateTree(document.body || document.documentElement);
             lipApplyLangToChrome();
+            applyDocumentTitle();
         } finally {
             applying = false;
         }
@@ -1950,7 +1972,31 @@
         if (btn) { btn.textContent = langButtonText(); }
     }
 
+    // 有没保存的编辑内容时，切语言（会整页重载）先确认一下，别把人写了一半的规则弄丢
+    function hasUnsavedWork() {
+        var mods = [window.zseMutexEditor, window.zseSpriteAdjust, window.zseSpriteManager];
+        for (var i = 0; i < mods.length; i++) {
+            var m = mods[i];
+            if (m && typeof m.hasUnsavedChanges === "function") {
+                try { if (m.hasUnsavedChanges()) { return true; } } catch (e) { }
+            }
+        }
+        return false;
+    }
+
     function setLang(pref) {
+        if (hasUnsavedWork() && typeof window.showConfirmView === "function") {
+            window.showConfirmView(
+                lipT("切换语言"),
+                lipT("互斥逻辑 / 蓝图 / 立绘调整里还有没保存的修改，切换语言会重新载入页面，这些修改会丢掉。\n确定要切换吗？"),
+                function () { applyLang(pref); }
+            );
+            return;
+        }
+        applyLang(pref);
+    }
+
+    function applyLang(pref) {
         try { localStorage.setItem(STORAGE_KEY, pref); } catch (e) { }
         try {
             var url = location.href.replace(/[?&]lang=[^&]*/, "");
@@ -1963,37 +2009,53 @@
         var old = document.getElementById("lipLangPicker");
         if (old && old.parentNode) { old.parentNode.removeChild(old); }
 
+        // 外观全部交给 style.css 的 .lipLang* 一组类，走主题变量（换结月缘紫/安可萌红会自动跟），
+        // 这里只搭结构。层级用 10060：比 dialog.css 的 10001~10014 和 style.css 的 10050 都高一层。
         var mask = document.createElement("div");
         mask.id = "lipLangPicker";
-        mask.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:99999;display:flex;align-items:center;justify-content:center;";
 
         var box = document.createElement("div");
-        box.style.cssText = "background:#fff;border-radius:14px;padding:18px 16px 14px;max-width:320px;width:86%;box-shadow:0 8px 30px rgba(0,0,0,.25);font-size:15px;color:#222;";
+        box.className = "lipLangBox";
 
-        var title = document.createElement("div");
+        var head = document.createElement("div");
+        head.className = "lipLangHead";
+        var title = document.createElement("span");
+        title.className = "lipLangTitle";
         title.textContent = lipT("界面语言");
-        title.style.cssText = "font-weight:600;font-size:16px;margin-bottom:10px;";
-        box.appendChild(title);
+        head.appendChild(title);
 
-        var hint = document.createElement("div");
-        hint.textContent = lipT("第一次打开会按系统语言自动选择；在这里可以随时改回来。");
-        hint.style.cssText = "color:#666;font-size:13px;line-height:1.5;margin-bottom:12px;";
-        box.appendChild(hint);
+        // 说明文字按项目约定收进标题旁的圆形问号按钮，不铺在界面上
+        var help = document.createElement("button");
+        help.type = "button";
+        help.className = "lipHelpButton";
+        help.textContent = "?";
+        help.title = lipT("界面语言说明");
+        help.setAttribute("aria-label", lipT("界面语言说明"));
+        help.onclick = function () {
+            if (typeof window.showDialog === "function") {
+                window.showDialog(lipT("界面语言"),
+                    lipT("第一次打开会按系统语言自动选择：繁体中文用简体中文界面，其它中文用简体中文，日语用日语，其余语言回退英文。\n在这里可以随时手动改；切换语言会重新载入页面。"));
+            }
+        };
+        head.appendChild(help);
+        box.appendChild(head);
 
         var pref = readPref();
         var options = ["auto", "zh-CN", "en", "ja"];
+        var picked = false;
         for (var i = 0; i < options.length; i++) {
             (function (code) {
                 var row = document.createElement("button");
                 row.type = "button";
-                row.style.cssText = "display:block;width:100%;text-align:left;padding:10px 12px;margin-bottom:8px;border-radius:10px;"
-                    + "border:1px solid " + (pref === code ? "#79c04a" : "#ddd") + ";"
-                    + "background:" + (pref === code ? "#eef8e6" : "#fafafa") + ";font-size:15px;color:#222;";
-                var name = LANG_LABEL[code];
-                var suffix = code === "auto" ? "（" + LANG_LABEL[lang] + "）" : "";
-                row.textContent = name + suffix;
+                row.className = "lipLangRow" + (pref === code ? " isCurrent" : "");
+                row.setAttribute("aria-pressed", pref === code ? "true" : "false");
+                // 「跟随系统」后面挂的是检测结果，拼串走 lipT，不进词表
+                row.textContent = code === "auto"
+                    ? lipT("跟随系统") + " (" + LANG_LABEL[lang] + ")"
+                    : LANG_LABEL[code];
                 row.onclick = function () {
                     if (pref === code) { close(); return; }
+                    picked = true;
                     setLang(code);
                 };
                 box.appendChild(row);
@@ -2002,18 +2064,19 @@
 
         var cancel = document.createElement("button");
         cancel.type = "button";
+        cancel.className = "lipLangCancel";
         cancel.textContent = lipT("取消");
-        cancel.style.cssText = "display:block;width:100%;padding:10px 12px;border-radius:10px;border:none;background:#f0f0f0;color:#444;font-size:15px;";
         box.appendChild(cancel);
 
         mask.appendChild(box);
-        document.body.appendChild(mask);
+        (document.body || document.documentElement).appendChild(mask);
 
         function close() {
             if (mask.parentNode) { mask.parentNode.removeChild(mask); }
         }
         cancel.onclick = close;
         mask.onclick = function (e) { if (e.target === mask) { close(); } };
+        return picked;
     }
 
     // ---------------- 启动 ----------------
