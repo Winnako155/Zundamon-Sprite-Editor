@@ -175,7 +175,7 @@ $isccArgs = @(
 $zhIsl = Join-Path (Split-Path -Parent $iscc) 'Languages\ChineseSimplified.isl'
 if (-not (Test-Path $zhIsl)) {
     Write-Step '编译器里没有 Languages\ChineseSimplified.isl（Inno 6 的官方包就是这样），本次不生成中文界面'
-    $isccArgs += '/DMyNoZhcn=1'
+    $isccArgs += '/DMyNoZhcn'
 }
 
 & $iscc @isccArgs $issPath

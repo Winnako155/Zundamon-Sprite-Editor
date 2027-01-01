@@ -110,19 +110,18 @@ UsePreviousAppDir=yes
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
-; 简体中文语言文件（ChineseSimplified.isl）只有 Inno Setup 7 的官方包才带，
-; 6 的包里没有。build-installer.ps1 会探测编译器目录，缺文件就传 /DMyNoZhcn=1，
-; 这时中文界面整体跳过（英文/日文照常），而不是让编译直接失败。
+; 简体中文语言文件（ChineseSimplified.isl）只有 Inno Setup 7 的官方包才带，6 里没有。
+; build-installer.ps1 会探测编译器目录，缺文件就传 /DMyNoZhcn，中文界面整体跳过
+; （英文/日文照常），而不是让编译直接失败在 include 上。
+; 注意这里用 #ifndef 判断"符号有没有定义"：命令行 /D 传进来的值是字符串，
+; 写成 #if MyNoZhcn == 0 会报 "Operator not applicable to this operand type"。
 #ifndef MyNoZhcn
-  #define MyNoZhcn 0
-#endif
-#if MyNoZhcn == 0
 Name: "zhcn"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 #endif
 Name: "ja"; MessagesFile: "compiler:Languages\Japanese.isl"
 
 [CustomMessages]
-; 三语文案。中文整段用 #if 包着：编译器里没有 ChineseSimplified.isl 时一起跳过
+; 三语文案。中文整段用 #ifndef 包着：编译器里没有 ChineseSimplified.isl 时一起跳过
 
 ; ---- 英文 ----
 en.LaunchApp=Launch {#MyAppNameEn}
@@ -145,7 +144,7 @@ ja.WelcomeTitle={#MyAppName} セットアップウィザードへようこそ
 ja.WelcomeDesc=バージョン {#MyAppVersion}。ユーザー自身のフォルダーにインストールするため、管理者権限は不要です。実行には WebView2 ランタイムと .NET Framework 4.7.2 以上が必要です。%n%n「次へ」で続行します。
 
 ; ---- 简体中文（仅在编译器带中文语言文件时生效） ----
-#if MyNoZhcn == 0
+#ifndef MyNoZhcn
 zhcn.LaunchApp=启动俊达萌立绘编辑器
 zhcn.InstallWebView2=Microsoft Edge WebView2 运行时（程序必须依赖）
 zhcn.InstallDotNet=.NET Framework 4.7.2（程序必须依赖）
