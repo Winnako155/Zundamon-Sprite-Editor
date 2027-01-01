@@ -11,6 +11,20 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script>
+        // 主题在首屏绘制前解析好，避免深色模式下先闪一下白底；
+        // 三种取值 auto / light / dark，与 theme.js、theme.css 共用 localStorage 键 zse-theme
+        (function () {
+            var mode = 'auto';
+            try { mode = localStorage.getItem('zse-theme') || 'auto'; } catch (e) { /* 禁用存储时按跟随系统处理 */ }
+            if (['auto', 'light', 'dark'].indexOf(mode) < 0) mode = 'auto';
+            var dark = mode === 'dark' ||
+                (mode === 'auto' && window.matchMedia &&
+                 window.matchMedia('(prefers-color-scheme: dark)').matches);
+            document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+            document.documentElement.setAttribute('data-theme-mode', mode);
+        })();
+    </script>
     <link rel="stylesheet" href="font.css">
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="rowList.css">
@@ -21,6 +35,7 @@
     <link rel="stylesheet" href="dialog_mode.css">
     <link rel="stylesheet" href="zse-custom-sprite.css">
     <link rel="stylesheet" href="zse-mutex.css">
+    <link rel="stylesheet" href="theme.css">
     <title>俊达萌立绘编辑器</title>
 </head>
 <body>
@@ -30,6 +45,11 @@
         <p style="color: var(--color-primary-dark); font-size: 15px;">俊达萌立绘编辑器</p>
         <div>
             <button id="button_nowActor" onclick="showDecideView()">当前立绘:???</button>
+            <select id="select_theme" title="主题" onchange="window.zseTheme && zseTheme.set(this.value, true)">
+                <option value="auto">跟随系统</option>
+                <option value="light">浅色</option>
+                <option value="dark">深色</option>
+            </select>
             <button id="button_Mode" onclick="showDialogMode('编辑器模式')">模式</button>
             <button id="button_Download" onclick="handleExportButton()">导出</button>
         </div>
@@ -39,7 +59,7 @@
         <div id="canvasView"><!--画布视图-->
             <canvas id="canvas" style="display: none;"></canvas> <!--隐藏起来，后期用img显示，这样不用调整大小(-->
             <canvas id="bqbCanvas" style="display: none;"></canvas>
-            <img id="img_canvasResult" alt="展示区"  src="res/no-image.png" style="border-radius: 10px;">
+            <img id="img_canvasResult" alt="展示区"  src="res/no-image.png" data-src-light="res/no-image.png" data-src-dark="res/no-image-dark.png" style="border-radius: 10px;">
             <canvas id="lipPreviewCanvas" style="display: none;"></canvas> <!--朗读对口型模式的预览画布-->
             <div id="dragOverlay"></div> <!--透明手势层：接管触摸，避免 webview 长按图片触发原生拖拽-->
             <!-- 立绘模式 / 对口型模式预览工具：右下角缩放加减 + 手型平移，两个模式共用同一套按钮 -->
@@ -717,7 +737,7 @@
         <p id="localSpriteView_hint">正在读取立绘列表...</p>
         <div id="localSpriteView_list"></div>
         <div class="localSpriteView_buttons">
-            <button type="button" id="button_customSpriteImport" onclick="zseOpenCustomPsdPicker()" style="padding: 10px 20px; margin-right: 10px; border: 1px solid var(--color-primary); border-radius: 5px; background-color: #ffffff; color: var(--color-primary); font-family: inherit; font-size: 14px; white-space: nowrap; cursor: pointer;">导入自定义立绘 PSD</button>
+            <button type="button" id="button_customSpriteImport" onclick="zseOpenCustomPsdPicker()" style="padding: 10px 20px; margin-right: 10px; border: 1px solid var(--color-primary); border-radius: 5px; background-color: var(--ui-surface); color: var(--color-primary-dark); font-family: inherit; font-size: 14px; white-space: nowrap; cursor: pointer;">导入自定义立绘 PSD</button>
             <button type="button" id="button_localSpriteClose" onclick="hideLocalSpriteView()">关闭</button>
         </div>
     </div>
@@ -739,9 +759,9 @@
     <!-- 对话框_编辑器模式 -->
     <div id="dialogView_mode">
         <h1 style="margin-bottom: 20px;" id="dialogView_mode_title">编辑器模式</h1>
-        <img src="res/img/mode_sprite.png" alt="完整立绘模式" id="dialogView_mode_sprite">
-        <img src="res/img/mode_bqb.png" alt="表情包模式" id="dialogView_mode_bqb">
-        <img src="res/img/mode_lip.png" alt="朗读对口型模式" id="dialogView_mode_lip">
+        <img src="res/img/mode_sprite.png" data-src-light="res/img/mode_sprite.png" data-src-dark="res/img/mode_sprite-dark.png" alt="完整立绘模式" id="dialogView_mode_sprite">
+        <img src="res/img/mode_bqb.png" data-src-light="res/img/mode_bqb.png" data-src-dark="res/img/mode_bqb-dark.png" alt="表情包模式" id="dialogView_mode_bqb">
+        <img src="res/img/mode_lip.png" data-src-light="res/img/mode_lip.png" data-src-dark="res/img/mode_lip-dark.png" alt="朗读对口型模式" id="dialogView_mode_lip">
     </div>
 
     <!-- 立绘介绍全屏界面：选中立绘后展示人物名、画师、立绘、半透明背景大图和提示文本 -->
@@ -768,7 +788,7 @@
 
     <!--开场视图-->
     <!-- 启动遮罩：主题浅色叠在白底上，保证不透明填充，同时跟随全局主题色 -->
-    <div id="theStartView" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; background-color: #ffffff; background-image: linear-gradient(var(--color-primary-light), var(--color-primary-light)); z-index: 100000;">
+    <div id="theStartView" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; background-color: var(--ui-surface); background-image: linear-gradient(var(--color-primary-light), var(--color-primary-light)); z-index: 100000;">
     </div>
 </body>
 
@@ -792,6 +812,7 @@
 <script src="dialog_mode.js"></script>
 <script src="lipSync.js"></script>
 <script src="splitter.js"></script>
+<script src="theme.js"></script>
 <script>
     checkUpdate();
     hideDialogViewMode();

@@ -14,14 +14,14 @@
     gap: 6px;
     padding: 6px 14px;
     border-bottom: 1px solid var(--color-primary-border);
-    background-color: #ffffff;
+    background-color: var(--ui-surface);
 }
 .zseAdjustTab{
     box-sizing: border-box;
     padding: 5px 14px;
     border: 1px solid var(--color-primary-border);
     border-radius: 6px;
-    background-color: #ffffff;
+    background-color: var(--ui-surface);
     color: var(--color-primary-dark);
     font-family: inherit;
     font-size: 13px;
@@ -49,7 +49,7 @@
     min-height: 0;
     box-sizing: border-box;
     border-radius: 8px;
-    background-color: #ffffff;
+    background-color: var(--ui-surface);
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -129,11 +129,11 @@
     overflow: hidden;
     border: 1px solid var(--color-primary-border);
     border-radius: 6px;
-    background-color: #fbfdfb;
+    background-color: var(--ui-surface-2);
 }
 .zseMutexEditorWrap:focus-within{
     border-color: var(--color-primary);
-    background-color: #ffffff;
+    background-color: var(--ui-surface);
 }
 .zseMutexEditorWrap.hasError{
     border-color: #d93025;
@@ -167,7 +167,7 @@
     outline: none;
     resize: none;
     background-color: transparent;
-    color: #23301f;
+    color: var(--ui-text);
     font-family: Consolas, 'Courier New', 'Microsoft YaHei', monospace;
     font-size: 12.5px;
     line-height: 1.55;
@@ -242,7 +242,7 @@
     box-sizing: border-box;
     border: 1px solid var(--color-primary-border);
     border-radius: 6px;
-    background-color: #fbfdfb;
+    background-color: var(--ui-surface-2);
     overflow: hidden;
     flex-shrink: 0;
 }
@@ -277,7 +277,7 @@
 .zseMutexIdGroup{
     box-sizing: border-box;
     border-radius: 4px;
-    background-color: #ffffff;
+    background-color: var(--ui-surface);
     border: 1px solid var(--color-primary-border);
 }
 .zseMutexIdGroup > summary{
@@ -321,7 +321,7 @@
     min-width: 0;
     flex: 1;
     font-size: 11.5px;
-    color: #2f3a2c;
+    color: var(--ui-text);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -402,7 +402,7 @@
     border: 1px solid var(--color-primary-border);
     border-radius: 5px;
     overflow: hidden;
-    background-color: #ffffff;
+    background-color: var(--ui-surface);
 }
 .zseMutexLangBtn{
     box-sizing: border-box;
@@ -410,7 +410,7 @@
     padding: 2px 10px;
     border: 0;
     border-radius: 0;
-    background-color: #ffffff;
+    background-color: var(--ui-surface);
     color: var(--color-primary-dark);
     font-family: inherit;
     font-size: 11.5px;
@@ -445,7 +445,7 @@
     box-sizing: border-box;
     padding: 5px 6px;
     border-radius: 4px;
-    background-color: #ffffff;
+    background-color: var(--ui-surface);
     border: 1px solid var(--color-primary-border);
 }
 .zseMutexApiHead{
@@ -489,7 +489,7 @@
     margin: 1px 0;
     font-size: 11px;
     line-height: 1.45;
-    color: #2f3a2c;
+    color: var(--ui-text);
     display: flex;
     flex-direction: row;
     align-items: flex-start;
@@ -568,7 +568,7 @@
     border: 1px solid var(--color-primary-border);
     border-radius: 6px;
     overflow: hidden;
-    background-color: #ffffff;
+    background-color: var(--ui-surface);
 }
 .zseMutexModeBtn{
     box-sizing: border-box;
@@ -576,7 +576,7 @@
     padding: 4px 12px;
     border: 0;
     border-radius: 0;
-    background-color: #ffffff;
+    background-color: var(--ui-surface);
     color: var(--color-primary-dark);
     font-family: inherit;
     font-size: 12.5px;
@@ -629,7 +629,7 @@
     gap: 2px;
     padding: 8px 6px 10px;
     border-right: 1px solid var(--color-primary-border);
-    background-color: #fbfdfb;
+    background-color: var(--ui-surface-2);
     overflow-y: auto;
 }
 .zseMutexPaletteTitle{
@@ -662,7 +662,7 @@
     padding: 5px 6px;
     border: 1px solid var(--color-primary-border);
     border-radius: 6px;
-    background-color: #ffffff;
+    background-color: var(--ui-surface);
     color: var(--color-primary-dark);
     font-family: inherit;
     text-align: left;
@@ -684,7 +684,7 @@
 }
 .zseMutexPaletteItemSub{
     font-size: 10px;
-    color: #2f3a2c;
+    color: var(--ui-text);
     opacity: 0.72;
     line-height: 1.3;
     word-break: break-all;
@@ -707,7 +707,7 @@
     gap: 6px;
     padding: 6px 8px;
     border-bottom: 1px solid var(--color-primary-border);
-    background-color: #ffffff;
+    background-color: var(--ui-surface);
 }
 .zseMutexCanvasBtn{
     padding: 4px 10px;
@@ -733,7 +733,7 @@
     outline: none;
     cursor: grab;
     touch-action: none;
-    background-color: #fbfdfb;
+    background-color: var(--ui-surface-2);
     background-image:
         linear-gradient(to right, var(--color-primary-light) 1px, transparent 1px),
         linear-gradient(to bottom, var(--color-primary-light) 1px, transparent 1px);
@@ -781,11 +781,11 @@
     width: 224px;
     box-sizing: border-box;
     pointer-events: auto;
-    background-color: #ffffff;
+    background-color: var(--ui-surface);
     border: 1px solid var(--color-primary-border);
     border-radius: 8px;
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-    color: #23301f;
+    color: var(--ui-text);
     font-family: inherit;
     font-size: 12px;
     touch-action: none;
@@ -846,7 +846,7 @@
     justify-content: center;
     border-radius: 50%;
     border: 1px solid var(--color-primary-border);
-    background-color: #ffffff;
+    background-color: var(--ui-surface);
     color: var(--color-primary-dark);
     font-family: inherit;
     font-size: 11px;
@@ -900,8 +900,8 @@
     height: 24px;
     border: 1px solid var(--color-primary-border);
     border-radius: 4px;
-    background-color: #ffffff;
-    color: #23301f;
+    background-color: var(--ui-surface);
+    color: var(--ui-text);
     font-family: inherit;
     font-size: 11px;
     line-height: 1.3;
@@ -932,8 +932,8 @@
     gap: 4px;
     border: 1px solid var(--color-primary-border);
     border-radius: 4px;
-    background-color: #ffffff;
-    color: #23301f;
+    background-color: var(--ui-surface);
+    color: var(--ui-text);
     font-family: inherit;
     font-size: 11px;
     line-height: 1.3;
@@ -993,7 +993,7 @@
     box-sizing: border-box;
     padding: 20px;
     border-radius: 10px;
-    background-color: #ffffff;
+    background-color: var(--ui-surface);
     display: flex;
     flex-direction: column;
     align-items: stretch;
@@ -1004,7 +1004,7 @@
     font-size: 20px;
     font-weight: bold;
     text-align: center;
-    color: #23301f;
+    color: var(--ui-text);
 }
 .zseMutexPickSub{
     margin: 0;
@@ -1083,8 +1083,8 @@
     gap: 4px;
     border: 1.5px solid var(--color-primary-border);
     border-radius: 8px;
-    background-color: #ffffff;
-    color: #23301f;
+    background-color: var(--ui-surface);
+    color: var(--ui-text);
     font-family: inherit;
     line-height: 1.3;
     text-align: center;
@@ -1120,7 +1120,7 @@
     justify-content: center;
     border: 1px dashed var(--color-primary-border);
     border-radius: 6px;
-    background-color: #ffffff;
+    background-color: var(--ui-surface);
     color: var(--color-primary-dark);
     font-size: 11px;
     opacity: 0.6;
@@ -1128,7 +1128,7 @@
 .zseMutexPickItemName{
     width: 100%;
     font-size: 12px;
-    color: #23301f;
+    color: var(--ui-text);
     word-break: break-word;
 }
 .zseMutexPickItemId{
@@ -1145,7 +1145,7 @@
     word-break: break-all;
 }
 .zseMutexPickItem.isSelected .zseMutexPickItemId{
-    background-color: #ffffff;
+    background-color: var(--ui-surface);
 }
 .zseMutexPickEmpty{
     margin: 0;
@@ -1220,7 +1220,7 @@
     gap: 4px;
     min-height: 16px;
     font-size: 11px;
-    color: #2f3a2c;
+    color: var(--ui-text);
 }
 .zseMutexPortRow.isOut{
     justify-content: flex-end;
@@ -1304,8 +1304,8 @@
     padding: 3px 6px;
     border: 1px solid var(--color-primary);
     border-radius: 4px;
-    background-color: #ffffff;
-    color: #23301f;
+    background-color: var(--ui-surface);
+    color: var(--ui-text);
     font-family: inherit;
     font-size: 11px;
     line-height: 1.4;
@@ -1367,7 +1367,7 @@
     flex-direction: column;
     gap: 4px;
     border-top: 1px solid var(--color-primary-border);
-    background-color: #ffffff;
+    background-color: var(--ui-surface);
 }
 .zseMutexBpDiagnostics:empty{
     display: none;

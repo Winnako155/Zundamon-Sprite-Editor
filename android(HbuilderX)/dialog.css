@@ -50,7 +50,7 @@
     transform: translate(-50%,-50%);
     width: 80%;
     max-height: 80%;
-    background-color: #fff;
+    background-color: var(--ui-surface);
     border-radius: 10px;
     padding: 20px;
     z-index: 10010;
@@ -109,7 +109,7 @@
     max-width: 420px;
     max-height: 80%;
     box-sizing: border-box;
-    background-color: #fff;
+    background-color: var(--ui-surface);
     border-radius: 10px;
     padding: 20px;
     z-index: 10014;
@@ -129,7 +129,7 @@
     overflow: auto;
     width: 100%;
     text-align: left;
-    color: #333333;
+    color: var(--ui-text);
 }
 .dialogView_confirm_buttons{
     display: flex;
@@ -168,12 +168,12 @@
 }
 /* 取消按钮弱化一点，避免误点；确定用主题色强调 */
 #dialogView_confirm #dialogView_confirm_cancel{
-    background-color: #eeeeee;
-    color: #666666;
+    background-color: var(--ui-surface-3);
+    color: var(--ui-text-dim);
 }
 @media (hover: hover){
     #dialogView_confirm #dialogView_confirm_cancel:hover{
-        background-color: #999999;
+        background-color: var(--btn-weak-hover);
         color: #ffffff;
     }
 }
@@ -201,7 +201,7 @@
     width: 80%;
     max-width: 420px;
     box-sizing: border-box;
-    background-color: #fff;
+    background-color: var(--ui-surface);
     border-radius: 10px;
     padding: 20px;
     z-index: 10002;
@@ -223,7 +223,7 @@
     text-align: left;
     white-space: pre-wrap;
     word-break: break-word;
-    color: #333333;
+    color: var(--ui-text);
 }
 #dialogView_update_tip{
     font-size: 14px;
@@ -261,12 +261,12 @@
     transform: scale(0.95);
 }
 #dialogView_update .dialogView_update_close{
-    background-color: #eeeeee;
-    color: #666666;
+    background-color: var(--ui-surface-3);
+    color: var(--ui-text-dim);
 }
 @media (hover: hover){
     #dialogView_update .dialogView_update_close:hover{
-        background-color: #999999;
+        background-color: var(--btn-weak-hover);
         color: #ffffff;
     }
 }
@@ -291,7 +291,7 @@
     max-width: 420px;
     max-height: 80%;
     box-sizing: border-box;
-    background-color: #fff;
+    background-color: var(--ui-surface);
     border-radius: 10px;
     padding: 20px;
     z-index: 10006;
@@ -324,7 +324,7 @@
 #dialogView_export .exportPresetLabel{
     font-size: 14px;
     line-height: 1.4;
-    color: #333333;
+    color: var(--ui-text);
     margin: 0;
 }
 #dialogView_export button{
@@ -360,7 +360,7 @@
 #dialogView_export .lipExportContent > p{
     font-size: 14px;
     line-height: 1.5;
-    color: #333333;
+    color: var(--ui-text);
     margin: 0;
 }
 /* 导出选项区：页签和各设置行之间统一 10px 间距（原来行与行之间没有空隙，贴在一起） */
@@ -425,11 +425,11 @@
     gap: 8px;
     flex-wrap: wrap;
     font-size: 14px;
-    color: #333333;
+    color: var(--ui-text);
 }
 #dialogView_export .lipExportRow > p{
     font-size: 14px;
-    color: #333333;
+    color: var(--ui-text);
     margin: 0;
 }
 #dialogView_export select,
@@ -437,10 +437,10 @@
     box-sizing: border-box;
     padding: 6px 8px;
     font-size: 14px;
-    border: 1px solid #c8c8c8;
+    border: 1px solid var(--ui-border);
     border-radius: 5px;
-    background-color: #ffffff;
-    color: #333333;
+    background-color: var(--ui-surface);
+    color: var(--ui-text);
 }
 #dialogView_export select{
     flex: 1;
@@ -454,21 +454,21 @@
     width: 2.5em;
     height: 1.9em;
     padding: 0;
-    border: 1px solid #c8c8c8;
+    border: 1px solid var(--ui-border);
     border-radius: 5px;
-    background-color: #ffffff;
+    background-color: var(--ui-surface);
 }
 #dialogView_export input[disabled]{
     opacity: 0.4;
 }
 #dialogView_export .lipExportHint{
     font-size: 12px;
-    color: #666666;
+    color: var(--ui-text-dim);
     margin: 0;
 }
 #dialogView_export .lipExportStatus{
     font-size: 13px;
-    color: #333333;
+    color: var(--ui-text);
     min-height: 1.2em;
     word-break: break-all;
     margin: 0;
@@ -524,18 +524,18 @@
 }
 /* 关闭按钮弱化，开始导出用主题色强调，与确认框一致 */
 #dialogView_export .dialogView_export_close{
-    background-color: #eeeeee;
-    color: #666666;
+    background-color: var(--ui-surface-3);
+    color: var(--ui-text-dim);
 }
 @media (hover: hover){
     #dialogView_export .dialogView_export_close:hover{
-        background-color: #eeeeee;
-        color: #666666;
+        background-color: var(--ui-surface-3);
+        color: var(--ui-text-dim);
     }
 }
 @media (hover: hover){
     #dialogView_export .dialogView_export_close:hover{
-        background-color: #999999;
+        background-color: var(--btn-weak-hover);
         color: #ffffff;
     }
 }
@@ -567,16 +567,16 @@
     font-size: 13px;
     line-height: 1.4;
     font-family: inherit;
-    border: 1px solid #c8c8c8;
+    border: 1px solid var(--ui-border);
     border-radius: 5px;
-    background-color: #ffffff;
-    color: #333333;
+    background-color: var(--ui-surface);
+    color: var(--ui-text);
     resize: vertical;
     user-select: text;
     -webkit-user-select: text;
 }
 #dialogView_export #text_exportPresetCode{
-    background-color: #f7faf7;
+    background-color: var(--ui-preset-code-bg);
     word-break: break-all;
 }
 /* 预设码文本框与复制图标同一行 */
@@ -641,7 +641,7 @@
     width: 80%;
     max-width: 420px;
     box-sizing: border-box;
-    background-color: #fff;
+    background-color: var(--ui-surface);
     border-radius: 10px;
     padding: 20px;
     z-index: 10008;
@@ -655,7 +655,7 @@
 #dialogView_preset p{
     font-size: 14px;
     line-height: 1.5;
-    color: #333333;
+    color: var(--ui-text);
     margin-bottom: 10px;
     width: 100%;
     text-align: left;
@@ -668,10 +668,10 @@
     font-size: 14px;
     line-height: 1.5;
     font-family: inherit;
-    border: 1px solid #c8c8c8;
+    border: 1px solid var(--ui-border);
     border-radius: 5px;
-    background-color: #ffffff;
-    color: #333333;
+    background-color: var(--ui-surface);
+    color: var(--ui-text);
     resize: vertical;
     user-select: text;
     -webkit-user-select: text;
@@ -693,12 +693,12 @@
     transition: all 0.1s ease;
 }
 #dialogView_preset .dialogView_preset_cancel{
-    background-color: #eeeeee;
-    color: #666666;
+    background-color: var(--ui-surface-3);
+    color: var(--ui-text-dim);
 }
 @media (hover: hover){
     #dialogView_preset .dialogView_preset_cancel:hover{
-        background-color: #999999;
+        background-color: var(--btn-weak-hover);
         color: #ffffff;
     }
 }
@@ -732,7 +732,7 @@
     max-height: 86%;
     overflow-y: auto;
     box-sizing: border-box;
-    background-color: #fff;
+    background-color: var(--ui-surface);
     border-radius: 10px;
     padding: 20px;
     z-index: 10006;
@@ -745,7 +745,7 @@
 }
 #dialogView_region .lipRegionPanelTime{
     font-size: 13px;
-    color: #666666;
+    color: var(--ui-text-dim);
     margin: 0 0 14px;
 }
 #dialogView_region .lipRegionPanelStage{
@@ -762,7 +762,7 @@
     width: 100%;
     margin-bottom: 10px;
     font-size: 14px;
-    color: #333333;
+    color: var(--ui-text);
 }
 #dialogView_region .lipRegionPanelRow > span{
     flex: 0 0 auto;
@@ -778,14 +778,14 @@
     min-width: 3.5em;
     margin: 0;
     font-size: 12px;
-    color: #666666;
+    color: var(--ui-text-dim);
     text-align: right;
 }
 #dialogView_region .lipRegionPanelHint{
     width: 100%;
     font-size: 12px;
     line-height: 1.5;
-    color: #666666;
+    color: var(--ui-text-dim);
     margin: 0 0 12px;
     text-align: left;
 }
@@ -832,18 +832,18 @@
 }
 
 #dialogView_region .dialogView_region_close{
-    background-color: #eeeeee;
-    color: #666666;
+    background-color: var(--ui-surface-3);
+    color: var(--ui-text-dim);
 }
 @media (hover: hover){
     #dialogView_region .dialogView_region_close:hover{
-        background-color: #eeeeee;
-        color: #666666;
+        background-color: var(--ui-surface-3);
+        color: var(--ui-text-dim);
     }
 }
 @media (hover: hover){
     #dialogView_region .dialogView_region_close:hover{
-        background-color: #999999;
+        background-color: var(--btn-weak-hover);
         color: #ffffff;
     }
 }
@@ -863,8 +863,8 @@
     align-items: center;
     gap: 6px;
     padding: 8px;
-    background-color: #ffffff;
-    border: 1px solid #c8c8c8;
+    background-color: var(--ui-surface);
+    border: 1px solid var(--ui-border);
     border-radius: 8px;
     cursor: pointer;
 }
@@ -882,12 +882,12 @@
     width: 100%;
     max-width: 120px;
     height: auto; /* 按画布比例缩放，避免缩略图被拉伸 */
-    background-color: #f7f7f7;
+    background-color: var(--ui-surface-2);
     border-radius: 6px;
 }
 #dialogView_region .lipRegionKeepLabel{
     font-size: 12px;
-    color: #333333;
+    color: var(--ui-text);
 }
 /* 面板里的“交接处挤压回弹”沿用侧栏的小标题与开关样式 */
 #dialogView_region .lipSectionTitle{
@@ -918,7 +918,7 @@
     box-sizing: border-box;
     padding: 20px;
     border-radius: 10px;
-    background-color: #ffffff;
+    background-color: var(--ui-surface);
     z-index: 10006;
     display: none;
     flex-direction: column;
@@ -927,7 +927,7 @@
 /* 标题和其他弹窗统一用中性深灰，不再整条上主题重色，避免面板看起来偏绿 */
 #externalSpriteView h2{
     margin: 0 0 12px 0;
-    color: #333333;
+    color: var(--ui-text);
 }
 #externalSpriteView_content{
     width: 100%;
@@ -938,7 +938,7 @@
     margin: 0 0 10px 0;
     font-size: 15px;
     line-height: 1.65;
-    color: #333333;
+    color: var(--ui-text);
     text-align: left;
     word-break: break-all;
 }
@@ -1028,7 +1028,7 @@
     box-sizing: border-box;
     padding: 20px;
     border-radius: 10px;
-    background-color: #ffffff;
+    background-color: var(--ui-surface);
     z-index: 10002;
     display: none;
     flex-direction: column;
@@ -1053,7 +1053,7 @@
     margin: 0 0 10px 0;
     font-size: 14px;
     line-height: 1.6;
-    color: #666666;
+    color: var(--ui-text-dim);
     text-align: center;
 }
 #localSpriteView_list{
@@ -1116,7 +1116,7 @@
     box-sizing: border-box;
     border: 1px solid var(--color-primary-border);
     border-radius: 8px;
-    background-color: #ffffff;
+    background-color: var(--ui-surface);
 }
 .localSpriteRow_info{
     display: flex;
@@ -1128,13 +1128,13 @@
     margin: 0;
     font-size: 15px;
     font-weight: bold;
-    color: #333333;
+    color: var(--ui-text);
     word-break: break-all;
 }
 .localSpriteRow_meta{
     margin: 0;
     font-size: 12px;
-    color: #666666;
+    color: var(--ui-text-dim);
     word-break: break-all;
 }
 .localSpriteRow_uninstall{

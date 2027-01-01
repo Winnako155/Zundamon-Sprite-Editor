@@ -84,6 +84,64 @@
         }
     }
 
+
+    /* ------------------------------------------------------------
+       老内核兜底：Chromium 111 以下的 WebView 不认识 color-mix()，
+       深色下那五个由主题色派生的变量会直接失效（暗底 + 深绿字）。
+       这里按同样的配比在 JS 里算一遍，算好写进 inline style。
+       支持 color-mix 的浏览器一行都不会执行。
+       ------------------------------------------------------------ */
+    var MIX_OK = (window.CSS && CSS.supports && CSS.supports('color', 'color-mix(in srgb, #ffffff, #000000)'));
+    var DERIVED = [
+        // [变量名, 比例, 混到哪去]  white=往白里提亮 / invert=往深色底上压 / alpha=只调透明度
+        ['--color-primary-dark', 0.52, 'white'],
+        ['--color-primary-light', 0.20, 'alpha'],
+        ['--color-primary-border', 0.42, 'alpha'],
+        ['--color-bg-gradient-top', 0.11, 'invert'],
+        ['--color-item-hover', 0.24, 'alpha']
+    ];
+
+    function parseColor(v) {
+        var d = document.createElement('div');
+        d.style.color = v;
+        if (!d.style.color) return null;
+        document.body.appendChild(d);
+        var c = getComputedStyle(d).color;
+        document.body.removeChild(d);
+        var m = /rgba?\(([^)]+)\)/.exec(c);
+        if (m) {
+            var p = m[1].split(',').map(function (x) { return parseFloat(x); });
+            return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1];
+        }
+        var h = /^#([0-9a-f]{6})$/i.exec(c);
+        if (h) return [parseInt(h[1].slice(0, 2), 16), parseInt(h[1].slice(2, 4), 16), parseInt(h[1].slice(4, 6), 16), 1];
+        return null;
+    }
+
+    // 与 theme.css 里那几条 color-mix() 的配比一一对应
+    function mixWith(rgb, ratio, kind) {
+        if (kind === 'alpha') return 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + ratio.toFixed(2) + ')';
+        var base = kind === 'white' ? [255, 255, 255] : [23, 25, 29];
+        var r = Math.round(rgb[0] + (base[0] - rgb[0]) * ratio);
+        var g = Math.round(rgb[1] + (base[1] - rgb[1]) * ratio);
+        var b = Math.round(rgb[2] + (base[2] - rgb[2]) * ratio);
+        return 'rgb(' + r + ',' + g + ',' + b + ')';
+    }
+
+    function polyfillDerived() {
+        if (MIX_OK || !document.body) return;
+        var body = document.body;
+        if (themeNow() !== 'dark') {
+            for (var i = 0; i < DERIVED.length; i++) body.style.removeProperty(DERIVED[i][0]);
+            return;
+        }
+        var base = parseColor(getComputedStyle(body).getPropertyValue('--color-primary').trim() || '#4a7c59');
+        if (!base) return;
+        for (var j = 0; j < DERIVED.length; j++) {
+            body.style.setProperty(DERIVED[j][0], mixWith(base, DERIVED[j][1], DERIVED[j][2]));
+        }
+    }
+
     function paint(mode) {
         var root = document.documentElement;
         root.setAttribute('data-theme', resolve(mode));
@@ -91,6 +149,7 @@
         syncSelect(mode);
         syncSwaps();
         syncFavicon();
+        polyfillDerived();
     }
 
     function set(mode, animate) {

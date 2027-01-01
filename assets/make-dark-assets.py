@@ -6,9 +6,10 @@
 
 产出：
     assets/app-icon-dark.png                                  暗色底的应用图标
-    desktop(wpf)/zunzunWebView2/zunzun/res/favicon-dark.png    64×64 标签页图标
-    desktop(wpf)/zunzunWebView2/zunzun/res/no-image-dark.png   预览区暗色占位图
-    desktop(wpf)/zunzunWebView2/zunzun/res/img/mode_*-dark.png 模式选择弹窗三张配图
+    desktop(wpf)/…/zunzun/res/favicon-dark.png    64×64 标签页图标
+    desktop(wpf)/…/zunzun/res/no-image-dark.png   预览区暗色占位图
+    desktop(wpf)/…/zunzun/res/img/mode_*-dark.png 模式选择弹窗三张配图
+    android(HbuilderX)/res/…                      同上四类，安卓端用同一套（路径与桌面一致）
     desktop(wpf)/zunzunWebView2/ico_256x256_dark.ico           深色窗口图标（多尺寸）
 
 只依赖 Pillow。改色都是"保住原画"的思路：
@@ -28,6 +29,10 @@ from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = os.path.join(ROOT, 'desktop(wpf)', 'zunzunWebView2', 'zunzun')
+# 安卓端的 web 目录结构跟桌面一模一样，暗色素材按同一套文件名落在对应位置，
+# 两边共用的 theme.js 才能不改路径直接生效
+WEB_ANDROID = os.path.join(ROOT, 'android(HbuilderX)')
+WEBS = [WEB, WEB_ANDROID]
 ICON = os.path.join(ROOT, 'assets', 'app-icon.png')
 ICON_DARK = os.path.join(ROOT, 'assets', 'app-icon-dark.png')
 FAVICON_DARK = os.path.join(WEB, 'res', 'favicon-dark.png')
@@ -179,11 +184,17 @@ def darken_mode_card(src, dst, keep_x_max=112, plate_tol=26, plate_l=0.14, plate
 
 if __name__ == '__main__':
     print('icon      ', flood_bg_to_dark(ICON, ICON_DARK))
-    Image.open(ICON_DARK).convert('RGBA').resize((64, 64), Image.LANCZOS).save(FAVICON_DARK)
-    print('favicon   ', FAVICON_DARK)
-    Image.open(ICON_DARK).convert('RGBA').save(ICO_DARK, format='ICO', sizes=ICO_SIZES)
+    ico_img = Image.open(ICON_DARK).convert('RGBA')
+    for web in WEBS:
+        fav = os.path.join(web, 'res', 'favicon-dark.png')
+        ico_img.resize((64, 64), Image.LANCZOS).save(fav)
+        print('favicon   ', fav)
+    ico_img.save(ICO_DARK, format='ICO', sizes=ICO_SIZES)
     print('ico       ', ICO_DARK)
-    print('placeholder', darken_placeholder(PLACEHOLDER, PLACEHOLDER_DARK))
-    for name in MODE_IMGS:
-        print('mode      ', darken_mode_card(os.path.join(MODE_DIR, name + '.png'),
-                                             os.path.join(MODE_DIR, name + '-dark.png')))
+    for web in WEBS:
+        print('placeholder', darken_placeholder(os.path.join(web, 'res', 'no-image.png'),
+                                                  os.path.join(web, 'res', 'no-image-dark.png')))
+        mode_dir = os.path.join(web, 'res', 'img')
+        for name in MODE_IMGS:
+            print('mode      ', darken_mode_card(os.path.join(mode_dir, name + '.png'),
+                                                 os.path.join(mode_dir, name + '-dark.png')))

@@ -503,7 +503,8 @@ body.webview2 #canvasView img{
     width: 16px;
     height: 16px;
     border-radius: 50%;
-    background-color: var(--ui-surface);
+    /* 圆点单独用一个变量：深色下面板底色也是深色，直接复用 --ui-surface 会糊在轨道里 */
+    background-color: var(--ui-switch-dot);
     transition: transform 0.2s ease;
 }
 .switchBox input:checked + .switchTrack,

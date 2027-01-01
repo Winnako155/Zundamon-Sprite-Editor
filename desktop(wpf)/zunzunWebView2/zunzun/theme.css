@@ -20,6 +20,7 @@
     --ui-text-dim: #666666;        /* 次要文字 */
     --ui-border: #c8c8c8;          /* 描边 */
     --ui-switch-off: #c9c9c9;      /* 关闭态滑动开关轨道 */
+    --ui-switch-dot: #ffffff;      /* 滑动开关的圆点 */
     --ui-preset-code-bg: #f7faf7;  /* 导出弹窗的预设码框（带一点主题色）*/
     --ui-shadow: rgba(0, 0, 0, 0.12);
 }
@@ -38,6 +39,7 @@ html[data-theme="dark"] body{
     --ui-text-dim: #a4adb6;
     --ui-border: #3a4048;
     --ui-switch-off: #4a5058;
+    --ui-switch-dot: #d7dbe0;
     --ui-preset-code-bg: #2b3037;
     --ui-shadow: rgba(0, 0, 0, 0.55);
 
@@ -148,8 +150,10 @@ html[data-theme="dark"] #aboutView button{
 html[data-theme="dark"] #select_theme{
     background-color: var(--ui-surface-3);
 }
-#topBar #select_theme:hover{
-    transform: scale(1.05);
+@media (hover: hover){
+    #topBar #select_theme:hover{
+        transform: scale(1.05);
+    }
 }
 #topBar #select_theme:active{
     transform: scale(0.95);
@@ -157,10 +161,6 @@ html[data-theme="dark"] #select_theme{
 #select_theme option{
     background-color: var(--ui-surface-2);
     color: var(--ui-text);
-}
-
-html[data-theme="dark"] #button_theme{
-    background-color: var(--ui-surface-3);
 }
 
 /* ---- 切主题时不整页动画，只让底色/文字/描边有个极短的过渡，避免闪一下 ---- */
