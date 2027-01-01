@@ -13,7 +13,7 @@ namespace zunzunWebView2
     /// </summary>
     public partial class App : Application
     {
-        public bool isDebugMode = true;
+        public bool isDebugMode = false;
         protected override async void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);

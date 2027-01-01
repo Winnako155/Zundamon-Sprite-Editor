@@ -57,8 +57,17 @@ function rowList_addItem(imgSrc,nameText,id,x,y,width,height,addTarget) {
     });
 }
 var tempRes = [];
+//判断是不是嘴部分组：只有这部分在「对口型」模式外保留原来的单选行为~
+function rowList_isMouthList(addTarget){
+    var id = String((addTarget && addTarget.id) || "");
+    return id.indexOf("嘴巴") === 0 || id === "嘴" || id === "口";
+}
 function rowList_update(thisItem,addTarget){
-    if(addTarget.isAbleToSelectMulti){
+    //不再用分组的「多选 / 单选」设置硬限制选中：
+    //同一分组也能同时选多个，谁和谁不能共存交给立绘自带的 actorHooks / 用户写的互斥规则去清~
+    //（嘴部分组在对口型模式外仍按原设置保持单选，避免口型叠在一起）
+    var allowMulti = !!addTarget.isAbleToSelectMulti || !rowList_isMouthList(addTarget);
+    if(allowMulti){
         if(!thisItem.isSelected){
             thisItem.isSelected = true; //设置为选中
         }
@@ -94,6 +103,8 @@ function rowList_update(thisItem,addTarget){
         isAbleToUse(thisItem);
         render();
     }
+    //对口型模式：第一次点击嘴部集合时弹一次使用提示（具体判断在 lipSync.js）
+    if(typeof lipOnMouthListClicked === "function"){ lipOnMouthListClicked(addTarget); }
 }
 
 //根据“自动适配人物图层”开关刷新所有列表的多选状态：
@@ -102,5 +113,19 @@ function refreshRowListMultiSelect(){
     for(let i of allRowLists){
         if(!i){ continue; }
         i.isAbleToSelectMulti = !!i.multiSelectDefault || !actorHooksEnabled;
+    }
+}
+
+//关闭“自动适配人物图层”后调用：把被立绘逻辑隐藏的集合全部重新显示出来
+//同时去掉隐藏时追加的“（xxx后使用）”标题提示
+function showAllRowListsByActorHook(){
+    for(let i of allRowLists){
+        if(!i){ continue; }
+        i.theTitle.innerText = i.theTitle.innerText.replace(/（[^（）]*后使用）/g, "");
+        i.theTitle.style.display = "";
+        i._tempState = []; //隐藏时缓存的选中项不再恢复，交给用户重新选择
+        if(i.style.display === "none"){
+            i.style.display = "flex";
+        }
     }
 }

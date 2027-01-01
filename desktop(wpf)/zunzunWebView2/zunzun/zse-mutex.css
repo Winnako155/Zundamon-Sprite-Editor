@@ -1,0 +1,1434 @@
+/* =========================================================
+   立绘调整页 · 互斥逻辑编辑区样式
+   - 顶部标签栏（分组与图层 / 互斥逻辑）和编辑区面板
+   - 颜色全部取自全局主题变量，跟随当前立绘主题色
+   - 代码区使用等宽字体 + 行号栏，行高两边保持一致，滚动时对齐的说~
+   ========================================================= */
+.zseAdjustTabs{
+    width: 100%;
+    box-sizing: border-box;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    border-bottom: 1px solid var(--color-primary-border);
+    background-color: #ffffff;
+}
+.zseAdjustTab{
+    box-sizing: border-box;
+    padding: 5px 14px;
+    border: 1px solid var(--color-primary-border);
+    border-radius: 6px;
+    background-color: #ffffff;
+    color: var(--color-primary-dark);
+    font-family: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    transition: all 0.1s ease;
+    white-space: nowrap;
+}
+.zseAdjustTab:hover{
+    background-color: var(--color-primary-light);
+}
+.zseAdjustTab:active{
+    transform: scale(0.95);
+}
+.zseAdjustTab.isActive{
+    background-color: var(--color-primary);
+    border-color: var(--color-primary);
+    color: #ffffff;
+    font-weight: bold;
+}
+
+/* 互斥逻辑面板：和右侧分组面板一样的白底圆角卡片，占满预览右侧 */
+.zseMutexPanel{
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    box-sizing: border-box;
+    border-radius: 8px;
+    background-color: #ffffff;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+.zseMutexToolbar{
+    width: 100%;
+    box-sizing: border-box;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--color-primary-border);
+}
+.zseMutexTitleRow{
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+.zseMutexTitle{
+    margin: 0;
+    font-size: 16px;
+    font-weight: bold;
+    color: var(--color-primary-dark);
+    white-space: nowrap;
+}
+.zseMutexActions{
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.zseMutexHint{
+    margin: 0;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 6px 10px 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--color-primary-dark);
+    opacity: 0.85;
+    word-break: break-all;
+}
+/* 编辑区主体：左边代码，右边参考资料（ID 对照表 + 函数提示） */
+.zseMutexBody{
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+}
+.zseMutexEditorCol{
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+/* 代码区外框：行号栏 + 文本框，底色带一点主题浅色 */
+.zseMutexEditorWrap{
+    flex: 1;
+    min-height: 120px;
+    margin: 8px 10px 0;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    overflow: hidden;
+    border: 1px solid var(--color-primary-border);
+    border-radius: 6px;
+    background-color: #fbfdfb;
+}
+.zseMutexEditorWrap:focus-within{
+    border-color: var(--color-primary);
+    background-color: #ffffff;
+}
+.zseMutexEditorWrap.hasError{
+    border-color: #d93025;
+}
+.zseMutexGutter{
+    flex: 0 0 auto;
+    min-width: 2.4em;
+    margin: 0;
+    padding: 8px 6px;
+    box-sizing: border-box;
+    overflow: hidden;
+    background-color: var(--color-primary-light);
+    color: var(--color-primary-dark);
+    opacity: 0.62;
+    font-family: Consolas, 'Courier New', 'Microsoft YaHei', monospace;
+    font-size: 12.5px;
+    line-height: 1.55;
+    text-align: right;
+    white-space: pre;
+    user-select: none;
+    -webkit-user-select: none;
+    pointer-events: none;
+}
+.zseMutexCode{
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding: 8px 10px;
+    box-sizing: border-box;
+    border: 0;
+    outline: none;
+    resize: none;
+    background-color: transparent;
+    color: #23301f;
+    font-family: Consolas, 'Courier New', 'Microsoft YaHei', monospace;
+    font-size: 12.5px;
+    line-height: 1.55;
+    white-space: pre;
+    overflow: auto;
+    tab-size: 4;
+    -moz-tab-size: 4;
+    -webkit-user-select: text;
+    user-select: text;
+}
+.zseMutexCode::placeholder{
+    color: var(--color-primary-dark);
+    opacity: 0.55;
+}
+/* 错误列表：可以点，点了跳到对应行 */
+.zseMutexDiagnostics{
+    flex-shrink: 0;
+    max-height: 110px;
+    overflow-y: auto;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 6px 10px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.zseMutexDiagnostics:empty{
+    display: none;
+}
+.zseMutexDiagnostic{
+    box-sizing: border-box;
+    width: 100%;
+    margin: 0;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: 4px;
+    background-color: rgba(217, 48, 37, 0.07);
+    color: #b3261e;
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 1.45;
+    text-align: left;
+    cursor: pointer;
+    word-break: break-all;
+}
+.zseMutexDiagnostic:hover{
+    background-color: rgba(217, 48, 37, 0.14);
+}
+.zseMutexDiagnostic.isRuntime{
+    background-color: rgba(180, 120, 0, 0.1);
+    color: #8a5a00;
+}
+.zseMutexDiagnostic.isRuntime:hover{
+    background-color: rgba(180, 120, 0, 0.18);
+}
+
+/* 右侧参考资料栏 */
+.zseMutexSide{
+    flex: 0 0 252px;
+    width: 252px;
+    min-width: 0;
+    min-height: 0;
+    box-sizing: border-box;
+    padding: 8px 8px 10px;
+    border-left: 1px solid var(--color-primary-border);
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.zseMutexSideSection{
+    box-sizing: border-box;
+    border: 1px solid var(--color-primary-border);
+    border-radius: 6px;
+    background-color: #fbfdfb;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+.zseMutexSideSection > summary{
+    cursor: pointer;
+    padding: 6px 8px;
+    font-size: 12.5px;
+    font-weight: bold;
+    color: var(--color-primary-dark);
+    background-color: var(--color-primary-light);
+    user-select: none;
+    -webkit-user-select: none;
+    list-style-position: inside;
+}
+.zseMutexSideSection[open] > summary{
+    border-bottom: 1px solid var(--color-primary-border);
+}
+.zseMutexIdList,
+.zseMutexApiList{
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.zseMutexIdEmpty{
+    margin: 2px 0;
+    font-size: 11.5px;
+    color: var(--color-primary-dark);
+    opacity: 0.7;
+}
+/* 分组标题：分组名 + 分组 id */
+.zseMutexIdGroup{
+    box-sizing: border-box;
+    border-radius: 4px;
+    background-color: #ffffff;
+    border: 1px solid var(--color-primary-border);
+}
+.zseMutexIdGroup > summary{
+    cursor: pointer;
+    padding: 4px 6px;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    list-style-position: inside;
+    font-size: 12px;
+    color: var(--color-primary-dark);
+}
+.zseMutexIdName{
+    font-weight: bold;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.zseMutexIdItems{
+    padding: 2px 4px 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.zseMutexIdItem{
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 2px 2px 2px 8px;
+    border-radius: 4px;
+}
+.zseMutexIdItem:hover{
+    background-color: var(--color-primary-light);
+}
+.zseMutexIdItemName{
+    min-width: 0;
+    flex: 1;
+    font-size: 11.5px;
+    color: #2f3a2c;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+/* 可点击复制的 id 小标签：id 下面带一行「点击复制」小字，不让人猜能不能点~ */
+.zseMutexIdChip{
+    flex: 0 0 auto;
+    max-width: 156px;
+    margin: 0;
+    padding: 2px 6px;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0;
+    border: 1px solid var(--color-primary-border);
+    border-radius: 4px;
+    background-color: var(--color-primary-light);
+    color: var(--color-primary-dark);
+    font-family: Consolas, 'Courier New', 'Microsoft YaHei', monospace;
+    font-size: 11px;
+    line-height: 1.3;
+    cursor: pointer;
+    overflow: hidden;
+    transition: all 0.1s ease;
+}
+.zseMutexIdChipText{
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.zseMutexIdChip:hover{
+    background-color: var(--color-primary);
+    border-color: var(--color-primary);
+    color: #ffffff;
+}
+.zseMutexIdChip:hover .zseMutexCopyHint{
+    color: #ffffff;
+    opacity: 0.92;
+}
+.zseMutexIdChip:active{
+    transform: scale(0.95);
+}
+/* 复制按钮统一的小字提示 */
+.zseMutexCopyHint{
+    font-family: inherit;
+    font-size: 9.5px;
+    line-height: 1.25;
+    font-weight: normal;
+    color: var(--color-primary-dark);
+    opacity: 0.68;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+/* 代码区顶部的函数名语言切换条 */
+.zseMutexCodeBar{
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    box-sizing: border-box;
+    padding: 6px 10px 0;
+}
+.zseMutexCodeBarLabel{
+    font-size: 12px;
+    color: var(--color-primary-dark);
+    opacity: 0.85;
+    white-space: nowrap;
+}
+.zseMutexLangSwitch{
+    display: inline-flex;
+    flex-direction: row;
+    align-items: stretch;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    border: 1px solid var(--color-primary-border);
+    border-radius: 5px;
+    overflow: hidden;
+    background-color: #ffffff;
+}
+.zseMutexLangBtn{
+    box-sizing: border-box;
+    margin: 0;
+    padding: 2px 10px;
+    border: 0;
+    border-radius: 0;
+    background-color: #ffffff;
+    color: var(--color-primary-dark);
+    font-family: inherit;
+    font-size: 11.5px;
+    line-height: 1.4;
+    cursor: pointer;
+    transition: all 0.1s ease;
+    white-space: nowrap;
+}
+.zseMutexLangBtn + .zseMutexLangBtn{
+    border-left: 1px solid var(--color-primary-border);
+}
+.zseMutexLangBtn:hover{
+    background-color: var(--color-primary-light);
+}
+.zseMutexLangBtn:active{
+    transform: scale(0.95);
+}
+.zseMutexLangBtn.isActive{
+    background-color: var(--color-primary);
+    color: #ffffff;
+    font-weight: bold;
+}
+/* 函数提示：按分组列出每个函数的签名、用途、参数、返回值 */
+.zseMutexApiGroup{
+    margin: 2px 0 0;
+    font-size: 11.5px;
+    font-weight: bold;
+    color: var(--color-primary-dark);
+    opacity: 0.8;
+}
+.zseMutexApiEntry{
+    box-sizing: border-box;
+    padding: 5px 6px;
+    border-radius: 4px;
+    background-color: #ffffff;
+    border: 1px solid var(--color-primary-border);
+}
+.zseMutexApiHead{
+    margin-bottom: 2px;
+}
+.zseMutexApiSignature{
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 3px 5px;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 1px 4px;
+    border-radius: 3px;
+    background-color: var(--color-primary-light);
+    color: var(--color-primary-dark);
+    font-family: Consolas, 'Courier New', 'Microsoft YaHei', monospace;
+    font-size: 11.5px;
+    font-weight: bold;
+    word-break: break-all;
+    cursor: pointer;
+    transition: all 0.1s ease;
+}
+.zseMutexApiSignatureText{
+    min-width: 0;
+    word-break: break-all;
+}
+.zseMutexApiSignature:hover{
+    background-color: var(--color-primary);
+    color: #ffffff;
+}
+.zseMutexApiSignature:hover .zseMutexCopyHint{
+    color: #ffffff;
+    opacity: 0.92;
+}
+.zseMutexApiSignature:active{
+    transform: scale(0.95);
+}
+.zseMutexApiLine{
+    margin: 1px 0;
+    font-size: 11px;
+    line-height: 1.45;
+    color: #2f3a2c;
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 4px;
+    word-break: break-all;
+}
+.zseMutexApiLabel{
+    flex: 0 0 auto;
+    color: var(--color-primary-dark);
+    opacity: 0.75;
+    font-weight: bold;
+}
+.zseMutexApiText{
+    flex: 1;
+    min-width: 0;
+}
+
+/* 竖屏 / 手机：和立绘调整页其它面板一起上下排布，编辑区留够高度 */
+@media screen and (max-width: 768px) and (orientation: portrait){
+    .zseAdjustTabs{
+        padding: 6px 10px;
+    }
+    .zseAdjustTab{
+        padding: 5px 12px;
+        font-size: 12.5px;
+    }
+    .zseMutexPanel{
+        min-height: 260px;
+    }
+    .zseMutexCode,
+    .zseMutexGutter{
+        font-size: 12px;
+    }
+    /* 手机竖屏：代码区在上，参考资料栏放到下面并限制高度，能滚动查看 */
+    .zseMutexBody{
+        flex-direction: column;
+    }
+    .zseMutexEditorCol{
+        flex: 1 1 auto;
+        min-height: 180px;
+    }
+    .zseMutexSide{
+        flex: 0 0 auto;
+        width: 100%;
+        max-height: 200px;
+        border-left: 0;
+        border-top: 1px solid var(--color-primary-border);
+    }
+}
+/* 手机横屏：紧凑一点，代码区照样能滚动 */
+@media screen and (max-height: 600px) and (orientation: landscape){
+    .zseAdjustTabs{
+        padding: 4px 10px;
+    }
+    .zseMutexToolbar{
+        padding: 6px 10px;
+    }
+    .zseMutexTitle{
+        font-size: 14px;
+    }
+    .zseMutexEditorWrap{
+        margin: 6px 8px 0;
+    }
+}
+
+/* =========================================================
+   第二阶段：蓝图模式（代码 / 蓝图切换、节点栏、画布、节点卡片、连线）
+   - 颜色全部取自全局主题变量，和立绘调整页保持同一套风格~
+   ========================================================= */
+.zseMutexModeSwitch{
+    display: inline-flex;
+    flex-direction: row;
+    align-items: stretch;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    border: 1px solid var(--color-primary-border);
+    border-radius: 6px;
+    overflow: hidden;
+    background-color: #ffffff;
+}
+.zseMutexModeBtn{
+    box-sizing: border-box;
+    margin: 0;
+    padding: 4px 12px;
+    border: 0;
+    border-radius: 0;
+    background-color: #ffffff;
+    color: var(--color-primary-dark);
+    font-family: inherit;
+    font-size: 12.5px;
+    line-height: 1.35;
+    cursor: pointer;
+    transition: all 0.1s ease;
+    white-space: nowrap;
+}
+.zseMutexModeBtn + .zseMutexModeBtn{
+    border-left: 1px solid var(--color-primary-border);
+}
+.zseMutexModeBtn:hover{
+    background-color: var(--color-primary-light);
+}
+.zseMutexModeBtn:active{
+    transform: scale(0.95);
+}
+.zseMutexModeBtn.isActive{
+    background-color: var(--color-primary);
+    color: #ffffff;
+    font-weight: bold;
+}
+
+/* 代码工作区 / 蓝图工作区：和右侧参考资料栏并排，切模式只换工作区显隐 */
+.zseMutexCodeWorkspace{
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+}
+.zseMutexBlueprintWorkspace{
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    overflow: hidden;
+}
+
+/* 左侧可用节点栏 */
+.zseMutexPalette{
+    flex: 0 0 168px;
+    width: 168px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 6px 10px;
+    border-right: 1px solid var(--color-primary-border);
+    background-color: #fbfdfb;
+    overflow-y: auto;
+}
+.zseMutexPaletteTitle{
+    margin: 0 2px 4px;
+    font-size: 12.5px;
+    font-weight: bold;
+    color: var(--color-primary-dark);
+}
+.zseMutexPaletteList{
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    min-width: 0;
+}
+.zseMutexPaletteCat{
+    margin: 6px 2px 3px;
+    font-size: 11px;
+    font-weight: bold;
+    color: var(--color-primary-dark);
+    opacity: 0.72;
+}
+.zseMutexPaletteItem{
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    width: 100%;
+    box-sizing: border-box;
+    margin: 0 0 3px;
+    padding: 5px 6px;
+    border: 1px solid var(--color-primary-border);
+    border-radius: 6px;
+    background-color: #ffffff;
+    color: var(--color-primary-dark);
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: all 0.1s ease;
+    touch-action: manipulation;
+}
+.zseMutexPaletteItem:hover{
+    background-color: var(--color-primary-light);
+}
+.zseMutexPaletteItem:active{
+    transform: scale(0.97);
+}
+.zseMutexPaletteItemName{
+    font-size: 11.5px;
+    font-weight: bold;
+    color: var(--color-primary-dark);
+    line-height: 1.3;
+}
+.zseMutexPaletteItemSub{
+    font-size: 10px;
+    color: #2f3a2c;
+    opacity: 0.72;
+    line-height: 1.3;
+    word-break: break-all;
+}
+
+/* 画布区域：上方小工具条，中间可滚动画布，下方校验提示 */
+.zseMutexCanvasArea{
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+.zseMutexCanvasBar{
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--color-primary-border);
+    background-color: #ffffff;
+}
+.zseMutexCanvasBtn{
+    padding: 4px 10px;
+    font-size: 12px;
+}
+.zseMutexZoomBtn{
+    min-width: 30px;
+    padding: 4px 8px;
+    font-weight: bold;
+}
+.zseMutexZoomLabel{
+    min-width: 52px;
+    padding: 4px 8px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+.zseMutexCanvasWrap{
+    flex: 1;
+    min-height: 160px;
+    overflow: auto;
+    position: relative;
+    box-sizing: border-box;
+    outline: none;
+    cursor: grab;
+    touch-action: none;
+    background-color: #fbfdfb;
+    background-image:
+        linear-gradient(to right, var(--color-primary-light) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--color-primary-light) 1px, transparent 1px);
+    background-size: 22px 22px;
+    -webkit-overflow-scrolling: touch;
+}
+.zseMutexCanvasWrap.isPanning{
+    cursor: grabbing;
+}
+.zseMutexScene{
+    position: relative;
+}
+.zseMutexCanvas{
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1200px;
+    height: 800px;
+    box-sizing: border-box;
+    transform-origin: 0 0;
+}
+.zseMutexWires{
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+    z-index: 1;
+}
+.zseMutexNodes{
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 2;
+}
+
+/* 节点卡片 */
+.zseMutexNode{
+    position: absolute;
+    width: 224px;
+    box-sizing: border-box;
+    pointer-events: auto;
+    background-color: #ffffff;
+    border: 1px solid var(--color-primary-border);
+    border-radius: 8px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    color: #23301f;
+    font-family: inherit;
+    font-size: 12px;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: grab;
+}
+.zseMutexNode.isSelected{
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 2px var(--color-primary-light), 0 2px 6px rgba(0, 0, 0, 0.1);
+}
+.zseMutexNode.hasError{
+    border-color: #d93025;
+}
+.zseMutexNodeHead{
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 6px 6px 5px 8px;
+    border-radius: 7px 7px 0 0;
+    border-bottom: 1px solid var(--color-primary-border);
+    background-color: var(--color-primary-light);
+    cursor: grab;
+    touch-action: none;
+}
+.zseMutexNodeHeadText{
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+.zseMutexNodeTitle{
+    font-size: 12.5px;
+    font-weight: bold;
+    color: var(--color-primary-dark);
+    line-height: 1.3;
+    word-break: break-all;
+}
+.zseMutexNodeSub{
+    font-size: 10px;
+    line-height: 1.3;
+    color: var(--color-primary-dark);
+    opacity: 0.68;
+    word-break: break-all;
+}
+.zseMutexNodeDelete,
+.zseMutexNodeHelp{
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    border: 1px solid var(--color-primary-border);
+    background-color: #ffffff;
+    color: var(--color-primary-dark);
+    font-family: inherit;
+    font-size: 11px;
+    line-height: 1;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+.zseMutexNodeDelete:hover{
+    background-color: #d93025;
+    border-color: #d93025;
+    color: #ffffff;
+}
+.zseMutexNodeHelp{
+    font-weight: bold;
+}
+.zseMutexNodeHelp:hover{
+    background-color: var(--color-primary);
+    border-color: var(--color-primary);
+    color: #ffffff;
+}
+
+/* 节点属性：选分组 / 选元素（选项里带第一阶段引擎用的 id） */
+.zseMutexNodeProps{
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 5px 8px 3px;
+}
+.zseMutexPropRow{
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+}
+.zseMutexPropLabel{
+    flex: 0 0 auto;
+    min-width: 34px;
+    font-size: 11px;
+    color: var(--color-primary-dark);
+    white-space: nowrap;
+}
+.zseMutexPropSelect,
+.zseMutexPropInput{
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 2px 4px;
+    height: 24px;
+    border: 1px solid var(--color-primary-border);
+    border-radius: 4px;
+    background-color: #ffffff;
+    color: #23301f;
+    font-family: inherit;
+    font-size: 11px;
+    line-height: 1.3;
+    outline: none;
+    user-select: text;
+    -webkit-user-select: text;
+    touch-action: manipulation;
+}
+.zseMutexPropSelect:focus,
+.zseMutexPropInput:focus{
+    border-color: var(--color-primary);
+}
+.zseMutexPropInput::placeholder{
+    color: var(--color-primary-dark);
+    opacity: 0.5;
+}
+/* 选元素按钮：点开弹窗按分组挑元素，按钮上顺便显示当前选中的元素~ */
+.zseMutexPropPicker{
+    flex: 1;
+    min-width: 0;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 2px 5px;
+    height: 24px;
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    border: 1px solid var(--color-primary-border);
+    border-radius: 4px;
+    background-color: #ffffff;
+    color: #23301f;
+    font-family: inherit;
+    font-size: 11px;
+    line-height: 1.3;
+    text-align: left;
+    cursor: pointer;
+    overflow: hidden;
+    transition: all 0.1s ease;
+    touch-action: manipulation;
+}
+.zseMutexPropPicker:hover{
+    border-color: var(--color-primary);
+    background-color: var(--color-primary-light);
+}
+.zseMutexPropPicker:active{
+    transform: scale(0.97);
+}
+.zseMutexPropPicker.isPlaceholder{
+    color: var(--color-primary-dark);
+    opacity: 0.65;
+}
+.zseMutexPropPickerThumb{
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+    object-fit: contain;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.zseMutexPropPickerText{
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* 元素选择弹窗：沿用项目通用弹窗的白色圆角卡片 + 半透明遮罩风格 */
+.zseMutexPickBackdrop{
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+    background-color: rgba(0, 0, 0, 0.5);
+    /* 盖住立绘调整页（10008），但让全局 tip（10020）还能冒出来~ */
+    z-index: 10015;
+}
+.zseMutexPickModal{
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 86%;
+    max-width: 760px;
+    max-height: 86%;
+    box-sizing: border-box;
+    padding: 20px;
+    border-radius: 10px;
+    background-color: #ffffff;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+}
+.zseMutexPickTitle{
+    margin: 0;
+    font-size: 20px;
+    font-weight: bold;
+    text-align: center;
+    color: #23301f;
+}
+.zseMutexPickSub{
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    text-align: center;
+    color: var(--color-primary-dark);
+    opacity: 0.85;
+}
+.zseMutexPickGroups{
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 4px 2px 6px;
+    -webkit-overflow-scrolling: touch;
+}
+.zseMutexPickGroup{
+    flex-shrink: 0;
+    box-sizing: border-box;
+    padding: 8px 10px;
+    border: 1px solid var(--color-primary-border);
+    border-radius: 8px;
+    background-color: var(--color-primary-light);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.zseMutexPickGroupHead{
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.zseMutexPickGroupName{
+    font-size: 13px;
+    font-weight: bold;
+    color: var(--color-primary-dark);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.zseMutexPickGroupId{
+    font-family: Consolas, 'Courier New', 'Microsoft YaHei', monospace;
+    font-size: 11px;
+    color: var(--color-primary-dark);
+    opacity: 0.7;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+/* 组内元素横排，和立绘编辑模式的分组元素条一样可以横向滚动~ */
+.zseMutexPickItems{
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    gap: 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 4px 5px 7px;
+    -webkit-overflow-scrolling: touch;
+}
+.zseMutexPickItem{
+    width: 104px;
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    border: 1.5px solid var(--color-primary-border);
+    border-radius: 8px;
+    background-color: #ffffff;
+    color: #23301f;
+    font-family: inherit;
+    line-height: 1.3;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.1s ease;
+    touch-action: manipulation;
+}
+.zseMutexPickItem:hover{
+    border-color: var(--color-primary);
+}
+.zseMutexPickItem:active{
+    transform: scale(0.96);
+}
+.zseMutexPickItem.isSelected{
+    border-color: var(--color-primary);
+    background-color: var(--color-primary-light);
+    box-shadow: 0 0 0 2px var(--color-primary);
+}
+.zseMutexPickThumb{
+    width: 72px;
+    height: 64px;
+    flex-shrink: 0;
+    display: block;
+    object-fit: contain;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.zseMutexPickThumb.isPlaceholder{
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px dashed var(--color-primary-border);
+    border-radius: 6px;
+    background-color: #ffffff;
+    color: var(--color-primary-dark);
+    font-size: 11px;
+    opacity: 0.6;
+}
+.zseMutexPickItemName{
+    width: 100%;
+    font-size: 12px;
+    color: #23301f;
+    word-break: break-word;
+}
+.zseMutexPickItemId{
+    width: 100%;
+    box-sizing: border-box;
+    padding: 1px 3px;
+    border: 1px solid var(--color-primary-border);
+    border-radius: 4px;
+    background-color: var(--color-primary-light);
+    color: var(--color-primary-dark);
+    font-family: Consolas, 'Courier New', 'Microsoft YaHei', monospace;
+    font-size: 10.5px;
+    line-height: 1.35;
+    word-break: break-all;
+}
+.zseMutexPickItem.isSelected .zseMutexPickItemId{
+    background-color: #ffffff;
+}
+.zseMutexPickEmpty{
+    margin: 0;
+    padding: 10px;
+    font-size: 13px;
+    line-height: 1.6;
+    text-align: center;
+    color: var(--color-primary-dark);
+    opacity: 0.75;
+}
+.zseMutexPickFooter{
+    flex-shrink: 0;
+    display: flex;
+    justify-content: center;
+    padding-top: 2px;
+}
+/* 弹窗按钮和项目通用弹窗按钮一个风格：主题浅色打底、主题深色文字，悬停铺满主题色 */
+.zseMutexPickBtn{
+    box-sizing: border-box;
+    margin: 0;
+    padding: 8px 22px;
+    border: 0;
+    border-radius: 5px;
+    background-color: var(--color-primary-light);
+    color: var(--color-primary-dark);
+    font-family: inherit;
+    font-size: 14px;
+    cursor: pointer;
+    transition: all 0.1s ease;
+}
+.zseMutexPickBtn:hover{
+    background-color: var(--color-primary);
+    color: #ffffff;
+}
+.zseMutexPickBtn:active{
+    transform: scale(0.95);
+}
+@media screen and (max-width: 768px) and (orientation: portrait){
+    .zseMutexPickModal{
+        width: 94%;
+        padding: 14px;
+    }
+    .zseMutexPickTitle{
+        font-size: 17px;
+    }
+    .zseMutexPickItem{
+        width: 92px;
+    }
+    .zseMutexPickThumb{
+        width: 64px;
+        height: 56px;
+    }
+}
+
+/* 节点的输入 / 输出口：圆点露在卡片左右两边 */
+.zseMutexNodeIo{
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px 0 4px;
+    border-top: 1px solid var(--color-primary-border);
+}
+.zseMutexNodeIoCol{
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.zseMutexPortRow{
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    min-height: 16px;
+    font-size: 11px;
+    color: #2f3a2c;
+}
+.zseMutexPortRow.isOut{
+    justify-content: flex-end;
+}
+.zseMutexPortLabel{
+    padding: 0 8px;
+    opacity: 0.86;
+    white-space: nowrap;
+}
+.zseMutexPortRow.isExec .zseMutexPortLabel{
+    color: var(--color-primary-dark);
+    font-weight: bold;
+}
+.zseMutexPortDot{
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    border: 2px solid #ffffff;
+    background-color: var(--color-primary);
+    box-shadow: 0 0 0 1px var(--color-primary-border);
+    cursor: crosshair;
+    touch-action: none;
+    position: relative;
+    z-index: 3;
+    transition: transform 0.08s ease;
+}
+.zseMutexPortDot.isExec{
+    background-color: var(--color-primary-dark);
+}
+.zseMutexPortDot.isBool{
+    background-color: var(--color-primary);
+}
+.zseMutexPortDot:hover{
+    transform: scale(1.35);
+}
+.zseMutexPortRow.isIn .zseMutexPortDot{
+    margin-left: -14px;
+}
+.zseMutexPortRow.isOut .zseMutexPortDot{
+    margin-right: -14px;
+}
+
+/* 节点注释：平时直接显示在卡片上，点一下就能改 */
+.zseMutexNodeCommentArea{
+    padding: 4px 8px 6px;
+    border-top: 1px dashed var(--color-primary-border);
+    cursor: default;
+}
+.zseMutexNodeCommentDisplay{
+    max-height: 76px;
+    overflow: auto;
+    box-sizing: border-box;
+    padding: 3px 6px;
+    border-radius: 4px;
+    background-color: var(--color-primary-light);
+    color: #3a4636;
+    font-size: 11px;
+    line-height: 1.4;
+    white-space: pre-wrap;
+    word-break: break-all;
+    cursor: text;
+    user-select: text;
+    -webkit-user-select: text;
+}
+.zseMutexNodeCommentDisplay:hover{
+    outline: 1px solid var(--color-primary-border);
+}
+.zseMutexNodeCommentDisplay.isEmpty{
+    color: var(--color-primary-dark);
+    opacity: 0.55;
+    font-style: italic;
+}
+.zseMutexNodeCommentInput{
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 3px 6px;
+    border: 1px solid var(--color-primary);
+    border-radius: 4px;
+    background-color: #ffffff;
+    color: #23301f;
+    font-family: inherit;
+    font-size: 11px;
+    line-height: 1.4;
+    outline: none;
+    resize: vertical;
+    user-select: text;
+    -webkit-user-select: text;
+    touch-action: auto;
+}
+
+/* 连线 */
+.zseMutexWire{
+    fill: none;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    pointer-events: none;
+}
+.zseMutexWire.isExec{
+    stroke: var(--color-primary-dark);
+    opacity: 0.86;
+}
+.zseMutexWire.isBool{
+    stroke: var(--color-primary);
+}
+.zseMutexWireHit{
+    fill: none;
+    stroke: transparent;
+    stroke-width: 14;
+    cursor: pointer;
+}
+.zseMutexWireHit:hover + .zseMutexWire{
+    stroke: #d93025;
+}
+.zseMutexWireTemp{
+    fill: none;
+    stroke-width: 2;
+    stroke-dasharray: 5 4;
+    stroke-linecap: round;
+    pointer-events: none;
+}
+.zseMutexWireTemp.isExec{
+    stroke: var(--color-primary-dark);
+    opacity: 0.75;
+}
+.zseMutexWireTemp.isBool{
+    stroke: var(--color-primary);
+    opacity: 0.8;
+}
+
+/* 蓝图校验提示：和代码区的错误列表同一套样式 */
+.zseMutexBpDiagnostics{
+    flex-shrink: 0;
+    max-height: 110px;
+    overflow-y: auto;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 6px 8px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    border-top: 1px solid var(--color-primary-border);
+    background-color: #ffffff;
+}
+.zseMutexBpDiagnostics:empty{
+    display: none;
+}
+
+/* 手机竖屏：蓝图改成上下排布，节点栏缩到上面能滚动查看 */
+@media screen and (max-width: 768px) and (orientation: portrait){
+    .zseMutexCodeWorkspace{
+        flex: 1 1 auto;
+        min-height: 180px;
+        flex-direction: column;
+    }
+    .zseMutexBlueprintWorkspace{
+        flex: 1 1 auto;
+        min-height: 300px;
+        flex-direction: column;
+    }
+    .zseMutexPalette{
+        flex: 0 0 auto;
+        width: 100%;
+        max-height: 132px;
+        border-right: 0;
+        border-bottom: 1px solid var(--color-primary-border);
+    }
+    .zseMutexPaletteList{
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        gap: 4px;
+    }
+    .zseMutexPaletteCat{
+        flex: 0 0 100%;
+        margin: 4px 2px 0;
+    }
+    .zseMutexPaletteItem{
+        width: auto;
+        max-width: 148px;
+        margin: 0;
+    }
+    .zseMutexCanvasWrap{
+        min-height: 220px;
+    }
+    .zseMutexNode{
+        width: 208px;
+    }
+}
+
+/* 手机横屏 / 矮屏：蓝图工具栏和节点卡片更紧凑一点 */
+@media screen and (max-height: 600px) and (orientation: landscape){
+    .zseMutexPalette{
+        flex: 0 0 148px;
+        width: 148px;
+        padding: 5px 4px 6px;
+    }
+    .zseMutexCanvasBar{
+        padding: 3px 6px;
+    }
+    .zseMutexNode{
+        width: 212px;
+    }
+    .zseMutexModeBtn{
+        padding: 3px 10px;
+    }
+}

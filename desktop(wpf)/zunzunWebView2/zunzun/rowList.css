@@ -27,8 +27,10 @@
     cursor: pointer;
     flex-shrink: 0;
 }
-.rowList_Item:hover{
-    transform: scale(1.05);
+@media (hover: hover){
+    .rowList_Item:hover{
+        transform: scale(1.05);
+    }
 }
 .rowList_Item:active{
     transform: scale(0.95);
@@ -36,4 +38,27 @@
 .rowList_Item img{
     max-width: 40px;
     max-height: 50px;
+}
+/* 图层名太长会把卡片撑破：单行显示，超出部分用省略号截断 */
+.rowList_Item p{
+    width: 100%;
+    box-sizing: border-box;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+/* 文本图层在图层列表里的占位图标：没有缩略图，用「文」字代替；
+   选中时颜色跟随 item 的文字颜色变成白色 */
+.rowList_Item .bqbTextLayerMark{
+    width: 40px;
+    height: 50px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 22px;
+    font-weight: bold;
+    border-radius: 5px;
+    background-color: rgba(0, 0, 0, 0.08);
+    color: inherit;
 }

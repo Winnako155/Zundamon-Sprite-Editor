@@ -1,0 +1,275 @@
+/* =========================================================
+   立绘管理器（独立模块）
+   - 列出程序自带的内置立绘，以及已经导入到本机的立绘（外部 PSD 立绘 / 自定义 PSD 立绘）
+   - 每个立绘都有一个「设置」按钮，点开进入独立的「立绘调整」页面~
+   - 内置立绘不能卸载；本地导入的立绘可以卸载（删除本机保存的数据）
+   - 说明类文字统一收在标题旁的圆形问号按钮里，用通用弹窗展示的说~
+   ========================================================= */
+(function () {
+    "use strict";
+
+    // 立绘管理面板的收起定时器，保证关闭动画播完再隐藏
+    var localSpriteViewHideTimer = 0;
+    // 每次刷新列表的代号：异步读取 IndexedDB 期间又刷新时，旧的读取结果不再画上去
+    var managerRenderGen = 0;
+
+    // 打开立绘管理面板；阻止冒泡，避免点到“点击空白退出”把选立绘界面一起关掉
+    function openLocalSpriteView(ev) {
+        if (ev && ev.stopPropagation) { ev.stopPropagation(); }
+        var bg = document.getElementById("localSpriteView_backGround");
+        var view = document.getElementById("localSpriteView");
+        if (!bg || !view) { return; }
+        // 上一次的收起还没播完时先取消，避免隐藏定时器把新打开的面板一起关掉
+        if (localSpriteViewHideTimer) { clearTimeout(localSpriteViewHideTimer); localSpriteViewHideTimer = 0; }
+        bg.style.display = "block";
+        view.style.display = "flex";
+        // 和其他弹窗一致的进入动画；先清掉再设，保证重复打开也能重新播放
+        bg.style.animation = "none";
+        view.style.animation = "none";
+        void view.offsetWidth;
+        bg.style.animation = "showDialog_BackGround 0.3s forwards ease";
+        view.style.animation = "showDialog 0.3s forwards ease";
+        renderLocalSpriteList();
+    }
+
+    // 关闭立绘管理面板：先播收起动画，动画结束后再隐藏
+    function hideLocalSpriteView() {
+        var bg = document.getElementById("localSpriteView_backGround");
+        var view = document.getElementById("localSpriteView");
+        if (!bg || !view) { return; }
+        if (view.style.display === "none" || localSpriteViewHideTimer) { return; }
+        bg.style.animation = "hideDialog_BackGround 0.3s forwards ease";
+        view.style.animation = "hideDialog 0.3s forwards ease";
+        localSpriteViewHideTimer = setTimeout(function () {
+            localSpriteViewHideTimer = 0;
+            bg.style.display = "none";
+            view.style.display = "none";
+        }, 300);
+    }
+
+    // 标题旁的圆形问号：说明立绘管理面板的用途
+    function showLocalSpriteHelp() {
+        showDialog("立绘管理",
+            "这里列出了程序自带的内置立绘，以及已经导入到本机的立绘~\n"
+            + "每个立绘右侧的「设置」都能打开立绘调整，用来调整分组和元素的顺序、改名、新建分组、删除分组、移动元素、设置是否多选和位置偏移。\n"
+            + "内置立绘的调整只保存在本机，不会改动程序自带的立绘 js，也不能卸载的说。\n"
+            + "自己导入的本地立绘和自定义 PSD 立绘可以点「卸载」删除本机数据；想加入自己的立绘就点下方「导入自定义立绘 PSD」~");
+    }
+
+    // 创建一行立绘：缩略图 + 名称/信息 + 操作按钮
+    function createSpriteRow(opts) {
+        var row = document.createElement("div");
+        row.className = "localSpriteRow";
+        var main = document.createElement("div");
+        main.className = "localSpriteRow_main";
+        var thumb = document.createElement("img");
+        thumb.className = "localSpriteRow_thumb";
+        thumb.alt = "";
+        thumb.src = opts.icon || "";
+        thumb.onerror = function () {
+            this.onerror = null;
+            if (opts.fallbackIcon) { this.src = opts.fallbackIcon; }
+        };
+        var info = document.createElement("div");
+        info.className = "localSpriteRow_info";
+        var name = document.createElement("p");
+        name.className = "localSpriteRow_name";
+        name.textContent = opts.name || "";
+        var meta = document.createElement("p");
+        meta.className = "localSpriteRow_meta";
+        meta.textContent = opts.meta || "";
+        info.appendChild(name);
+        info.appendChild(meta);
+        main.appendChild(thumb);
+        main.appendChild(info);
+        row.appendChild(main);
+
+        var actions = document.createElement("div");
+        actions.className = "localSpriteRow_actions";
+        var settings = document.createElement("button");
+        settings.type = "button";
+        settings.className = "localSpriteRow_settings";
+        settings.textContent = "设置";
+        settings.onclick = (function (key) {
+            return function () {
+                if (window.zseSpriteAdjust && typeof window.zseSpriteAdjust.open === "function") {
+                    window.zseSpriteAdjust.open(key);
+                } else {
+                    showDialog("提示", "立绘调整模块没有加载，请检查 res/js/zse-sprite-adjust.js 是否存在的说~");
+                }
+            };
+        })(opts.actorKey);
+        actions.appendChild(settings);
+        // 内置立绘不能删除：只有传了 onUninstall 的本地立绘才画卸载按钮
+        if (typeof opts.onUninstall === "function") {
+            var uninstall = document.createElement("button");
+            uninstall.type = "button";
+            uninstall.className = "localSpriteRow_uninstall";
+            uninstall.textContent = "卸载";
+            uninstall.onclick = opts.onUninstall;
+            actions.appendChild(uninstall);
+        }
+        row.appendChild(actions);
+        return row;
+    }
+
+    // 刷新立绘列表：内置立绘直接列出来，本地立绘要逐个读取 IndexedDB 里的导入结果
+    function renderLocalSpriteList() {
+        var list = document.getElementById("localSpriteView_list");
+        var hint = document.getElementById("localSpriteView_hint");
+        if (!list || !hint) { return; }
+        var myGen = ++managerRenderGen;
+        list.innerHTML = "";
+        hint.style.display = "block";
+        hint.textContent = "正在读取已安装的本地立绘...";
+
+        // 内置立绘：选立绘列表里登记过、且不需要自己导入 PSD 的那些
+        var builtins = [];
+        for (var i = 0; i < decideViewItemEntries.length; i++) {
+            var entry = decideViewItemEntries[i];
+            if (!entry || !entry.actorKey) { continue; }
+            if (externalSpriteConfigs[entry.actorKey]) { continue; }
+            var binfo = entry.info || decideViewActorByKey[entry.actorKey] || {};
+            builtins.push({
+                actorKey: entry.actorKey,
+                name: binfo.name || entry.actorKey,
+                icon: binfo.icon || "",
+                painter: binfo.painter || ""
+            });
+        }
+
+        // 本地立绘：外部 PSD 立绘 + 自定义 PSD 立绘，按登记表顺序逐个读
+        var keys = [];
+        for (var key in externalSpriteConfigs) {
+            if (externalSpriteConfigs.hasOwnProperty(key)) { keys.push(key); }
+        }
+        var locals = [];
+        (function readNext(index) {
+            if (index >= keys.length) {
+                if (myGen === managerRenderGen) { paint(builtins, locals); }
+                return;
+            }
+            var k = keys[index];
+            loadExternalSpriteModel(k, function (model) {
+                if (model && model.layers && model.layers.length) {
+                    locals.push({ config: externalSpriteConfigs[k], model: model });
+                }
+                readNext(index + 1);
+            });
+        })(0);
+
+        function paint(builtinList, localList) {
+            list.innerHTML = "";
+            if (builtinList.length) {
+                var builtinTitle = document.createElement("p");
+                builtinTitle.className = "localSpriteSectionTitle";
+                builtinTitle.textContent = "内置立绘";
+                list.appendChild(builtinTitle);
+                for (var b = 0; b < builtinList.length; b++) {
+                    (function (b) {
+                        var item = builtinList[b];
+                        list.appendChild(createSpriteRow({
+                            actorKey: item.actorKey,
+                            name: item.name,
+                            icon: item.icon,
+                            meta: "内置立绘" + (item.painter ? " · 画师：" + item.painter : "") + " · 不可卸载",
+                            fallbackIcon: ""
+                        }));
+                    })(b);
+                }
+            }
+            if (localList.length) {
+                var localTitle = document.createElement("p");
+                localTitle.className = "localSpriteSectionTitle";
+                localTitle.textContent = "本地立绘";
+                list.appendChild(localTitle);
+                for (var l = 0; l < localList.length; l++) {
+                    (function (l) {
+                        var config = localList[l].config;
+                        var model = localList[l].model;
+                        var stats = model.stats || {};
+                        var isCustom = !!(config && config.custom);
+                        var metaText;
+                        if (isCustom) {
+                            metaText = "自定义立绘 · 画师：" + (config.painter || "自定义")
+                                + (stats.groups ? " · " + stats.groups + " 组 / " + stats.items + " 个元素" : " · " + model.layers.length + " 个元素");
+                        } else {
+                            metaText = "本地立绘 · 画师：" + (config.painter || "未知")
+                                + (stats.groups ? " · " + stats.groups + " 组 / " + stats.items + " 个元素" : " · " + model.layers.length + " 个元素");
+                        }
+                        list.appendChild(createSpriteRow({
+                            actorKey: config.actorKey,
+                            name: config.name,
+                            icon: config.ico || (model.layers[0] && model.layers[0].img) || "",
+                            fallbackIcon: (model.layers[0] && model.layers[0].img) || "",
+                            meta: metaText,
+                            onUninstall: (function (cfg) {
+                                return function () { uninstallExternalSprite(cfg); };
+                            })(config)
+                        }));
+                    })(l);
+                }
+            }
+            if (builtinList.length || localList.length) {
+                hint.style.display = "none";
+                hint.textContent = "";
+            } else {
+                hint.style.display = "block";
+                hint.textContent = "暂无立绘。";
+            }
+        }
+    }
+
+    // 卸载本地导入的立绘：先确认，再删除本机数据；内置立绘不会走到这里
+    function uninstallExternalSprite(config) {
+        if (!config || !externalSpriteConfigs[config.actorKey]) { return; }
+        if (config.custom) {
+            showConfirmView("卸载立绘",
+                "卸载会删除本地保存的自定义立绘「" + config.name + "」数据，并从立绘列表里移除。\n确定卸载吗？",
+                function () {
+                    deleteExternalSpriteModel(config.actorKey, function (result) {
+                        if (result === "error") {
+                            showDialog("卸载失败", "本地数据删除失败，请重试。");
+                            return;
+                        }
+                        externalSpriteModels[config.actorKey] = null;
+                        // 卸载自定义立绘时把它的本机互斥规则也一起清掉，避免留下孤儿数据~
+                        if (window.zseMutexStore && typeof window.zseMutexStore.removeRule === "function") {
+                            window.zseMutexStore.removeRule(config.actorKey);
+                        }
+                        if (window.zseCustomSprite && typeof window.zseCustomSprite.forget === "function") {
+                            window.zseCustomSprite.forget(config.actorKey, function () {
+                                renderLocalSpriteList();
+                                tip(config.name + "已卸载");
+                            });
+                        } else {
+                            renderLocalSpriteList();
+                            tip(config.name + "已卸载");
+                        }
+                    });
+                });
+            return;
+        }
+        // 外部 PSD 立绘（平鱼绘等）：只删本机导入的图层数据，立绘选项保留为占位
+        showConfirmView("卸载立绘",
+            "卸载会删除本地保存的" + config.name + "数据，立绘列表中的" + config.name + "会保留为占位。\n之后点击它仍可重新导入 PSD，确定卸载吗？",
+            function () {
+                deleteExternalSpriteModel(config.actorKey, function (result) {
+                    if (result === "error") {
+                        showDialog("卸载失败", "本地数据删除失败，请重试。");
+                        return;
+                    }
+                    externalSpriteModels[config.actorKey] = null;
+                    renderLocalSpriteList();
+                    tip(config.name + "已卸载");
+                });
+            });
+    }
+
+    // 暴露给 HTML 里的 onclick 和旧引用使用
+    window.openLocalSpriteView = openLocalSpriteView;
+    window.hideLocalSpriteView = hideLocalSpriteView;
+    window.showLocalSpriteHelp = showLocalSpriteHelp;
+    window.renderLocalSpriteList = renderLocalSpriteList;
+    window.uninstallExternalSprite = uninstallExternalSprite;
+})();

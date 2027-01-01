@@ -1,5 +1,6 @@
 // ============================================================
 // 朗读对口型模式（lipSync.js）
+// 2026/12/12:自己尝试写了写写了一堆BUG，气死了让AI干去吧。。。。
 // 思路：
 // 1. 用 WebAudio 解码用户上传的朗读音频
 // 2. 每 20ms 统计一次能量(RMS)和音高(自相关)，合成 0~1 的“张嘴程度”包络
@@ -186,6 +187,22 @@ function lipShowMigrationNotice(onClose) {
         "手机端正在迁移 Capacitor，暂时继续使用导出速度较慢的旧方案。\n"
         + "有条件的可以在电脑端体验，导出会快很多。",
         next);
+}
+
+// 嘴部集合的提示：每次启动后第一次点击「嘴巴」集合时弹一次，本次运行内不再弹
+// 只用内存标记，不做持久化：重开软件后会重新弹一次
+var lipMouthTipShown = false;
+
+// rowList.js 里点击列表项后回调过来：只在朗读模式、且点的是嘴部集合时处理
+function lipOnMouthListClicked(list) {
+    if (nowMode !== "lip" || !list) { return; }
+    if (lipGetMouthLists().indexOf(list) < 0) { return; }
+    if (lipMouthTipShown) { return; }
+    lipMouthTipShown = true;
+    showDialog("UP的一些小提示",
+        "最好不要选取太多嘴的说，因为该对口型的实现时根据响度来判断嘴型的，像 o a 这种特殊的音声是无法特定嘴来表示的，这也是这个模式的弊端，到时候我会和尽力攻克的(挖巨坑的来了)反正就是建议直选一个闭嘴和一个张嘴的图层，这样个人感觉效果最佳的说。",
+        null,
+        "我知道了~");
 }
 
 // 离开朗读模式：停止播放和录制，并把嘴巴列表恢复成原来的单选状态
@@ -416,7 +433,10 @@ function lipRefreshStatic() {
                 x: item.x,
                 y: item.y,
                 width: item.width,
-                height: item.height
+                height: item.height,
+                opacity: item.opacity,
+                rotation: item.rotation,
+                flipX: item.flipX
             });
         }
     }
@@ -612,7 +632,25 @@ function lipDrawScene(ctx, w, h, openness, bgColor, timeSec) {
         else {
             var img = lipImgCache[op.img];
             if (!img) { continue; }
-            ctx.drawImage(img, op.x * sx, op.y * sy, op.width * sx, op.height * sy);
+            // 元素透明度：旧片段快照里没有 opacity 字段，按完全不透明处理~
+            var opAlpha = (typeof op.opacity === "number" && isFinite(op.opacity))
+                ? Math.max(0, Math.min(1, op.opacity)) : 1;
+            // 旋转和水平翻转：旧片段快照里没有这两个字段，按原样画~
+            var opRot = (typeof op.rotation === "number" && isFinite(op.rotation)) ? op.rotation : 0;
+            var opFlipX = !!op.flipX;
+            if (opRot || opFlipX) {
+                ctx.save();
+                ctx.globalAlpha = opAlpha;
+                ctx.translate((op.x + op.width / 2) * sx, (op.y + op.height / 2) * sy);
+                if (opRot) { ctx.rotate(opRot * Math.PI / 180); }
+                if (opFlipX) { ctx.scale(-1, 1); }
+                ctx.drawImage(img, -op.width * sx / 2, -op.height * sy / 2, op.width * sx, op.height * sy);
+                ctx.restore();
+            } else {
+                ctx.globalAlpha = opAlpha;
+                ctx.drawImage(img, op.x * sx, op.y * sy, op.width * sx, op.height * sy);
+                ctx.globalAlpha = 1;
+            }
         }
     }
     ctx.restore();
@@ -718,7 +756,10 @@ function lipCaptureRegionOps() {
                 x: item.x,
                 y: item.y,
                 width: item.width,
-                height: item.height
+                height: item.height,
+                opacity: item.opacity,
+                rotation: item.rotation,
+                flipX: item.flipX
             });
         }
     }
@@ -1615,6 +1656,7 @@ function lipLoadFile(file) {
     document.getElementById("text_lipAudioName").textContent = file.name;
     document.getElementById("text_lipAudioName").title = file.name;
     lipSetStatus("正在读取音频...");
+    showLoading("正在读取音频...");
 
     var audio = lipGetAudioEl();
     if (lipState.objectUrl) {
@@ -1630,6 +1672,7 @@ function lipLoadFile(file) {
         lipState.audioBuffer = buffer;
         lipState.duration = buffer.duration;
         lipSetStatus("正在分析口型...（" + buffer.duration.toFixed(1) + " 秒）");
+        setLoadingText("正在分析口型...（" + buffer.duration.toFixed(1) + " 秒）");
         // 分析是同步计算，先让界面刷新一下提示文字
         return lipYield().then(function () {
             if (reqId !== lipState.loadReq) { return; }
@@ -1640,12 +1683,14 @@ function lipLoadFile(file) {
             lipUpdateProgress(0);
             lipResetRegions(true); // 新音频：区间重置成一个铺满轨道的默认区间
             lipSetStatus("分析完成：" + buffer.duration.toFixed(1) + " 秒，可以播放预览了的说~");
+            hideLoading();
             tip("音频分析完成");
         });
     }).catch(function (err) {
         console.error("音频解析失败", err);
         if (reqId !== lipState.loadReq) { return; }
         lipSetStatus("音频解析失败，请换成 mp3 / wav / m4a 试试");
+        hideLoading();
         tip("音频解析失败", 3000, "#ff6b6b");
     });
 }

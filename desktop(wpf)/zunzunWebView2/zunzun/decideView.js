@@ -68,6 +68,43 @@ var externalSpriteConfigs = {
             { label: "fanbox", url: "https://flatfish.fanbox.cc/posts/8135011" }
         ],
         importedHint: "已导入本地平鱼切蒲英侧坐，仅限个人使用，请遵守原作者规约。"
+    },
+    //JJ式俊达萌（じょぶじゅん。绘）：结构脚本自带 26 组 / 243 项，PSD 为 ずんだもん立ち絵Ver_1.2.psd
+    //画师同样禁止二次配布，所以和上面一样只做「自行导入 PSD」的入口
+    zunJJ: {
+        actorKey: "zunJJ",
+        name: "JJ式俊达萌",
+        character: "俊达萌",
+        painter: "じょぶじゅん。",
+        ico: "res/zunJJ/ico.png",
+        structureScript: "res/js/zunJJ.full.js",
+        assetDir: "res/zunJJ/",
+        psdFileName: "ずんだもん立ち絵Ver_1.2.psd",
+        psdSize: 10874008,
+        psdSHA256: "b2fc18717a1972f7acb8d3e61006e9c6fb64164aac1168de1c2b8e17ba9fd581",
+        noticeText: "由于JJ式绘禁止二次配布，所以小工具不会内置该立绘，请自行下载「JJ式_ずんだもん立ち絵_ver1.2.zip」，解压后把其中的 psd 文件导入进来即可。",
+        noticeLinks: [
+            { label: "画师主页（niconico静画）", url: "https://seiga.nicovideo.jp/user/illust/15756073" }
+        ],
+        importedHint: "已导入本地JJ式俊达萌，仅限个人使用，请遵守原作者规约。"
+    },
+    //JJ式东北切蒲英（じょぶじゅん。绘）：结构脚本自带 39 组 / 1069 项，PSD 为 きりたん立ち絵Ver1.5_修正.psd
+    kiritanJJ: {
+        actorKey: "kiritanJJ",
+        name: "JJ式东北切蒲英",
+        character: "东北切蒲英",
+        painter: "じょぶじゅん。",
+        ico: "res/kiritanJJ/ico.png",
+        structureScript: "res/js/kiritanJJ.js",
+        assetDir: "res/kiritanJJ/",
+        psdFileName: "きりたん立ち絵Ver1.5_修正.psd",
+        psdSize: 110652507,
+        psdSHA256: "b0393c7dd56c44d4bb260ae98d9edd24cb4f5b293f3428c5f8311814dce6a591",
+        noticeText: "由于JJ式绘禁止二次配布，所以小工具不会内置该立绘（JJ式东北切蒲英），请自行下载「JJ式_東北きりたん立ち絵_ver1.5_修正.zip」，解压后把其中的 psd 文件导入进来即可。",
+        noticeLinks: [
+            { label: "画师主页（niconico静画）", url: "https://seiga.nicovideo.jp/user/illust/15756073" }
+        ],
+        importedHint: "已导入本地JJ式东北切蒲英，仅限个人使用，请遵守原作者规约。"
     }
 };
 //各外部立绘的导入结果缓存（键 = 立绘 id），导入成功后再次选中直接进入
@@ -86,6 +123,8 @@ addItem("res/zun3.2/ico.png","俊达萌新","res/js/zun3.2.js","zun3.2","俊达�
 addItem("res/zun1.1/ico.png","俊达萌披风","res/js/zun1.1.js","zun1.1","俊达萌","坂本アヒル");
 addItem("res/zunFlatfish/ico.png","平鱼俊达萌","res/js/zunFlatfish.js","zunFlatfish","俊达萌","平鱼");
 addItem("res/kiritanFlatfish/ico.png","平鱼切蒲英侧坐","res/js/kiritanFlatfish.js","kiritanFlatfish","东北切蒲英","平鱼");
+addItem("res/zunJJ/ico.png","JJ式俊达萌","res/js/zunJJ.full.js","zunJJ","俊达萌","じょぶじゅん。");
+addItem("res/kiritanJJ/ico.png","JJ式东北切蒲英","res/js/kiritanJJ.js","kiritanJJ","东北切蒲英","じょぶじゅん。");
 addItem("res/zunAkihiyo/ico.png","向日葵俊达萌侧","res/js/zunAkihiyo.js","zunAkihiyo","俊达萌","Akihiyo");
 addItem("res/zunAkihiyoB/ico.png","向日葵俊达萌正","res/js/zunAkihiyoB.js","zunAkihiyoB","俊达萌","Akihiyo");
 addItem("res/zunzun/ico.png","jito410俊达萌","res/js/zunzun.js","zunzun","俊达萌","すころう");
@@ -108,12 +147,15 @@ addItem("res/sozai/ico.png","雨衣","res/js/sozai.js","sozai","雨衣","坂本�
 function addItem(img,name,jsPath,actorKey,character,painter){
     let item = document.createElement("div");
     item.classList.add("decideView_item");
-    item.innerHTML = '<div class="item"><img id="' + name + '" src="' + img + '" alt=""><p>' + name + '</p></div>';
+    //不用「id=" + 名字」再 querySelector("#" + 名字) 去找了：
+    //名字里带空格、括号、# 之类的字符时 CSS 选择器会直接失效，中文名字虽然能用但也不稳~
+    item.innerHTML = '<div class="item"><img src="' + img + '" alt=""><p></p></div>';
+    item.querySelector(".item p").textContent = name;
     //图标留作介绍界面的备用图；人物和画师只用于选立绘界面的分组
     var info = { name: name, jsPath: jsPath, icon: img, character: character || name, painter: painter || "" };
     decideViewActorByKey[actorKey] = info;
     decideViewItemEntries.push({ actorKey: actorKey, item: item, info: info });
-    item.querySelector("#" + name).addEventListener("click",function(){
+    item.querySelector(".item img").addEventListener("click",function(){
         //内置素材缺失的外部立绘：已导入过就直接进入，没导入过先提示下载
         if(externalSpriteConfigs[actorKey]){
             openExternalSpriteFromDecide(actorKey);
@@ -380,26 +422,30 @@ function importExternalSpritePsdFile(file){
         showExternalSpriteImportFailed(config, "文件大小不一致");
         return;
     }
-    tip("正在校验 PSD...");
+    showLoading("正在校验 PSD...");
     computeFileSHA256(file, function(hash){
         if(!hash){
+            hideLoading();
             showExternalSpriteImportFailed(config, "当前环境无法读取文件内容");
             return;
         }
         if(hash !== config.psdSHA256){
+            hideLoading();
             showExternalSpriteImportFailed(config, "文件内容校验不通过");
             return;
         }
         //解析模块还没接入时给出说明，避免校验通过后没有任何反馈
         if(typeof window.parseExternalPsd !== "function"){
+            hideLoading();
             showDialog("提示", "已确认是目标立绘 PSD，但当前版本还没有内置 PSD 解析模块，暂时无法自动导入。");
             return;
         }
-        //解析和导出图层要花点时间，先收起选择界面并提示进度
+        //解析和导出图层要花点时间，先收起选择界面并用加载弹窗提示进度
         hideDecideView();
-        tip("正在解析 PSD，请稍候...");
+        setLoadingText("正在解析 PSD...");
         window.parseExternalPsd(file, function(layers){
             if(!layers || layers.length === 0){
+                hideLoading();
                 tip("这个 PSD 里没有可用的图层");
                 return;
             }
@@ -416,6 +462,7 @@ function importExternalSpritePsdFile(file){
 //把 ag-psd 的图层树转成“图层名 + 层级路径 + 位置 + 图片”的列表，供固定结构对位使用
 window.parseExternalPsd = function(file, callback){
     if(typeof agPsd === "undefined"){
+        hideLoading();
         showDialog("导入失败", "PSD 解析库没有加载，无法导入。");
         return;
     }
@@ -433,17 +480,23 @@ window.parseExternalPsd = function(file, callback){
             psd = agPsd.readPsd(reader.result, { skipCompositeImageData: true, skipThumbnail: true });
         }
         catch(e){
+            hideLoading();
             showDialog("导入失败", "PSD 解析失败：" + (e && e.message ? e.message : "未知错误"));
             return;
         }
         var layers = externalSpriteLayersFromPsd(psd);
         if(layers.length === 0){
+            hideLoading();
             showDialog("导入失败", "PSD 里没有可用的图层。");
             return;
         }
+        hideLoading();
         callback(layers);
     };
-    reader.onerror = function(){ showDialog("导入失败", "读取 PSD 文件失败。"); };
+    reader.onerror = function(){
+        hideLoading();
+        showDialog("导入失败", "读取 PSD 文件失败。");
+    };
     reader.readAsArrayBuffer(file);
 };
 
@@ -567,137 +620,7 @@ function deleteExternalSpriteModel(actorKey, callback){
     });
 }
 
-//========== 立绘管理 ==========
-
-//立绘管理面板的收起定时器，保证关闭动画播完再隐藏
-var localSpriteViewHideTimer = 0;
-
-//打开立绘管理面板；阻止冒泡，避免点到“点击空白退出”把选立绘界面一起关掉
-function openLocalSpriteView(ev){
-    if(ev && ev.stopPropagation){ ev.stopPropagation(); }
-    var bg = document.getElementById("localSpriteView_backGround");
-    var view = document.getElementById("localSpriteView");
-    if(!bg || !view){ return; }
-    //上一次的收起还没播完时先取消，避免隐藏定时器把新打开的面板一起关掉
-    if(localSpriteViewHideTimer){ clearTimeout(localSpriteViewHideTimer); localSpriteViewHideTimer = 0; }
-    bg.style.display = "block";
-    view.style.display = "flex";
-    //和其他弹窗一致的进入动画；先清掉再设，保证重复打开也能重新播放
-    bg.style.animation = "none";
-    view.style.animation = "none";
-    void view.offsetWidth;
-    bg.style.animation = "showDialog_BackGround 0.3s forwards ease";
-    view.style.animation = "showDialog 0.3s forwards ease";
-    renderLocalSpriteList();
-}
-
-//关闭立绘管理面板：先播收起动画，动画结束后再隐藏
-function hideLocalSpriteView(){
-    var bg = document.getElementById("localSpriteView_backGround");
-    var view = document.getElementById("localSpriteView");
-    if(!bg || !view){ return; }
-    if(view.style.display === "none" || localSpriteViewHideTimer){ return; }
-    //和现有弹窗一致的收起动画
-    bg.style.animation = "hideDialog_BackGround 0.3s forwards ease";
-    view.style.animation = "hideDialog 0.3s forwards ease";
-    localSpriteViewHideTimer = setTimeout(function(){
-        localSpriteViewHideTimer = 0;
-        bg.style.display = "none";
-        view.style.display = "none";
-    }, 300);
-}
-
-//刷新已安装的本地立绘列表：逐个读取登记表里各外部立绘保存的导入结果
-function renderLocalSpriteList(){
-    var list = document.getElementById("localSpriteView_list");
-    var hint = document.getElementById("localSpriteView_hint");
-    if(!list || !hint){ return; }
-    list.innerHTML = "";
-    hint.style.display = "block";
-    hint.textContent = "正在读取已安装的本地立绘...";
-    var keys = [];
-    for(var key in externalSpriteConfigs){
-        if(externalSpriteConfigs.hasOwnProperty(key)){ keys.push(key); }
-    }
-    var installed = [];
-    //逐个读取，避免同时开一堆 IndexedDB 请求
-    (function readNext(index){
-        if(index >= keys.length){ render(); return; }
-        loadExternalSpriteModel(keys[index], function(model){
-            if(model && model.layers && model.layers.length){
-                installed.push({ config: externalSpriteConfigs[keys[index]], model: model });
-            }
-            readNext(index + 1);
-        });
-    })(0);
-
-    function render(){
-        list.innerHTML = "";
-        if(installed.length === 0){
-            hint.style.display = "block";
-            hint.textContent = "暂无已安装的本地立绘。";
-            return;
-        }
-        hint.style.display = "none";
-        for(var i = 0; i < installed.length; i++){
-            var config = installed[i].config;
-            var model = installed[i].model;
-            //记录里存的是 PSD 图层图片和结构统计，分组数量来自各自的固定结构脚本
-            var stats = model.stats || {};
-            var row = document.createElement("div");
-            row.className = "localSpriteRow";
-            //缩略图：优先用立绘自己的 ico，读不到时退回已导入素材的第一张
-            var thumb = document.createElement("img");
-            thumb.className = "localSpriteRow_thumb";
-            thumb.alt = "";
-            thumb.src = config.ico || (model.layers[0] && model.layers[0].img) || "";
-            thumb.onerror = function(){
-                this.onerror = null;
-                if(model.layers && model.layers[0] && model.layers[0].img){ this.src = model.layers[0].img; }
-            };
-            var info = document.createElement("div");
-            info.className = "localSpriteRow_info";
-            var name = document.createElement("p");
-            name.className = "localSpriteRow_name";
-            name.textContent = config.name;
-            var meta = document.createElement("p");
-            meta.className = "localSpriteRow_meta";
-            meta.textContent = "画师：" + config.painter + (stats.groups ? " · " + stats.groups + " 组 / " + stats.items + " 图层" : " · " + model.layers.length + " 个 PSD 图层");
-            info.appendChild(name);
-            info.appendChild(meta);
-            //缩略图和文字作为一组，移动端仍保持横排，只让卸载按钮换到下方
-            var main = document.createElement("div");
-            main.className = "localSpriteRow_main";
-            main.appendChild(thumb);
-            main.appendChild(info);
-            var uninstall = document.createElement("button");
-            uninstall.type = "button";
-            uninstall.className = "localSpriteRow_uninstall";
-            uninstall.textContent = "卸载";
-            uninstall.onclick = (function(cfg){ return function(){ uninstallExternalSprite(cfg); }; })(config);
-            row.appendChild(main);
-            row.appendChild(uninstall);
-            list.appendChild(row);
-        }
-    }
-}
-
-//卸载外部立绘：先确认，再删除本地数据；列表里的立绘项保留为占位，方便重新导入
-function uninstallExternalSprite(config){
-    showConfirmView("卸载立绘",
-        "卸载会删除本地保存的" + config.name + "数据，立绘列表中的" + config.name + "会保留为占位。\n之后点击它仍可重新导入 PSD，确定卸载吗？",
-        function(){
-            deleteExternalSpriteModel(config.actorKey, function(result){
-                if(result === "error"){
-                    showDialog("卸载失败", "本地数据删除失败，请重试。");
-                    return;
-                }
-                externalSpriteModels[config.actorKey] = null;
-                renderLocalSpriteList();
-                tip(config.name + "已卸载");
-            });
-        });
-}
+//立绘管理器的实现已经搬到独立的 res/js/zse-sprite-manager.js，这里只留下结构加载与数据工具~
 
 //载入该立绘的固定结构脚本，再把 PSD 图层图片贴上去；不根据 PSD 生成或改写任何列表结构
 function openExternalSpriteWithLayers(config, record, onLoaded){
@@ -716,6 +639,14 @@ function openExternalSpriteWithLayers(config, record, onLoaded){
     script.src = config.structureScript;
     script.onload = function(){
         var result = patchExternalSpriteImages(record.layers);
+        //内置 / 外部立绘的本机调整：结构列表建好后按本机保存的顺序和名称套一遍的说~
+        if(typeof window.zseApplyLocalSpriteAdjust === "function"){
+            window.zseApplyLocalSpriteAdjust(config.actorKey);
+        }
+        //互斥逻辑：本机保存过用户规则就替换 actorHooks，没有就用立绘脚本自带的规则~
+        if(typeof window.zseApplyMutexRule === "function"){
+            window.zseApplyMutexRule(config.actorKey);
+        }
         render();
         //记录分组和图层数量，立绘管理面板要显示
         var itemCount = 0;
@@ -952,6 +883,8 @@ function switchActor(name,jsPath,actorKey,onLoaded){
     //先清掉上一个人物的说明和画师名，确保读到的是这次加载的 js 里的内容
     window.readMe = "";
     window.painter = "";
+    //介绍界面关闭后要补的提示（只有个别立绘的 js 里声明了 introNotice）
+    window.introNotice = "";
     //人物 js 自带 showDialog("提示", readMe)，这里先拦截，改由全屏介绍界面展示
     actorIntroSuppressDialog = true;
     // 创建script元素并设置js路径
@@ -960,6 +893,14 @@ function switchActor(name,jsPath,actorKey,onLoaded){
     //立绘 js 执行完（素材列表已建好）再通知调用方，导入预设需要等这一刻
     script.onload = function(){
         actorIntroSuppressDialog = false;
+        //内置立绘的本机调整：脚本建好列表后按本机保存的顺序/名称套用（只改当前页面，不动 js 文件）~
+        if(typeof window.zseApplyLocalSpriteAdjust === "function"){
+            window.zseApplyLocalSpriteAdjust(actorKey);
+        }
+        //互斥逻辑：本机保存过用户规则就替换 actorHooks，没有就用立绘脚本自带的规则~
+        if(typeof window.zseApplyMutexRule === "function"){
+            window.zseApplyMutexRule(actorKey);
+        }
         //人物 js 里的画师名是权威值，载入后同步到分组数据，保证按画师排列时一致
         if(typeof painter === "string" && painter && actorInfo.painter !== painter){
             actorInfo.painter = painter;
@@ -1156,5 +1097,8 @@ function hideActorIntro(){
         var bigSprite = document.getElementById("actorIntro_bigSprite");
         if(sprite){ sprite.removeAttribute("src"); resetActorIntroSpriteStyle(sprite); }
         if(bigSprite){ bigSprite.removeAttribute("src"); resetActorIntroSpriteStyle(bigSprite); }
+        //个别立绘（JJ式那两位）希望在介绍界面结束后再补一句提示，复用通用弹窗
+        var notice = window.introNotice;
+        if(typeof notice === "string" && notice){ showDialog("提示", notice); }
     }, 480);
 }

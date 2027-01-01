@@ -66,20 +66,21 @@
     overflow: auto;
     width: 100%;
 }
+/* 弹窗按钮统一用主题浅色打底、主题深色文字，悬停铺满主题色 */
 #dialogView button{
     box-sizing: border-box;
     padding: 10px 20px;
     border-radius: 5px;
     border: 0;
-    background-color: #E8F5E9;
-    color: #388E3C;
+    background-color: var(--color-primary-light);
+    color: var(--color-primary-dark);
     cursor: pointer;
     margin-top: 20px;
     transition: all 0.1s ease;
 }
 #dialogView button:hover{
-    background-color: #388E3C;
-    color: white;
+    background-color: var(--color-primary);
+    color: #ffffff;
 }
 #dialogView button:active{
     transform: scale(0.95);
@@ -92,7 +93,8 @@
     width: 100%;
     height: 100%;
     background-color: rgba(0, 0, 0, 0.5);
-    z-index: 10003;
+    /* 确认弹窗要压在立绘调整页（10007 / 10008）和普通弹窗（10009 / 10010）上面，不然会被挡住看不到~ */
+    z-index: 10013;
     display: none;
 }
 #dialogView_confirm{
@@ -107,7 +109,7 @@
     background-color: #fff;
     border-radius: 10px;
     padding: 20px;
-    z-index: 10004;
+    z-index: 10014;
 
     display: none;
     flex-direction: column;
@@ -128,23 +130,32 @@
 }
 .dialogView_confirm_buttons{
     display: flex;
+    flex-wrap: wrap;
     gap: 10px;
     width: 100%;
     justify-content: center;
+}
+/* 多选一弹窗里嵌在 #dialogView 的选项按钮：沿用 #dialogView button 的样式，只去掉多余的上边距 */
+#dialogView_choices{
+    max-height: 40vh;
+    overflow-y: auto;
+}
+#dialogView_choices button{
+    margin-top: 0;
 }
 #dialogView_confirm button{
     box-sizing: border-box;
     padding: 10px 20px;
     border-radius: 5px;
     border: 0;
-    background-color: #E8F5E9;
-    color: #388E3C;
+    background-color: var(--color-primary-light);
+    color: var(--color-primary-dark);
     cursor: pointer;
     transition: all 0.1s ease;
 }
 #dialogView_confirm button:hover{
-    background-color: #388E3C;
-    color: white;
+    background-color: var(--color-primary);
+    color: #ffffff;
 }
 #dialogView_confirm button:active{
     transform: scale(0.95);
@@ -225,14 +236,14 @@
     padding: 10px 20px;
     border-radius: 5px;
     border: 0;
-    background-color: #E8F5E9;
-    color: #388E3C;
+    background-color: var(--color-primary-light);
+    color: var(--color-primary-dark);
     cursor: pointer;
     transition: all 0.1s ease;
 }
 #dialogView_update button:hover{
-    background-color: #388E3C;
-    color: white;
+    background-color: var(--color-primary);
+    color: #ffffff;
 }
 #dialogView_update button:active{
     transform: scale(0.95);
@@ -306,14 +317,14 @@
     padding: 10px 20px;
     border-radius: 5px;
     border: 0;
-    background-color: #E8F5E9;
-    color: #388E3C;
+    background-color: var(--color-primary-light);
+    color: var(--color-primary-dark);
     cursor: pointer;
     transition: all 0.1s ease;
 }
 #dialogView_export button:hover{
-    background-color: #388E3C;
-    color: white;
+    background-color: var(--color-primary);
+    color: #ffffff;
 }
 #dialogView_export button:active{
     transform: scale(0.95);
@@ -434,15 +445,15 @@
     word-break: break-all;
     margin: 0;
 }
-/* 保存进度：与导出面板的绿色按钮风格一致 */
+/* 保存进度：用主题浅色底和描边，跟随当前人物主题 */
 #dialogView_export .lipSaveProgress{
     display: flex;
     flex-direction: column;
     gap: 6px;
     padding: 10px 12px;
     border-radius: 8px;
-    border: 1px solid #C8E6C9;
-    background-color: #F1F8E9;
+    border: 1px solid var(--color-primary-border);
+    background-color: var(--color-primary-light);
     box-sizing: border-box;
 }
 #dialogView_export .lipSaveProgressHead{
@@ -452,7 +463,7 @@
     justify-content: space-between;
     gap: 10px;
     font-size: 13px;
-    color: #2E7D32;
+    color: var(--color-primary-dark);
 }
 #dialogView_export #text_lipSaveProgressPct{
     flex: none;
@@ -735,13 +746,13 @@
     padding: 8px 14px;
     border-radius: 5px;
     border: 0;
-    background-color: #E8F5E9;
-    color: #388E3C;
+    background-color: var(--color-primary-light);
+    color: var(--color-primary-dark);
     cursor: pointer;
     transition: all 0.1s ease;
 }
 #dialogView_region button:hover{
-    background-color: #388E3C;
+    background-color: var(--color-primary);
     color: #ffffff;
 }
 #dialogView_region button:active{
@@ -792,10 +803,11 @@
     border-radius: 8px;
     cursor: pointer;
 }
+/* 悬停用主题色描边和浅底提示，跟随当前人物主题 */
 #dialogView_region .lipRegionKeepCard:hover{
-    background-color: #F1F8E9;
-    border-color: #388E3C;
-    color: #388E3C;
+    background-color: var(--color-primary-light);
+    border-color: var(--color-primary);
+    color: var(--color-primary-dark);
 }
 #dialogView_region .lipRegionKeepCanvas{
     display: block;
@@ -844,9 +856,10 @@
     flex-direction: column;
     align-items: center;
 }
+/* 标题和其他弹窗统一用中性深灰，不再整条上主题重色，避免面板看起来偏绿 */
 #externalSpriteView h2{
     margin: 0 0 12px 0;
-    color: var(--color-primary-dark);
+    color: #333333;
 }
 #externalSpriteView_content{
     width: 100%;
@@ -874,10 +887,11 @@
     width: 100%;
     margin-top: 8px;
 }
+/* 按钮配色沿用主题变量，静止态统一为主题浅色，只靠描边区分主次，避免整块高饱和色 */
 .externalSpriteView_buttons button{
     box-sizing: border-box;
     padding: 10px 16px;
-    border: 0;
+    border: 1px solid var(--color-primary-border);
     border-radius: 5px;
     background-color: var(--color-primary-light);
     color: var(--color-primary-dark);
@@ -887,14 +901,20 @@
     transition: all 0.1s ease;
 }
 .externalSpriteView_buttons button:hover{
-    background-color: var(--color-primary-dark);
+    background-color: var(--color-primary);
     color: #ffffff;
 }
 .externalSpriteView_buttons button:active{
     transform: scale(0.95);
 }
-/* 导入是主要操作，用主题色强调 */
+/* 导入是主要操作：用主题色描边加粗区分，悬停时才铺满主题色 */
 #button_externalSpriteImport{
+    background-color: var(--color-primary-light);
+    color: var(--color-primary-dark);
+    border: 1px solid var(--color-primary);
+    font-weight: bold;
+}
+#button_externalSpriteImport:hover{
     background-color: var(--color-primary);
     color: #ffffff;
 }
@@ -942,8 +962,18 @@
     align-items: center;
 }
 #localSpriteView h2{
-    margin: 0 0 12px 0;
+    margin: 0;
     color: var(--color-primary-dark);
+}
+/* 标题 + 右侧问号按钮：和导出弹窗的标题行保持同一套排布 */
+.localSpriteTitleRow{
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    margin-bottom: 12px;
 }
 #localSpriteView_hint{
     width: 100%;
@@ -957,6 +987,27 @@
     width: 100%;
     max-height: 46vh;
     overflow: auto;
+}
+/* 列表分区标题：内置立绘 / 本地立绘 */
+.localSpriteSectionTitle{
+    margin: 0 0 8px 0;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: bold;
+    color: var(--color-primary-dark);
+}
+.localSpriteSectionTitle::before{
+    content: "";
+    width: 4px;
+    height: 13px;
+    border-radius: 2px;
+    background-color: var(--color-primary);
+}
+.localSpriteSectionTitle:not(:first-child){
+    margin-top: 14px;
 }
 .localSpriteRow{
     display: flex;
@@ -1032,6 +1083,33 @@
 .localSpriteRow_uninstall:active{
     transform: scale(0.95);
 }
+/* 操作按钮组：设置（每个立绘都有）与卸载（仅本地立绘）并排 */
+.localSpriteRow_actions{
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+.localSpriteRow_settings{
+    flex-shrink: 0;
+    padding: 8px 14px;
+    border: 1px solid var(--color-primary);
+    border-radius: 5px;
+    background-color: var(--color-primary-light);
+    color: var(--color-primary-dark);
+    font-family: inherit;
+    font-size: 14px;
+    cursor: pointer;
+    transition: all 0.1s ease;
+}
+.localSpriteRow_settings:hover{
+    background-color: var(--color-primary);
+    color: #ffffff;
+}
+.localSpriteRow_settings:active{
+    transform: scale(0.95);
+}
 .localSpriteView_buttons{
     display: flex;
     justify-content: center;
@@ -1060,7 +1138,11 @@
         flex-direction: column;
         align-items: stretch;
     }
-    .localSpriteRow_uninstall{
+    .localSpriteRow_actions{
         width: 100%;
+    }
+    .localSpriteRow_settings,
+    .localSpriteRow_uninstall{
+        flex: 1;
     }
 }
