@@ -39,14 +39,21 @@ jobs:
       - name: 准备 nuget.exe
         shell: pwsh
         run: |
-          # 老式 csproj + packages.config，msbuild /t:restore 不认它，只能用 nuget.exe
-          if (-not (Get-Command nuget.exe -ErrorAction SilentlyContinue)) {
+          # 老式 csproj + packages.config，msbuild /t:restore 不认它，只能用 nuget.exe。
+          # 镜像上通常自带一份（在 PATH 里），没有才下载；统一把路径写进环境变量给下一步用
+          $cmd = Get-Command nuget.exe -ErrorAction SilentlyContinue
+          if ($cmd) {
+            "NUGET=$($cmd.Source)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          } else {
             Invoke-WebRequest -Uri https://dist.nuget.org/win-x86-commandline/latest/nuget.exe -OutFile nuget.exe
+            "NUGET=$((Get-Item .\nuget.exe).FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           }
 
       - name: nuget restore
         shell: pwsh
-        run: .\nuget.exe restore "desktop(wpf)\zunzunWebView2.sln" -NonInteractive
+        run: |
+          & $env:NUGET restore "desktop(wpf)\zunzunWebView2.sln" -NonInteractive
+          if ($LASTEXITCODE -ne 0) { throw "nuget restore 失败（退出码 $LASTEXITCODE）" }
 
       - name: MSBuild（Release / AnyCPU）
         shell: pwsh
