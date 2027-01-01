@@ -1,11 +1,11 @@
 // ============================================================
 // 朗读对口型模式（lipSync.js）
-// 2026/12/12:自己尝试写了写写了一堆BUG，气死了让AI干去吧。。。。
 // 思路：
 // 1. 用 WebAudio 解码用户上传的朗读音频
 // 2. 每 20ms 统计一次能量(RMS)和音高(自相关)，合成 0~1 的“张嘴程度”包络
 // 3. 播放时按 audio.currentTime 查包络，从当前立绘的嘴部图层里挑开口最接近的素材，画到预览画布
-// 4. 导出：逐帧绘制并编码 GIF89a（透明背景）；用 MediaRecorder 实时录蓝底视频（优先 MP4）
+// 4. 导出：逐帧绘制并编码 GIF89a（透明背景）；蓝底 MP4 走离线编码（WebCodecs，见 lipMp4.js），
+//    环境不支持时退回 MediaRecorder 实时录制
 //
 // 说明：本文件只负责“朗读对口型”模式，其它模式（完整立绘 / 表情包）的逻辑仍在 scrpit.js，
 //       这里尽量复用 rowList 里已经选中的图层数据，不修改原有模式的任何行为。
@@ -186,22 +186,6 @@ function lipShowMigrationNotice(onClose) {
         "手机端正在迁移 Capacitor，暂时继续使用导出速度较慢的旧方案。\n"
         + "有条件的可以在电脑端体验，导出会快很多。",
         next);
-}
-
-// 嘴部集合的提示：每次启动后第一次点击「嘴巴」集合时弹一次，本次运行内不再弹
-// 只用内存标记，不做持久化：重开软件后会重新弹一次
-var lipMouthTipShown = false;
-
-// rowList.js 里点击列表项后回调过来：只在朗读模式、且点的是嘴部集合时处理
-function lipOnMouthListClicked(list) {
-    if (nowMode !== "lip" || !list) { return; }
-    if (lipGetMouthLists().indexOf(list) < 0) { return; }
-    if (lipMouthTipShown) { return; }
-    lipMouthTipShown = true;
-    showDialog("UP的一些小提示",
-        "最好不要选取太多嘴的说，因为该对口型的实现时根据响度来判断嘴型的，像 o a 这种特殊的音声是无法特定嘴来表示的，这也是这个模式的弊端，到时候我会和尽力攻克的(挖巨坑的来了)反正就是建议直选一个闭嘴和一个张嘴的图层，这样个人感觉效果最佳的说。",
-        null,
-        "我知道了~");
 }
 
 // 离开朗读模式：停止播放和录制，并把嘴巴列表恢复成原来的单选状态
@@ -432,10 +416,7 @@ function lipRefreshStatic() {
                 x: item.x,
                 y: item.y,
                 width: item.width,
-                height: item.height,
-                opacity: item.opacity,
-                rotation: item.rotation,
-                flipX: item.flipX
+                height: item.height
             });
         }
     }
@@ -631,25 +612,7 @@ function lipDrawScene(ctx, w, h, openness, bgColor, timeSec) {
         else {
             var img = lipImgCache[op.img];
             if (!img) { continue; }
-            // 元素透明度：旧片段快照里没有 opacity 字段，按完全不透明处理~
-            var opAlpha = (typeof op.opacity === "number" && isFinite(op.opacity))
-                ? Math.max(0, Math.min(1, op.opacity)) : 1;
-            // 旋转和水平翻转：旧片段快照里没有这两个字段，按原样画~
-            var opRot = (typeof op.rotation === "number" && isFinite(op.rotation)) ? op.rotation : 0;
-            var opFlipX = !!op.flipX;
-            if (opRot || opFlipX) {
-                ctx.save();
-                ctx.globalAlpha = opAlpha;
-                ctx.translate((op.x + op.width / 2) * sx, (op.y + op.height / 2) * sy);
-                if (opRot) { ctx.rotate(opRot * Math.PI / 180); }
-                if (opFlipX) { ctx.scale(-1, 1); }
-                ctx.drawImage(img, -op.width * sx / 2, -op.height * sy / 2, op.width * sx, op.height * sy);
-                ctx.restore();
-            } else {
-                ctx.globalAlpha = opAlpha;
-                ctx.drawImage(img, op.x * sx, op.y * sy, op.width * sx, op.height * sy);
-                ctx.globalAlpha = 1;
-            }
+            ctx.drawImage(img, op.x * sx, op.y * sy, op.width * sx, op.height * sy);
         }
     }
     ctx.restore();
@@ -755,10 +718,7 @@ function lipCaptureRegionOps() {
                 x: item.x,
                 y: item.y,
                 width: item.width,
-                height: item.height,
-                opacity: item.opacity,
-                rotation: item.rotation,
-                flipX: item.flipX
+                height: item.height
             });
         }
     }
@@ -1655,7 +1615,6 @@ function lipLoadFile(file) {
     document.getElementById("text_lipAudioName").textContent = file.name;
     document.getElementById("text_lipAudioName").title = file.name;
     lipSetStatus("正在读取音频...");
-    showLoading("正在读取音频...");
 
     var audio = lipGetAudioEl();
     if (lipState.objectUrl) {
@@ -1671,7 +1630,6 @@ function lipLoadFile(file) {
         lipState.audioBuffer = buffer;
         lipState.duration = buffer.duration;
         lipSetStatus("正在分析口型...（" + buffer.duration.toFixed(1) + " 秒）");
-        setLoadingText("正在分析口型...（" + buffer.duration.toFixed(1) + " 秒）");
         // 分析是同步计算，先让界面刷新一下提示文字
         return lipYield().then(function () {
             if (reqId !== lipState.loadReq) { return; }
@@ -1682,14 +1640,12 @@ function lipLoadFile(file) {
             lipUpdateProgress(0);
             lipResetRegions(true); // 新音频：区间重置成一个铺满轨道的默认区间
             lipSetStatus("分析完成：" + buffer.duration.toFixed(1) + " 秒，可以播放预览了的说~");
-            hideLoading();
             tip("音频分析完成");
         });
     }).catch(function (err) {
         console.error("音频解析失败", err);
         if (reqId !== lipState.loadReq) { return; }
         lipSetStatus("音频解析失败，请换成 mp3 / wav / m4a 试试");
-        hideLoading();
         tip("音频解析失败", 3000, "#ff6b6b");
     });
 }
@@ -2354,7 +2310,7 @@ function lipRootLabel(rootConst) {
 }
 
 // 把 Blob 写进 _downloads，再交给相册保存（参考 scrpit.js 里立绘 PNG 的保存方式）
-function lipSaveBlobToAlbum(blob, filename, onDone, onFail) {
+function lipSaveBlobToAlbum(blob, filename, onDone, onFail, nameReady) {
     var tStart = Date.now();
     var currentStep = "1/6 准备保存";
     // 看门狗：真机上某一步回调不触发时，控制台能直接看出卡在哪
@@ -2407,7 +2363,8 @@ function lipSaveBlobToAlbum(blob, filename, onDone, onFail) {
         }
     }, 250);
 
-    var name = lipUniqueFileName(filename);
+    // nameReady：调用方已经用 lipUniqueFileName 排过名（快存失败兜底时沿用同一个名字）
+    var name = nameReady ? filename : lipUniqueFileName(filename);
 
     lipBlobToBase64(blob).then(function (base64) {
         clearInterval(base64Timer);
@@ -2480,7 +2437,8 @@ function lipSaveBlobToAlbum(blob, filename, onDone, onFail) {
                             return;
                         }
                         clearInterval(galleryTimer);
-                        fail("相册保存失败（文件在 " + absPath + "）", err);
+                        written = total;
+            fail("相册保存失败（文件在 " + absPath + "）", err);
                     });
                 }
                 tryGallery(localUrl, false);
@@ -2557,7 +2515,216 @@ function lipSaveBlobToAlbum(blob, filename, onDone, onFail) {
     });
 }
 
-// 找调色板里最接近的颜色
+// ===== 手机端快存通道（MP4 用）=====
+// 上面那条老路：整个 Blob → 一个几 MB 的 base64 字符串 → 再按 2/8 KB 一段过桥解码。
+// 两个坑：字符串本身就占内存（小内存机器上会反复 GC），而且一段 2KB 意味着几千次桥调用。
+// 这里换法：编码结果本来就是几段 Uint8Array，那就一段 96KB 地转 base64、解码、写盘，
+// 每次桥调用搬的东西大 48 倍，桥往返次数少两三个数量级；写盘边写边让出主线程，进度条也能动。
+function lipBytesToBase64(bytes, start, end) {
+    var s = "";
+    var STEP = 8192; // fromCharCode 一次别塞太长的参数表，8000 左右稳
+    for (var i = start; i < end; i += STEP) {
+        var seg = bytes.subarray(i, Math.min(end, i + STEP));
+        s += String.fromCharCode.apply(null, seg);
+    }
+    return btoa(s);
+}
+
+// parts: Uint8Array 数组；返回 true 表示已接管本次保存
+function lipSaveMp4PartsFast(parts, filename, onDone, onFail, nameReady) {
+    if (typeof plus === "undefined" || !plus.io || !plus.android) {
+        return false;
+    }
+    var segs = [];
+    var total = 0;
+    for (var i = 0; i < parts.length; i++) {
+        var p = parts[i];
+        if (p && p.length) { segs.push({ buf: p, at: 0 }); total += p.length; }
+    }
+    if (!segs.length) { return false; }
+
+    var tStart = Date.now();
+    var CHUNK = 96 * 1024;   // 单次过桥的数据量，约 128K 个 base64 字符
+    var MIN_CHUNK = 2 * 1024;
+    var FileOutputStream = null;
+    var B64 = null;
+    var out = null;
+    var written = 0;
+    var attempts = 0;
+    // 看门狗：真机上 requestFileSystem / gallery.save 的回调偶尔不触发，
+    // 老路 lipSaveBlobToAlbum 一直有这道保险，快存不能少，否则界面永远停在「保存中」
+    var watchdog = null;
+    var lastAbsPath = "";
+    var galleryTimer = null;
+
+    function clearTimers() {
+        if (watchdog) { clearTimeout(watchdog); watchdog = null; }
+        if (galleryTimer) { clearTimeout(galleryTimer); galleryTimer = null; }
+    }
+
+    function armWatchdog() {
+        if (watchdog) { clearTimeout(watchdog); }
+        watchdog = setTimeout(function () {
+            watchdog = null;
+            console.error("[lipExport] 快存超时（60 秒没有进展），已写 " + written + " / " + total + " 字节");
+            fail("保存超时（60 秒没有进展）", null);
+        }, 60000);
+    }
+
+    // 失败时把半截文件删掉：不然兜底用老路会再多出一个同名开头的文件，相册里留垃圾
+    function removePartial(absPath) {
+        if (!absPath) { return; }
+        try {
+            var File = plus.android.importClass("java.io.File");
+            var f = new File(absPath);
+            if (f.exists()) { f.delete(); }
+        } catch (e) { }
+    }
+
+    function fail(stage, err) {
+        clearTimers();
+        try { if (out) { out.close(); } } catch (e0) { }
+        out = null;
+        // 只有写入没完成才删半截文件；写完了只是相册失败的话，文件本身要留着
+        if (written < total) { removePartial(lastAbsPath); }
+        var msg = stage + (err ? "：" + lipErrText(err) : "");
+        console.error("[lipExport] 快存失败：" + msg);
+        lipHideSaveProgress();
+        if (onFail) { onFail(msg); }
+    }
+
+    console.log("[lipExport] 快存开始：" + filename + "，" + total + " 字节，"
+        + segs.length + " 段，单片 " + CHUNK + " 字节");
+
+    lipShowSaveProgress();
+    lipSetSaveProgress(8);
+    lipSetExportStatus("正在保存...");
+    armWatchdog();
+
+    var rootConst = plus.io.PUBLIC_DOWNLOADS || plus.io.PRIVATE_DOC || "_downloads";
+    var fallbackConst = (plus.io.PRIVATE_DOC && rootConst !== plus.io.PRIVATE_DOC) ? plus.io.PRIVATE_DOC : null;
+    // nameReady：调用方已经排过名（兜底走老路时沿用同一个，不再另起时间戳）
+    var name = nameReady ? filename : lipUniqueFileName(filename);
+
+    function openRoot(rc, fb) {
+        plus.io.requestFileSystem(rc, function (fs) {
+            fs.root.getFile(name, { create: true }, function (entry) {
+                var abs = lipEntryAbsPath(entry);
+                if (!abs) { fail("无法推导绝对路径", null); return; }
+                startWrite(entry, abs);
+            }, function (err) { fail("创建文件失败", err); });
+        }, function (err) {
+            if (fb) { openRoot(fb, null); return; }
+            fail("打开文件系统失败", err);
+        });
+    }
+
+    function startWrite(entry, absPath) {
+        lastAbsPath = absPath;
+        try {
+            FileOutputStream = plus.android.importClass("java.io.FileOutputStream");
+            B64 = plus.android.importClass("android.util.Base64");
+            out = new FileOutputStream(absPath);
+        } catch (e1) {
+            fail("打开写入流失败", e1);
+            return;
+        }
+        writeNext(entry, absPath);
+    }
+
+    // 一次写一个 seg 的一段；写完换下一段，全部写完再校验长度
+    function writeNext(entry, absPath) {
+        if (written >= total) {
+            finishWrite(entry, absPath);
+            return;
+        }
+        var segIdx = 0;
+        while (segIdx < segs.length && segs[segIdx].at >= segs[segIdx].buf.length) { segIdx++; }
+        var seg = segs[segIdx];
+        var segStart = seg.at;
+        var end = Math.min(seg.buf.length, seg.at + CHUNK);
+        var b64 = lipBytesToBase64(seg.buf, seg.at, end);
+        var bytes;
+        try {
+            bytes = B64.decode(b64, 0); // flags=0：每段各自带自己的补齐，段之间不用对齐
+            out.write(bytes);
+        } catch (e) {
+            // 桥扛不住这么大的字符串 / 内存不够：折半重来，同一位置，不丢数据
+            if (CHUNK > MIN_CHUNK) {
+                CHUNK = Math.max(MIN_CHUNK, Math.floor(CHUNK / 2) - (Math.floor(CHUNK / 2) % 3));
+                attempts++;
+                console.warn("[lipExport] 快存单片降到 " + CHUNK + " 字节后重试（" + lipErrText(e) + "）");
+                writeNext(entry, absPath);
+                return;
+            }
+            fail("写盘失败", e);
+            return;
+        }
+        seg.at = end;
+        written += end - segStart;
+        armWatchdog();   // 每写一段都续命，卡住不动才会超时
+        lipSetSaveProgress(8 + Math.round(written / total * 80));
+        lipSetExportStatus("正在保存 " + Math.round(written / total * 100) + "%");
+        setTimeout(function () { writeNext(entry, absPath); }, 0);
+    }
+
+    function finishWrite(entry, absPath) {
+        try { out.flush(); out.close(); } catch (e1) { }
+        out = null;
+        var writeMs = Date.now() - tStart;
+        var len = -1;
+        try {
+            var File = plus.android.importClass("java.io.File");
+            len = Number(new File(absPath).length());
+        } catch (e2) { }
+        if (len >= 0 && Math.abs(len - total) > 8) {
+            fail("文件长度不对（实际 " + len + "，应为 " + total + "）", null);
+            return;
+        }
+        console.log("[lipExport] 快存写盘完成：" + len + " 字节，耗时 " + writeMs
+            + " ms，单片 " + CHUNK + " 字节，降级次数 " + attempts);
+        clearTimers();
+        // 相册这一步单独计时：桥调 gallery.save 时回调不触发是最常见的卡点
+        galleryTimer = setTimeout(function () {
+            galleryTimer = null;
+            fail("存相册超时（60 秒没有回调）", null);
+        }, 60000);
+        lipSetSaveProgress(90);
+        lipSetExportStatus("正在存入相册...");
+        var galleryStart = Date.now();
+        var localUrl = entry.toLocalURL();
+        plus.gallery.save(localUrl, function () {
+            clearTimers();
+            console.log("[lipExport] 快存完成：写盘 " + writeMs + " ms，相册 "
+                + (Date.now() - galleryStart) + " ms，总计 " + (Date.now() - tStart) + " ms");
+            lipSetSaveProgress(100);
+            lipSetExportStatus("保存完成");
+            setTimeout(function () { lipHideSaveProgress(); }, 500);
+            tip("已保存到相册", 3000);
+            if (onDone) { onDone(); }
+        }, function (err) {
+            if (absPath && absPath !== localUrl) {
+                plus.gallery.save(absPath, function () {
+                    clearTimers();
+                    lipSetSaveProgress(100);
+                    lipSetExportStatus("保存完成");
+                    setTimeout(function () { lipHideSaveProgress(); }, 500);
+                    tip("已保存到相册", 3000);
+                    if (onDone) { onDone(); }
+                }, function (err2) {
+                    written = total;   // 文件是完整的，别在 fail 里删掉它
+                    fail("相册保存失败（文件在 " + absPath + "）", err2);
+                });
+                return;
+            }
+            fail("相册保存失败（文件在 " + absPath + "）", err);
+        });
+    }
+
+    openRoot(rootConst, fallbackConst);
+    return true;
+}
+
 function lipNearestColor(palette, r, g, b) {
     var best = 0;
     var bestD = Infinity;
@@ -2710,7 +2877,14 @@ function lipManualSupported() {
 }
 
 // 当前选择的导出格式：手机端默认手动录屏，桌面端默认 MP4输出
-var lipExportKind = lipManualSupported() ? "manual" : "mp4";
+var lipExportKindChosen = false;   // 用户手动点过页签就不再被默认值覆盖
+// 默认导出格式：能离线编码就默认 MP4（比手动录屏快、帧数准），
+// 没有 WebCodecs 的老内核才退回手动录屏（仅手机端有这条）
+function lipDefaultExportKind() {
+    if (typeof window.lipMp4EncodeOffline === "function") { return "mp4"; }
+    return lipManualSupported() ? "manual" : "mp4";
+}
+var lipExportKind = lipDefaultExportKind();
 
 // 右上角「导出」：所有模式都先打开导出弹窗；
 // 立绘/表情包模式在弹窗里命名导出 PNG，对口型模式仍走 GIF / MP4
@@ -2745,17 +2919,16 @@ function lipShowExportView() {
     if (tabManual) { tabManual.style.display = lipManualSupported() ? "" : "none"; }
     // 「不推荐」标注也只在手机端出现：手机端有手动录屏这条推荐路径，
     // 桌面端只有 GIF / MP4 两种选择，再标「不推荐」会让人无从下手
-    // 「不推荐 / 推荐」标注按路径分别判断，两个平台都走这一套：
-    // GIF「不推荐」只在手机端出现（有手动录屏这条兜底才谈得上"不推荐"）；
-    // MP4「推荐」只要这台机器真能离线编码就显示——桌面端也算，否则桌面根本看不到这个标注
-    var offlineOk = typeof window.lipMp4EncodeOffline === "function";
-    var tabManualOk = lipManualSupported();
     var tabNotes = document.querySelectorAll("#exportLipOptions .lipExportTabNote");
+    // 「不推荐 / 推荐」这类标注只在对应路径真的能用时显示：
+    // 手机端有手动录屏兜底才标 GIF「不推荐」；MP4 标「推荐」得有 WebCodecs
+    var offlineOk = typeof window.lipMp4EncodeOffline === "function";
+    var showTabNotes = lipManualSupported() && offlineOk;
+    var tabMp4 = document.getElementById("button_lipExportTabMp4");
+    var mp4Note = tabMp4 ? tabMp4.querySelector(".lipExportTabNote") : null;
+    if (mp4Note) { mp4Note.style.display = offlineOk ? "" : "none"; }
     for (var i = 0; i < tabNotes.length; i++) {
-        var noteEl = tabNotes[i];
-        var holder = noteEl.closest ? noteEl.closest(".lipExportTab") : (noteEl.parentNode || null);
-        var onMp4Tab = !!(holder && holder.id === "button_lipExportTabMp4");
-        noteEl.style.display = onMp4Tab ? (offlineOk ? "" : "none") : (tabManualOk ? "" : "none");
+        tabNotes[i].style.display = showTabNotes ? "" : "none";
     }
     if (!isLip) {
         // 文件名默认用当前立绘名；换过立绘才覆盖，保留用户手打的名称
@@ -2770,11 +2943,13 @@ function lipShowExportView() {
         var codeEl = document.getElementById("text_exportPresetCode");
         if (codeEl) {
             var code = buildCurrentPresetCode();
-            codeEl.value = code || (window.lipT ? lipT("请先选择立绘") : "请先选择立绘");
+            codeEl.value = code || "请先选择立绘";
         }
     }
     // 默认选中：手机端「手动录屏」，桌面端「MP4输出」
-    lipSelectExportKind(isLip ? (lipManualSupported() ? "manual" : "mp4") : lipExportKind);
+    // 打开面板时按当前内核能力重算默认值（脚本加载顺序里 lipMp4.js 在后，只能这时判断）
+    if (!lipExportKindChosen) { lipExportKind = lipDefaultExportKind(); }
+    lipSelectExportKind(isLip ? lipExportKind : lipExportKind);
     if (lipExportHideTimer) {
         clearTimeout(lipExportHideTimer);
         lipExportHideTimer = null;
@@ -2803,6 +2978,7 @@ function lipHideExportView() {
 // 选择导出格式（透明 GIF / MP4输出 / 手动录屏）
 // 背景色对 MP4 和手动录屏都有意义，只有 GIF 不使用
 function lipSelectExportKind(kind) {
+    lipExportKindChosen = true;
     // 桌面端不支持手动录屏：即使被程序调用也回落到 MP4输出
     if (kind === "manual" && !lipManualSupported()) { kind = "mp4"; }
     lipExportKind = kind === "mp4" ? "mp4" : (kind === "manual" ? "manual" : "gif");
@@ -3163,7 +3339,7 @@ function lipExportGif() {
 }
 
 // ============================================================
-// 七、导出蓝底视频（MediaRecorder 实时录制）
+// 七、导出蓝底视频（离线编码优先，MediaRecorder 录制兜底）
 // ============================================================
 
 // 挑选当前环境支持的录制格式，优先 MP4
@@ -3177,18 +3353,160 @@ function lipPickVideoMime() {
         "video/webm;codecs=vp8,opus",
         "video/webm"
     ];
+    // CLI 可以钉死容器（--format webm / mp4）：钉了就不再按偏好挑，挑不到返回空由调用方报错
+    var forced = window.__zseForceMime;
+    if (forced) {
+        if (MediaRecorder.isTypeSupported(forced)) { return forced; }
+        for (var f = 0; f < list.length; f++) {
+            if (list[f].indexOf(forced) === 0 && MediaRecorder.isTypeSupported(list[f])) { return list[f]; }
+        }
+        return "";
+    }
     for (var i = 0; i < list.length; i++) {
         if (MediaRecorder.isTypeSupported(list[i])) { return list[i]; }
     }
     return "";
 }
 
-function lipExportMp4() {
+// MP4 导出入口：优先走离线编码（WebCodecs），环境不支持时退回实时录制。
+// 导出面板上的「MP4输出」和 CLI 都走这里，行为保持一致。
+// force：不传 / "auto" 走默认逻辑；"record" 强制实时录制（CLI --encoder record 用）；
+// "offline" 只走离线编码，失败直接报错，不再偷偷退回收录。
+function lipExportMp4(force) {
+    if (lipState.exporting) { tip("正在导出中，请稍等"); return; }
+    if (!lipState.envelope) { tip("请先选择一段音频"); return; }
+    var want = (force === "record" || force === "offline") ? force : "";
+    if (!lipState.staticReady || !lipRegionsReady()) {
+        // 图层 / 区间快照图片还没加载完，稍等一下再开始，避免导出缺图层
+        lipSetExportStatus("正在准备图层...");
+        setTimeout(function () { lipExportMp4(want || undefined); }, 200);
+        return;
+    }
+    if (want === "record") { lipExportMp4ByRecording(); return; }
+    if (typeof window.lipMp4EncodeOffline === "function") {
+        lipExportMp4Offline(want === "offline");
+        return;
+    }
+    if (want === "offline") { tip("当前环境没有 WebCodecs，无法离线编码"); return; }
+    lipExportMp4ByRecording();
+}
+
+// 按当前导出设置拼一份离线编码参数（尺寸取偶数，H.264 要求）
+function lipMp4ExportOptions() {
+    var fps = Math.max(1, Math.min(120, lipGetExportFps()));
+    var raw = Math.min(1080, Number(document.getElementById("input_lipExportSize").value) || 360);
+    var width = Math.max(2, raw - (raw % 2));
+    var rawH = Math.round(width * canvasSizeY / canvasSizeX);
+    var height = Math.max(2, rawH - (rawH % 2));
+    var ab = lipState.audioBuffer;
+    return {
+        fps: fps,
+        width: width,
+        height: height,
+        bg: document.getElementById("input_lipMp4Bg").value || "#0000FF",
+        channels: ab ? ab.numberOfChannels : 2,
+        sampleRate: ab ? ab.sampleRate : 48000
+    };
+}
+
+// 离线编码：逐帧渲染 + WebCodecs 编码，不再跟着音频实时播，速度只看 CPU。
+// 环境不支持 H.264 或 AAC 时自动退回实时录制，避免导出无声片或直接失败。
+function lipExportMp4Offline(onlyOffline) {
+    var opt = lipMp4ExportOptions();
+    var total = Math.max(1, Math.round(lipState.duration * opt.fps));
+    lipPause();
+    lipState.exporting = true;
+    lipState.cancelRecording = false;
+    lipSetExportStatus("正在准备离线编码...");
+
+    window.lipMp4Probe(opt).then(function (cap) {
+        if (!cap.video || !cap.audio) {
+            lipState.exporting = false;
+            if (onlyOffline) {
+                lipSetExportStatus("离线编码不可用：" + (cap.reason || ""));
+                tip("离线编码不可用：" + (cap.reason || ""), 5000);
+                return null;
+            }
+            console.info("离线 MP4 不可用，改用实时录制：" + (cap.reason || ""));
+            lipExportMp4ByRecording();
+            return null;
+        }
+        return window.lipMp4EncodeOffline({
+            width: opt.width,
+            height: opt.height,
+            fps: opt.fps,
+            bg: opt.bg,
+            codec: cap.codec,
+            // 有 HTML5+ 时走分段直写盘，不要 Blob（1080p 长音频上省一份整片内存）
+            partsOnly: (typeof plus !== "undefined" && !!plus.io),
+            shouldCancel: function () { return !!lipState.cancelRecording; },
+            onProgress: function (pct, text) {
+                lipSetExportStatus((text || "离线编码") + " " + Math.round(pct * 100) + "%");
+            }
+        }).then(function (res) {
+            lipState.exporting = false;
+            if (lipState.cancelRecording) {
+                lipState.cancelRecording = false;
+                lipSetExportStatus("");
+                return;
+            }
+            var secs = (res.ms / 1000).toFixed(1);
+            var speed = res.ms > 0 ? (lipState.duration / (res.ms / 1000)).toFixed(1) : "-";
+            lipSetExportStatus("MP4 已生成（" + res.frames + " 帧，用时 " + secs + " 秒，约 " + speed + "× 实时），正在保存...");
+            // 名字只排一次：快存失败退回老路时沿用同一个，不会留下两个时间戳不同的文件
+            var mp4Name = lipUniqueFileName(lipSafeFileName() + "_蓝底对口型.mp4");
+            var okText = "MP4 导出完成（" + res.frames + " 帧 / " + secs + " 秒 / " + res.width + "x" + res.height + "）";
+            function onSaved() {
+                lipSetExportStatus(okText);
+                tip("MP4 导出完成");
+            }
+            function onSaveFail(msg) {
+                lipSetExportStatus("视频保存失败：" + msg);
+            }
+            function blobOf() {
+                // partsOnly 模式没有现成 Blob（省一份整片内存），要用的时候再拼
+                if (res.blob) { return res.blob; }
+                res.blob = new Blob(res.parts || [], { type: "video/mp4" });
+                return res.blob;
+            }
+            // 手机端优先走快存：分段流式写盘，不生成整包 base64；不支持或出错再退回老路
+            if (res.parts && lipSaveMp4PartsFast(res.parts, mp4Name, onSaved, function (msg) {
+                console.warn("[lipExport] 快存没成，退回整包保存：" + msg);
+                lipSaveBlobToAlbum(blobOf(), mp4Name, onSaved, onSaveFail, true);
+            }, true)) {
+                return;
+            }
+            lipDownloadBlob(blobOf(), mp4Name, onSaved, onSaveFail);
+        });
+    }).catch(function (err) {
+        lipState.exporting = false;
+        // 用户自己中途退出（离开模式 / 关面板）不算失败，别又给他开一次录制
+        if (lipState.cancelRecording) {
+            lipState.cancelRecording = false;
+            lipSetExportStatus("");
+            return;
+        }
+        if (onlyOffline) {
+            lipSetExportStatus("离线编码失败：" + ((err && err.message) || err));
+            tip("离线编码失败：" + ((err && err.message) || err), 5000);
+            return;
+        }
+        // 中途出错不让人白等：记一笔日志再退回实时录制
+        console.error("离线编码失败", err);
+        lipSetExportStatus("离线编码失败，改用实时录制...");
+        tip("离线编码失败，改用实时录制");
+        setTimeout(lipExportMp4ByRecording, 60);
+    });
+}
+
+// 老路子：开 MediaRecorder 实时录画布，音频多长就等多久。
+// 保留它当兜底（老 WebView 没有 WebCodecs 时只能用这个）。
+function lipExportMp4ByRecording() {
     if (lipState.exporting) { tip("正在导出中，请稍等"); return; }
     if (!lipState.envelope) { tip("请先选择一段音频"); return; }
     if (!lipState.staticReady || !lipRegionsReady()) {
         lipSetExportStatus("正在准备图层...");
-        setTimeout(lipExportMp4, 200);
+        setTimeout(lipExportMp4ByRecording, 200);
         return;
     }
     if (typeof MediaRecorder === "undefined" || !HTMLCanvasElement.prototype.captureStream) {
@@ -3240,6 +3558,14 @@ function lipExportMp4() {
     }
 
     var mime = lipPickVideoMime();
+    // 调用方钉死了容器（CLI --format webm）时，挑不到就直接报错，
+    // 不能让它悄悄回落到默认容器，造成「要 webm 给 mp4」
+    if (window.__zseForceMime && !mime) {
+        lipState.exporting = false;
+        lipSetExportStatus("当前内核不支持 " + window.__zseForceMime + " 录制");
+        tip("当前内核不支持 " + window.__zseForceMime + " 录制，请换 --format 或换内核", 5000);
+        return;
+    }
     var rec;
     try {
         var recOpts = { videoBitsPerSecond: 4000000 };
@@ -3623,13 +3949,13 @@ var lipHelpTexts = {
             var common = "立绘 / 表情包模式：填写文件名后导出 PNG，下方的预设码可以复制分享。\n";
             if (typeof plus === "undefined") {
                 return common
-                    + "朗读对口型的透明 GIF 体积大、编码慢；MP4 需要实时录制，导出时间与音频等长。\n"
-                    + "电脑端推荐直接用「MP4输出」，文件小、兼容性好。";
+                    + "朗读对口型的透明 GIF 体积大、编码慢，通常不推荐。\n"
+                    + "MP4 是逐帧离线编码，不用等音频播完，帧数也精确；"
+                    + "桌面端一般比实时录制快，具体倍数看 CPU，建议先用一小段音频试速度。";
             }
             return common
-                + "朗读对口型的 GIF / MP4 不推荐：手机端要先把成品转成 base64，再经桥接写入文件，文件越大越慢，"
-                + "写入期间界面会无响应，几 MB 就要几分钟。\n"
-                + "推荐用「手动录屏」配合手机自带录屏：倒计时结束开始播放，播完停止录屏，瞬间完成。";
+                + "朗读对口型的 MP4 在页面内逐帧离线编码，不用等音频播完；保存分成分段直写，进度条会动。\n"
+                + "耗时主要看这台机器的 CPU 和存储速度，内存小的老机型可能反而比实时录制更慢，建议先用一小段音频试试。";
         }
     },
     presetRegion: {
