@@ -1,0 +1,87 @@
+name: Windows build
+
+# 只编译 WPF 桌面端（不打包安装包），用来在 CI 上真机验证 C# / csproj / 图标资源的改动。
+# 打安装包的完整流程在 windows-installer.yml 里，那个要几分钟，日常改代码用这条就够。
+on:
+  push:
+    paths:
+      - "desktop(wpf)/**"
+      - ".github/workflows/windows-build.yml"
+  pull_request:
+    paths:
+      - "desktop(wpf)/**"
+      - ".github/workflows/windows-build.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: 编译 WPF 桌面端
+    # 钉住 2022：工程是 v4.7.2 的老式 csproj，windows-latest 上 .NET Framework 4.7.2
+    # 的目标包被裁过，跟着 latest 漂容易突然编不过
+    runs-on: windows-2022
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 缓存 NuGet 包
+        uses: actions/cache@v4
+        with:
+          path: desktop(wpf)/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('desktop(wpf)/**/packages.config') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      - name: 准备 nuget.exe
+        shell: pwsh
+        run: |
+          # 老式 csproj + packages.config，msbuild /t:restore 不认它，只能用 nuget.exe。
+          # 镜像上通常自带一份（在 PATH 里），没有才下载；统一把路径写进环境变量给下一步用
+          $cmd = Get-Command nuget.exe -ErrorAction SilentlyContinue
+          if ($cmd) {
+            "NUGET=$($cmd.Source)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          } else {
+            Invoke-WebRequest -Uri https://dist.nuget.org/win-x86-commandline/latest/nuget.exe -OutFile nuget.exe
+            "NUGET=$((Get-Item .\nuget.exe).FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
+
+      - name: nuget restore
+        shell: pwsh
+        run: |
+          & $env:NUGET restore "desktop(wpf)\zunzunWebView2.sln" -NonInteractive
+          if ($LASTEXITCODE -ne 0) { throw "nuget restore 失败（退出码 $LASTEXITCODE）" }
+
+      - name: 定位 MSBuild
+        shell: pwsh
+        run: |
+          # msbuild.exe 不在 PATH 上，得用 vswhere 从 VS 安装目录里找
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          if (-not (Test-Path $vswhere)) { throw "没有 vswhere：$vswhere" }
+          $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild `
+            -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+          if (-not $msbuild) { throw '找不到 MSBuild.exe' }
+          "MSBUILD=$msbuild" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "用 $msbuild"
+
+      - name: MSBuild（Release / AnyCPU）
+        shell: pwsh
+        run: |
+          # 必须写 AnyCPU（不带空格）：老式 csproj 里条件是 'Release|AnyCPU'，
+          # 传解决方案里显示的 "Any CPU" 匹配不上，会报 OutputPath 没设置
+          & $env:MSBUILD "desktop(wpf)\zunzunWebView2\zunzunWebView2.csproj" /nologo /v:m `
+            /p:Configuration=Release /p:Platform=AnyCPU
+          if ($LASTEXITCODE -ne 0) { throw "MSBuild 失败（退出码 $LASTEXITCODE）" }
+
+      - name: 校验产出
+        shell: pwsh
+        run: |
+          $exe = "desktop(wpf)\zunzunWebView2\bin\Release\zunzunWebView2.exe"
+          if (-not (Test-Path $exe)) { throw "没生成 $exe" }
+          # 深色窗口图标是随文件复制的内容文件，编译后必须在输出目录里
+          $icoDark = "desktop(wpf)\zunzunWebView2\bin\Release\ico_256x256_dark.ico"
+          if (-not (Test-Path $icoDark)) { throw "深色图标没进输出目录：$icoDark" }
+          Get-Item $exe, $icoDark | Format-Table Name, Length

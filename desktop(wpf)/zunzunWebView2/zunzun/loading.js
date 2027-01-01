@@ -42,7 +42,7 @@
             "    width: 80%;",
             "    max-width: 320px;",
             "    box-sizing: border-box;",
-            "    background-color: #fff;",
+            "    background-color: var(--ui-surface, #fff);",
             "    border-radius: 10px;",
             "    padding: 22px 20px 18px;",
             "    z-index: 12001;",

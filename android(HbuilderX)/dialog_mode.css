@@ -27,7 +27,7 @@
     width: 300px;
     max-height: 80%;
     overflow-y: auto;
-    background-color: #fff;
+    background-color: var(--ui-surface);
     border-radius: 10px;
     padding: 20px;
     /* 高于共享遮罩（10009），保证弹窗本体始终可点；低于确认框（10013 / 10014） */

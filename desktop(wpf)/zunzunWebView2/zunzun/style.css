@@ -237,7 +237,7 @@ body{
 /* 画布视图 */
 #canvasView{
     height: 100%;
-    background-color: white;
+    background-color: var(--ui-surface);
     box-sizing: border-box;
     padding: 10px;
     border-radius: 8px;
@@ -301,7 +301,7 @@ body.webview2 #canvasView img{
 #setView{
     flex: 1;
     flex-shrink: 0;
-    background-color: white;
+    background-color: var(--ui-surface);
     box-sizing: border-box;
     padding: 10px;
     border-radius: 8px;
@@ -315,7 +315,7 @@ body.webview2 #canvasView img{
 #bqbView, #lipView{
     flex: 1;
     flex-shrink: 0;
-    background-color: white;
+    background-color: var(--ui-surface);
     box-sizing: border-box;
     padding: 10px;
     border-radius: 8px;
@@ -412,7 +412,7 @@ body.webview2 #canvasView img{
 }
 [type="text"]:focus{
     border-color: var(--color-primary);
-    background-color: white;
+    background-color: var(--ui-surface);
 }
 [type="color"]{
     flex-shrink: 0;
@@ -492,7 +492,7 @@ body.webview2 #canvasView img{
     right: 0;
     bottom: 0;
     border-radius: 11px;
-    background-color: #c9c9c9;
+    background-color: var(--ui-switch-off);
     transition: background-color 0.2s ease;
 }
 .switchTrack::after{
@@ -503,7 +503,8 @@ body.webview2 #canvasView img{
     width: 16px;
     height: 16px;
     border-radius: 50%;
-    background-color: white;
+    /* 圆点单独用一个变量：深色下面板底色也是深色，直接复用 --ui-surface 会糊在轨道里 */
+    background-color: var(--ui-switch-dot);
     transition: transform 0.2s ease;
 }
 .switchBox input:checked + .switchTrack,
@@ -534,7 +535,7 @@ body.webview2 #canvasView img{
     display: none; /* 由脚本按模式与窗口尺寸切换成 flex */
     align-items: center;
     gap: 2px;
-    background-color: #ffffff; /* 白底实心：不做模糊、不做半透明，也没有描边 */
+    background-color: var(--ui-surface); /* 白底实心：不做模糊、不做半透明，也没有描边 */
     box-shadow: 0 2px 12px rgba(0, 0, 0, 0.12);
 }
 /* 高亮指示块：位置由脚本按选中项计算，左移右移都靠 transform 过渡 */
@@ -694,7 +695,7 @@ body.panelNavCompact #setView{
     text-align: right;
     border: 1px solid var(--color-primary);
     border-radius: 5px;
-    background-color: #fff;
+    background-color: var(--ui-surface);
     color: var(--color-primary-dark);
     outline: none;
 }
@@ -708,7 +709,7 @@ body.panelNavCompact #setView{
     text-align: right;
     border: 1px solid var(--color-primary);
     border-radius: 5px;
-    background-color: #fff;
+    background-color: var(--ui-surface);
     color: var(--color-primary-dark);
     outline: none;
 }
@@ -1056,7 +1057,7 @@ body.panelNavCompact #setView{
     border: 0;
     border-radius: 50%; /* 圆形按钮 */
     background-color: transparent; /* 默认无背景，只有悬浮/按下时才渐显 */
-    color: #888; /* 默认灰色图标 */
+    color: var(--ui-text-dim); /* 默认灰色图标 */
     cursor: pointer;
     transition: background-color 0.2s ease, color 0.2s ease, transform 0.1s ease, opacity 0.15s ease;
 }
@@ -1084,7 +1085,7 @@ body.panelNavCompact #setView{
     cursor: default;
     transform: none;
     background-color: transparent; /* 到达缩放极限时不显示悬浮背景 */
-    color: #888;
+    color: var(--ui-text-dim);
 }
 /* 图标用内联 SVG 画线，避免像素字体缺字或不同环境字形不一致 */
 #canvasTools svg{
