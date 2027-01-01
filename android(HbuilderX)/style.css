@@ -474,6 +474,14 @@ body{
     user-select: none;
 }
 
+/* 按钮里的同一个徽标：按钮底色就是主题色，浅底徽标会糊掉，这里换半透明白底 */
+.lipBetaTag--onButton{
+    background-color: rgba(255, 255, 255, 0.3);
+    color: inherit;
+    margin-left: 4px;
+}
+
+
 .switchRow{
     display: flex;
     flex-direction: row;
