@@ -682,7 +682,7 @@ function openExternalSpriteWithLayers(config, record, onLoaded){
             waitRenderFirstFrame(function(){
                 updateActorIntroSprite(config.ico);
             }, 1500);
-            button_nowActor.innerHTML = "当前立绘:" + config.name;
+            button_nowActor.innerHTML = (window.lipT ? lipT("当前立绘:") : "当前立绘:") + config.name;
             tip(config.name + "导入成功");
         };
         //对不上的图层名要列出来报告，不静默丢弃
@@ -951,7 +951,7 @@ function switchActor(name,jsPath,actorKey,onLoaded){
     };
     // 将script元素添加到body中以加载js文件
     document.body.appendChild(script);
-    button_nowActor.innerHTML = "当前立绘:" + name;
+    button_nowActor.innerHTML = (window.lipT ? lipT("当前立绘:") : "当前立绘:") + name;
 }
 
 //按当前已加载的人物打开介绍界面：同一个立绘导入预设时用，截图同样等预设画完

@@ -305,6 +305,9 @@ zse bqb -c ankomon --layers-file sticker.json -o sticker.png --manifest
 
 ## 已知限制
 
+编辑器界面本身支持简体中文 / English / 日本語，但 CLI 会把界面语言固定成简体中文再操作——
+脚本里按中文标签找元素的逻辑不能被系统语言影响，所以别指望用 `--lang` 之类切英文界面来跑。
+
 1. **表情包只做静态配置合成，不搬拖拽交互。** `zse bqb` 用配置里的坐标、缩放、旋转和字幕生成结果；编辑器里手动拖拽、图层选中态、缩略图面板这些 DOM 交互没有命令行对等物。
 2. **视频录制依赖浏览器实时媒体能力。** GIF 和 PNG 序列帧离线可复现；MP4/WebM 走 `MediaRecorder`，个别无头环境缺 `captureStream` 或编码器时只能退回 GIF/序列帧。
 3. **画师禁止二次配布的立绘无法渲染**（如 平鱼俊达萌 `zunFlatfish`、侧坐 `kiritanFlatfish`）：仓库里只有说明文字，图层要求使用者自己导入 PSD。CLI 会明确报错而不是给你一张空白图。

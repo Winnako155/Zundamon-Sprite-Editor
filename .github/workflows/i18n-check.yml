@@ -1,0 +1,63 @@
+name: i18n check
+
+# 只在多语言相关文件变动时跑：词表校验（秒级）+ 三语渲染冒烟（要装 Chromium）
+# paths 直接放整个 web 目录：词条来源散在 index.html / lipSync.js / res/js/*.js 里，
+# 只盯几个文件名会漏掉它们，改动不触发检查就等于没有门禁
+on:
+  push:
+    paths:
+      - "tools/**"
+      - "android(HbuilderX)/**"
+      - "desktop(wpf)/zunzunWebView2/zunzun/**"
+      - ".github/workflows/i18n-check.yml"
+  pull_request:
+    paths:
+      - "tools/**"
+      - "android(HbuilderX)/**"
+      - "desktop(wpf)/zunzunWebView2/zunzun/**"
+      - ".github/workflows/i18n-check.yml"
+  workflow_dispatch:
+
+jobs:
+  dict:
+    name: 词表一致性
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: 校验词表（要求两份副本逐字一致）
+        run: node tools/check-i18n.mjs
+        env:
+          NO_COLOR: "1"
+
+  smoke:
+    name: 三语渲染冒烟
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: cli/package-lock.json
+
+      # 冒烟脚本复用 cli 里已经装好的 playwright，避免再维护一份依赖
+      - name: 安装依赖
+        working-directory: cli
+        run: npm install --no-audit --no-fund
+
+      - name: 安装 Chromium
+        working-directory: cli
+        run: npx playwright install --with-deps chromium
+
+      - name: 中 / 英 / 日 三语渲染冒烟
+        run: node tools/i18n-smoke.mjs
+        env:
+          NO_COLOR: "1"

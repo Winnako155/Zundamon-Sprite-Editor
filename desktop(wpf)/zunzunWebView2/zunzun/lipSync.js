@@ -98,13 +98,18 @@ function lipGetAudioCtx() {
     }
     return lipState.audioCtx;
 }
+// 状态栏文字是拼出来的（"已就绪：" + 文件名），精确查表匹配不到，
+// 统一过一遍 lipT：前缀词条走前缀表，整句命中的走词表/RULES
+function lipTd(text) {
+    return (typeof window.lipT === "function") ? window.lipT(text) : text;
+}
 function lipSetStatus(text) {
     var el = document.getElementById("text_lipStatus");
-    if (el) { el.innerHTML = text; }
+    if (el) { el.innerHTML = lipTd(text); }
 }
 function lipSetExportStatus(text) {
     var el = document.getElementById("text_lipExportStatus");
-    if (el) { el.innerHTML = text; }
+    if (el) { el.innerHTML = lipTd(text); }
 }
 // 保存进度条：导出 MP4/GIF 期间显示，完成或失败后隐藏
 function lipShowSaveProgress() {
@@ -805,7 +810,7 @@ function lipCurrentTime() {
 // 时间轴色块上显示的编号和时长
 function lipRegionLabel(region) {
     var idx = lipState.regions.indexOf(region) + 1;
-    return idx + " · " + (region.end - region.start).toFixed(1) + "s";
+    return lipTd("区间 " + idx + " · " + (region.end - region.start).toFixed(1) + "s");
 }
 
 // 建立默认区间：从 0 铺满整个播放轨道。
@@ -1025,11 +1030,11 @@ function lipShowRegionChoiceStage() {
     if (idx <= 0 || idx >= lipState.regions.length) { return; }
     var right = lipState.regions[idx];
     var title = document.getElementById("dialogView_region_title");
-    if (title) { title.innerHTML = "区间分界"; }
+    if (title) { title.innerHTML = lipTd("区间分界"); }
     var timeEl = document.getElementById("dialogView_region_time");
     if (timeEl) {
-        timeEl.innerHTML = "分界位置 " + right.start.toFixed(1) + "s（区间 "
-            + idx + " / 区间 " + (idx + 1) + "）";
+        timeEl.innerHTML = lipTd("分界位置 " + right.start.toFixed(1) + "s（区间 "
+            + idx + " / 区间 " + (idx + 1) + "）");
     }
     var choice = document.getElementById("lipRegionPanelChoice");
     var keep = document.getElementById("lipRegionPanelKeep");
@@ -1054,8 +1059,8 @@ function lipShowRegionDeleteStage() {
     if (timeEl) { timeEl.innerHTML = "点选要保留的那一侧，另一侧的时间会合并进来"; }
     var lt = document.getElementById("text_lipRegionKeepLeft");
     var rt = document.getElementById("text_lipRegionKeepRight");
-    if (lt) { lt.innerHTML = "区间 " + idx + " · " + (left.end - left.start).toFixed(1) + "s"; }
-    if (rt) { rt.innerHTML = "区间 " + (idx + 1) + " · " + (right.end - right.start).toFixed(1) + "s"; }
+    if (lt) { lt.innerHTML = lipTd("区间 " + idx + " · " + (left.end - left.start).toFixed(1) + "s"); }
+    if (rt) { rt.innerHTML = lipTd("区间 " + (idx + 1) + " · " + (right.end - right.start).toFixed(1) + "s"); }
     var choice = document.getElementById("lipRegionPanelChoice");
     var keep = document.getElementById("lipRegionPanelKeep");
     if (choice) { choice.style.display = "none"; }
@@ -1386,7 +1391,7 @@ function lipRenderRegions() {
             block.setAttribute("data-region-id", r.id);
             block.style.left = lipClamp(r.start / dur, 0, 1) * 100 + "%";
             block.style.width = Math.max(0.4, lipClamp((r.end - r.start) / dur, 0, 1) * 100) + "%";
-            block.title = "区间 " + (i + 1) + "：" + r.start.toFixed(1) + " ~ " + r.end.toFixed(1) + "s";
+            block.title = lipTd("区间 " + (i + 1) + "：" + r.start.toFixed(1) + " ~ " + r.end.toFixed(1) + "s");
 
             // 区间本体只做展示：轻点这里会把播放指针定位到所点位置（由拖动条处理）
             var label = document.createElement("span");
@@ -2149,7 +2154,7 @@ function lipShowExportView() {
         var codeEl = document.getElementById("text_exportPresetCode");
         if (codeEl) {
             var code = buildCurrentPresetCode();
-            codeEl.value = code || "请先选择立绘";
+            codeEl.value = code || (window.lipT ? lipT("请先选择立绘") : "请先选择立绘");
         }
     }
     // 默认选中：手机端「手动录屏」，桌面端「MP4输出」
