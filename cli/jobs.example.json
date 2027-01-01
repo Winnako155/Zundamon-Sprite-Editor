@@ -51,6 +51,16 @@
       "out": "安可萌-说话.gif"
     },
     {
+      "type": "anim",
+      "char": "ankomon",
+      "audio": "assets/台词.wav",
+      "format": "mp4",
+      "encoder": "auto",
+      "fps": 30,
+      "width": 720,
+      "out": "安可萌-说话.mp4"
+    },
+    {
       "type": "bqb",
       "char": "ankomon",
       "set": { "眼睛": "笑眯眯", "嘴巴": "哇啊" },

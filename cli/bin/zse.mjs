@@ -27,6 +27,7 @@ import { resolvePaths, cliVersion, EDITOR_DIRNAME } from "../lib/paths.mjs";
 import { readCatalog, matchActors } from "../lib/catalog.mjs";
 import { Engine, loadPlaywright } from "../lib/engine.mjs";
 import { startServer } from "../lib/server.mjs";
+import { hasFfmpeg, muxMp4WithAudio, ffmpegVersion } from "../lib/mux.mjs";
 import { log, out, setQuiet, emit, timer, fmtDuration, color } from "../lib/log.mjs";
 
 const HELP = `${color.bold("zse")} —— 俊达萌立绘编辑器命令行工具 v${cliVersion()}
@@ -86,7 +87,15 @@ ${color.bold("anim 选项")}
   --no-bob                关掉浮动
   --bob-amp <百分比>      浮动幅度 0~100，默认 50
   --bob-freq <数值x10>    浮动频率，10~60 表示 1.0~6.0Hz，默认 30
-  --format <gif|mp4|webm> 输出格式，默认 gif；视频走编辑器 MediaRecorder 实时录制
+  --format <gif|mp4|webm> 输出格式，默认 gif
+  --encoder <auto|offline|record>  MP4 编码方式，默认 auto
+                          auto：先试离线编码（页面逐帧渲染 + WebCodecs，不等音频播完），
+                          环境不支持就退回实时录制；record 保留老的 MediaRecorder 录制
+  --bg <颜色|none>        MP4 背景色，默认 "#0000ff"；none = 透明底（MP4 不支持 alpha，会填黑）
+  --encoder offline 与 --format webm 互斥：离线编码只出 H.264 MP4
+  --bitrate <比特/秒>     MP4 视频码率，默认按 宽×高×fps×0.1 估
+  --no-audio              只出画面，不封音轨
+  --audio-bitrate <码率>  用 ffmpeg 补音轨时的 AAC 码率，默认 128k
   --frames-dir <目录>     额外导出 PNG 序列帧（离线、可复现，可用 ffmpeg 再封装）
   --out, -o <文件>        输出路径，默认 ./<id>.gif
 
@@ -125,6 +134,7 @@ ${color.bold("示例")}
   zse render --preset "zun2.3|2.2,4.1,9.4" -o out.png
   zse sheet -c ankomon -l 嘴巴 --cols 5 -o mouths.png
   zse anim -c ankomon --audio 台词.wav --set "眼睛=睁开" -o 说话.gif
+  zse anim -c ankomon --audio 台词.wav --format mp4 -o 说话.mp4
   zse anim -c ankomon --audio 台词.wav --format webm --frames-dir frames
   zse bqb -c ankomon --layers-file sticker.json -o sticker.png
   zse batch jobs.json --outdir ./小剧场
@@ -179,6 +189,10 @@ const OPTIONS = {
   decode: { type: "string" },
   "layers-file": { type: "string" },
   format: { type: "string" },
+  encoder: { type: "string" },
+  bitrate: { type: "string" },
+  "no-audio": { type: "boolean" },
+  "audio-bitrate": { type: "string" },
   "frames-dir": { type: "string" },
   manifest: { type: "boolean" },
 };
@@ -381,6 +395,15 @@ async function animJob(engine, j, ctx = {}) {
   if (!["gif", "mp4", "webm"].includes(format)) {
     throw new Error(`未知 format=${format}，可选 gif / mp4 / webm`);
   }
+  // mp4 的编码方式：auto 先试离线，不行退实时录制；offline 只走离线；record 保留老路
+  const encoder = String(j.encoder || "auto").toLowerCase();
+  if (!["auto", "offline", "record"].includes(encoder)) {
+    throw new Error(`未知 encoder=${encoder}，可选 auto / offline / record`);
+  }
+  // 离线编码只会产出 H.264 MP4：要 webm 就只能走实时录制，别再让人以为 --encoder offline 能出 webm
+  if (format === "webm" && encoder === "offline") {
+    throw new Error("--encoder offline 只能输出 MP4（H.264）；要 WebM 请用 --encoder record 或 --format gif");
+  }
 
   const started = timer();
   const { info } = await prepareActor(engine, {
@@ -403,11 +426,41 @@ async function animJob(engine, j, ctx = {}) {
     timeout: num(j["encode-timeout"], 600000, "encode-timeout"),
   };
 
+  // mp4 走离线编码：页面逐帧渲染 + WebCodecs 编 H.264，不再等音频实时播完
+  const wantAudio = !j["no-audio"];
+  // --bg none 表示透明底：MP4 不支持 alpha，页面会填黑（和编辑器里看到的一致），这里如实传下去
+  const bgRaw = j.bg === undefined ? "#0000FF" : String(j.bg);
+  const bg = /^(none|transparent|透明)$/i.test(bgRaw) ? null : bgRaw;
+  // 有 ffmpeg 时更愿意让它封 AAC（剪映、手机相册都认），页面只出画面；
+  // 没 ffmpeg 才让页面自己编音轨（AAC 优先，退 Opus）
+  const preferFfmpeg = wantAudio && hasFfmpeg();
   let result;
+  let usedEncoder = "record";
   if (format === "gif") {
     result = await engine.exportLipGif(lipOpt);
+  } else if (format === "mp4" && encoder !== "record") {
+    try {
+      result = await engine.exportLipMp4Offline({
+        ...lipOpt,
+        encodeAudio: wantAudio && !preferFfmpeg,
+        bg,
+        bitrate: j.bitrate === undefined ? undefined : Number(j.bitrate),
+      });
+      usedEncoder = "offline";
+    } catch (err) {
+      // auto：离线不可用（老内核 / 没 WebCodecs）就退回实时录制；offline：直接报错
+      if (encoder === "offline") throw err;
+      log.warn("离线编码不可用，退回实时录制：" + (err.message || err));
+      result = await engine.exportLipVideo({ ...lipOpt, mime: "video/mp4" });
+      usedEncoder = "record";
+    }
+  } else if (format === "webm") {
+    // 要 WebM 就明确钉死容器走实时录制，避免内核默认给 mp4 却把文件叫成 .webm
+    result = await engine.exportLipVideo({ ...lipOpt, mime: "video/webm" });
+    usedEncoder = "record";
   } else {
-    result = await engine.exportLipVideo(lipOpt);
+    result = await engine.exportLipVideo({ ...lipOpt, mime: "video/mp4" });
+    usedEncoder = "record";
   }
 
   const ext = format === "gif" ? "gif" : extFromMime(result.mime);
@@ -419,7 +472,32 @@ async function animJob(engine, j, ctx = {}) {
     : `${key}.${ext}`;
   const outAbs = path.isAbsolute(outName) ? outName : path.join(ctx.outdir || process.cwd(), outName);
   const finalOut = await ensureOut(outAbs);
-  await fsp.writeFile(finalOut, result.buffer);
+
+  // 页面编不出 AAC 时（部分 Chromium / WebView 内核没有 AAC 编码器），
+  // 视频流已经是 H.264 了，交给 ffmpeg 只做封装（-c:v copy），不重编码、不影响画质
+  let muxedAudio = false;
+  let bytes = result.bytes;
+  if (ext === "mp4" && wantAudio && result.offline && !result.hasAudio) {
+    if (hasFfmpeg()) {
+      log.step("  用 ffmpeg 封装音轨（视频流直接复制，不重编码）…");
+      try {
+        const muxed = await muxMp4WithAudio({
+          video: result.buffer,
+          audioPath: audioAbs,
+          outPath: finalOut,
+          audioBitrate: j["audio-bitrate"] || "128k",
+        });
+        muxedAudio = true;
+        bytes = muxed.bytes;
+      } catch (err) {
+        // 封装失败也别把片子丢掉：无声版照常落盘，给个明确提示
+        log.warn("封装音轨失败，本次导出为无声视频：" + (err.message || err));
+      }
+    } else {
+      log.warn("页面编不了音轨，机器上也没有 ffmpeg：本次导出为无声视频");
+    }
+  }
+  if (!muxedAudio) await fsp.writeFile(finalOut, result.buffer);
 
   let frames;
   if (j["frames-dir"]) {
@@ -427,16 +505,17 @@ async function animJob(engine, j, ctx = {}) {
     frames = await writeFrames(collected, j["frames-dir"]);
   }
 
+  const seconds = Number(result.duration.toFixed(2));
   return {
     file: finalOut,
-    bytes: result.bytes,
+    bytes,
     kind: "anim",
     format: ext,
     mime: result.mime || "image/gif",
     actorKey: key,
     actor: info.name,
     audio: audioAbs,
-    seconds: Number(result.duration.toFixed(2)),
+    seconds,
     fps: result.fps,
     frames: result.frames,
     size: `${result.width}x${result.height}`,
@@ -444,6 +523,22 @@ async function animJob(engine, j, ctx = {}) {
     mouthFrames: result.mouthFrames,
     missing: result.missing,
     framesDir: frames,
+    encoder: usedEncoder,
+    // 离线编码才有的两个数字：编码耗时 / 相对实时的倍数
+    encodeMs: result.encodeMs,
+    speed: result.offline && result.wallMs ? Number((result.duration / (result.wallMs / 1000)).toFixed(2)) : undefined,
+    // 音轨口径要说实话：ffmpeg 封的 / 页面自己编的（aac、opus）/ 实时录制带的 / 明确不要的
+    audioTrack: ext !== "mp4"
+      ? undefined
+      : !wantAudio
+        ? "skipped"
+        : muxedAudio
+          ? "ffmpeg-aac"
+          : usedEncoder === "record"
+            ? "recorder"
+            : result.hasAudio
+              ? (result.codec === "opus" ? "page-opus" : "page-aac")
+              : "none",
     ms: Math.round(started() * 1000),
   };
 }
@@ -964,6 +1059,11 @@ async function cmdAnim(opts, paths) {
     out: opts.out,
     format: opts.format || "gif",
     "frames-dir": opts["frames-dir"],
+    encoder: opts.encoder || "auto",
+    bg: opts.bg,
+    bitrate: opts.bitrate,
+    "no-audio": !!opts["no-audio"],
+    "audio-bitrate": opts["audio-bitrate"],
     width: num(opts.width, 480, "width"),
     fps: num(opts.fps, 30, "fps"),
     sensitivity: opts.sensitivity === undefined ? undefined : num(opts.sensitivity, 100, "sensitivity"),
@@ -990,6 +1090,21 @@ async function cmdAnim(opts, paths) {
         `${result.size}  ${result.fps}fps  ${result.frames} 帧  ${result.seconds}s  ${result.format}  ` +
           `${(result.bytes / 1024).toFixed(0)} KB  用时 ${fmtDuration(started())}`
       );
+      if (result.encoder === "offline") {
+        log.step(
+          `离线编码：${result.format} 用时 ${(result.encodeMs / 1000).toFixed(1)} 秒` +
+            (result.speed ? `（约 ${result.speed}× 实时）` : "") +
+            (result.audioTrack === "ffmpeg-aac"
+              ? "，音轨由 ffmpeg 封装"
+              : result.audioTrack === "page-aac" || result.audioTrack === "page-opus"
+                ? `，音轨由页面编码（${result.audioTrack === "page-opus" ? "Opus" : "AAC"}）`
+                : result.audioTrack === "none"
+                  ? "，无声（页面没有可用的音频编码器）"
+                  : "")
+        );
+      } else if (result.format === "mp4" || result.format === "webm") {
+        log.step("实时录制导出" + (result.format === "mp4" ? "（--encoder offline 可快很多）" : ""));
+      }
       if (result.framesDir) log.step(`序列帧：${result.framesDir.count} 张 → ${result.framesDir.dir}`);
       if (result.missing.length) {
         log.warn(`有 ${result.missing.length} 个素材缺失，已按透明处理（连嘴都可能缺）`);
@@ -1095,6 +1210,17 @@ async function cmdDoctor(opts, paths) {
     await s.close();
   } catch (err) {
     bad("本地静态服务器", err.message);
+  }
+
+  // ffmpeg：只在页面编不了 AAC（部分 Chromium / WebView 内核）时用来补音轨
+  const ffv = ffmpegVersion();
+  if (ffv) ok("ffmpeg", ffv);
+  else {
+    warn(
+      "ffmpeg",
+      "未安装；仅当页面自己编不了音轨（部分 Chromium / WebView 内核没有 AAC 编码器）时才会少音轨，" +
+        "能用页面的 AAC 时不影响（apt install ffmpeg 可补上封装音轨的能力）"
+    );
   }
 
   if (process.env.PLAYWRIGHT_BROWSERS_PATH) {

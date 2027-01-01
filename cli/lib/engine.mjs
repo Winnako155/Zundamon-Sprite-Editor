@@ -667,6 +667,8 @@ export class Engine {
       bobAmp,
       bobFreq,
       timeout = 600000,
+      // GIF 只有 480 宽，MP4 能到 1080；这里由调用方决定上限
+      maxWidth = 480,
     } = opt;
 
     // 1) 切到对口型模式：lipEnterMode 会建静态图层快照、自动挑出嘴部素材并锁定嘴部列表
@@ -750,7 +752,22 @@ export class Engine {
           }
         }
         const sizeEl = document.getElementById("input_lipExportSize");
-        if (sizeEl) sizeEl.value = String(o.width);
+        if (sizeEl && o.width) {
+          const want = String(o.width);
+          // 下拉里的档位是页面按导出类型重建的，--width 指定的档位可能不在其中；
+          // 直接赋 value 会静默失败，于是后面读回时就“回落”成了别的尺寸
+          let hit = false;
+          for (let i = 0; i < sizeEl.options.length; i++) {
+            if (String(sizeEl.options[i].value) === want) { hit = true; break; }
+          }
+          if (!hit) {
+            const opt = document.createElement("option");
+            opt.value = want;
+            opt.textContent = want + "p";
+            sizeEl.appendChild(opt);
+          }
+          sizeEl.value = want;
+        }
         const fpsEl = document.getElementById("input_lipExportFps");
         if (fpsEl) {
           fpsEl.value = String(o.fps);
@@ -768,14 +785,23 @@ export class Engine {
     );
 
     const canvas = await this.canvasSize();
-    const info = await this.page.evaluate(() => ({
-      duration: window.lipState.duration,
-      fps: window.lipGetExportFps(),
-      width: Math.min(480, Number(document.getElementById("input_lipExportSize").value) || 360),
-      regions: window.lipState.regions.length,
-      mouthFrames: window.lipState.mouthFrames.length,
-    }));
+    const info = await this.page.evaluate((maxW) => {
+      const sizeEl = document.getElementById("input_lipExportSize");
+      const raw = sizeEl ? String(sizeEl.value || "") : "";
+      const got = Number(raw);
+      if (!got) throw new Error("导出尺寸没设上（下拉里没有这一档）：" + JSON.stringify(raw));
+      return {
+        duration: window.lipState.duration,
+        fps: window.lipGetExportFps(),
+        width: Math.min(maxW, got),
+        regions: window.lipState.regions.length,
+        mouthFrames: window.lipState.mouthFrames.length,
+      };
+    }, maxWidth);
+    // H.264 要求宽高为偶数，这里先对齐，后面编码和输出都按这个尺寸走
+    info.width = Math.max(2, info.width - (info.width % 2));
     info.height = Math.max(2, Math.round((info.width * canvas.h) / canvas.w));
+    info.height = Math.max(2, info.height - (info.height % 2));
     return info;
   }
 
@@ -868,7 +894,8 @@ export class Engine {
    * 与离线 GIF 不同：这是实时录制，时长约等于音频长度；画面是编辑器的蓝底视频。
    */
   async exportLipVideo(opt) {
-    const info = await this._prepareLip(opt);
+    const info = await this._prepareLip({ ...opt, maxWidth: 1080 });
+    const forceMime = opt && opt.mime ? String(opt.mime) : "";
 
     const supported = await this.page.evaluate(
       () =>
@@ -880,10 +907,17 @@ export class Engine {
       throw new Error("当前环境不支持视频录制（MediaRecorder 或 canvas.captureStream 不可用）");
     }
 
-    await this.page.evaluate(() => {
+    // 这条路径就是「实时录制」，明确走 lipExportMp4ByRecording：
+    // lipExportMp4 是分发器，会先试离线编码，--encoder record 会被它无视
+    await this.page.evaluate((mime) => {
       window.__zseExportKind = "video";
-      window.lipExportMp4();
-    });
+      window.__zseForceMime = mime || null;
+      if (typeof window.lipExportMp4ByRecording === "function") {
+        window.lipExportMp4ByRecording();
+      } else {
+        window.lipExportMp4("record");
+      }
+    }, forceMime);
 
     // 录制在音频播完后自动 stop；轮询等被截获的视频 Blob
     const deadline = Date.now() + Math.round((info.duration + 15) * 1000);
@@ -921,6 +955,159 @@ export class Engine {
       frames: Math.max(1, Math.round(info.duration * info.fps)),
       regions: info.regions,
       mouthFrames: info.mouthFrames,
+      missing: await this.page.evaluate(() => (window.__zseMissing || []).slice()),
+    };
+  }
+
+  /**
+   * 离线导出 MP4：页面内逐帧渲染 + WebCodecs(H.264) 编码 + MP4 封装。
+   *
+   * 比 exportLipVideo 的实时录制快得多：不再等音频播完一遍，30 秒的音频通常几秒出片，
+   * 帧数也是精确的（实时录制会被 rAF 掉帧）。
+   *
+   * 页面里的 AAC 编码器不一定可用（Chromium 上游构建去掉了 AAC），
+   * 所以这里支持只出画面，交给调用方用 ffmpeg 把音轨封进去。
+   *
+   * @param {object} opt 与 _prepareLip 相同的参数，另加：
+   * @param {boolean} [opt.encodeAudio=true] 是否让页面自己编音轨（AAC 优先，退 Opus）；
+   *        为 false 时只出画面，由调用方用 ffmpeg 封装音频
+   * @param {string|null} [opt.bg] 背景色；null / "none" 时页面临时填黑（MP4 不带 alpha）
+   * @param {number} [opt.bitrate] 视频码率
+   * @param {number} [opt.timeout] 编码超时（毫秒）
+   */
+  async exportLipMp4Offline(opt = {}) {
+    // 「audio」在 opt 里是音频字节（给 _prepareLip 用），这里换个名字避免撞车
+    const { timeout = 600000, encodeAudio = true, bg = "#0000FF", bitrate, onProgress } = opt;
+    const info = await this._prepareLip({ ...opt, maxWidth: 1080 });
+
+    const cap = await this.page.evaluate(
+      (o) => window.lipMp4Probe(o),
+      { width: info.width, height: info.height, fps: info.fps, audio: encodeAudio }
+    );
+    if (!cap.video) {
+      const e = new Error("当前环境无法离线编码 H.264：" + (cap.reason || "编码器不可用"));
+      e.code = "NO_WEBCODECS";
+      throw e;
+    }
+
+    // 页面里把编码跑起来（不 await），Node 侧轮询进度，这样能实时打日志
+    await this.page.evaluate(
+      ({ width, height, fps, bg, audio, bitrate }) => {
+        window.__zseMp4 = null;
+        window.__zseMp4Err = null;
+        // 同一个页面里连着跑第二个 batch 时，上一次超时置上的取消标志还在，
+        // 不复位的话新编码第一帧就被自己取消掉
+        window.__zseCancelMp4 = false;
+        window.__zseMp4Pct = 0;
+        window.__zseMp4Text = "";
+        window.lipMp4EncodeOffline({
+          width,
+          height,
+          fps,
+          bg,
+          audio,
+          bitrate,
+          shouldCancel: () => !!window.__zseCancelMp4,
+          onProgress: (pct, text) => {
+            window.__zseMp4Pct = pct;
+            window.__zseMp4Text = text || "";
+          },
+        })
+          .then((res) => {
+            window.__zseMp4 = res;
+          })
+          .catch((err) => {
+            window.__zseMp4Err = String((err && err.message) || err);
+          });
+      },
+      { width: info.width, height: info.height, fps: info.fps, bg, audio: encodeAudio, bitrate }
+    );
+
+    const started = Date.now();
+    const deadline = started + timeout;
+    let lastPct = -1;
+    for (;;) {
+      const st = await this.page.evaluate(() => ({
+        done: !!window.__zseMp4,
+        err: window.__zseMp4Err,
+        pct: window.__zseMp4Pct || 0,
+        text: window.__zseMp4Text || "",
+      }));
+      if (st.err) throw new Error("离线编码失败：" + st.err);
+      if (st.done) break;
+      const pct = Math.floor(st.pct * 100);
+      if (pct !== lastPct && (pct % 20 === 0 || pct >= 95)) {
+        log.step(`  离线编码 ${pct}%`);
+        lastPct = pct;
+        if (onProgress) onProgress(pct, st.text);
+      }
+      if (Date.now() > deadline) {
+        await this.page.evaluate(() => {
+          window.__zseCancelMp4 = true;
+        });
+        // 编码器是异步收尾的：等它把这一轮真正跑完（最多再等 15 秒），
+        // 然后复位标志，避免残留状态连累同一页面里的下一次导出
+        const graceUntil = Date.now() + 15000;
+        let settled = false;
+        while (Date.now() < graceUntil) {
+          const st2 = await this.page.evaluate(() => ({
+            done: !!window.__zseMp4,
+            err: !!window.__zseMp4Err,
+          }));
+          if (st2.done || st2.err) { settled = true; break; }
+          await new Promise((r) => setTimeout(r, 200));
+        }
+        await this.page.evaluate(() => {
+          window.__zseCancelMp4 = false;
+          window.__zseMp4 = null;
+          window.__zseMp4Err = null;
+        });
+        throw new Error(
+          `离线编码超时（${Math.round(timeout / 1000)} 秒）` +
+            (settled ? "，页面已退出这一轮编码" : "，页面本轮编码在 15 秒内没停下来，建议重启页面或换 --encoder record")
+        );
+      }
+      await new Promise((r) => setTimeout(r, 200));
+    }
+
+    const out = await this.page.evaluate(async () => {
+      const r = window.__zseMp4;
+      const buf = new Uint8Array(await r.blob.arrayBuffer());
+      let s = "";
+      const CH = 0x8000;
+      for (let i = 0; i < buf.length; i += CH) {
+        s += String.fromCharCode.apply(null, buf.subarray(i, i + CH));
+      }
+      return {
+        b64: btoa(s),
+        bytes: r.blob.size,
+        frames: r.frames,
+        width: r.width,
+        height: r.height,
+        hasAudio: !!r.hasAudio,
+        codec: r.codec,
+        encodeMs: r.ms,
+      };
+    });
+
+    const buffer = Buffer.from(out.b64, "base64");
+    return {
+      buffer,
+      bytes: buffer.length,
+      mime: "video/mp4",
+      videoName: "",
+      duration: info.duration,
+      fps: info.fps,
+      width: out.width || info.width,
+      height: out.height || info.height,
+      frames: out.frames || Math.max(1, Math.round(info.duration * info.fps)),
+      regions: info.regions,
+      mouthFrames: info.mouthFrames,
+      hasAudio: out.hasAudio,
+      codec: out.codec,
+      encodeMs: out.encodeMs,
+      wallMs: Date.now() - started,
+      offline: true,
       missing: await this.page.evaluate(() => (window.__zseMissing || []).slice()),
     };
   }

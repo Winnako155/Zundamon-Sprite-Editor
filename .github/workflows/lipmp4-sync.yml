@@ -1,0 +1,33 @@
+name: lipMp4 两端一致
+
+# 编码器是两端共用的，改一份忘另一份就会让桌面端退回旧实现（评审里就是这么发现的），
+# 所以这里只做一次纯文本比对，不装浏览器、几十秒跑完
+on:
+  push:
+    paths:
+      - "desktop(wpf)/zunzunWebView2/zunzun/lipMp4.js"
+      - "android(HbuilderX)/lipMp4.js"
+      - "tools/check-lipmp4-sync.mjs"
+      - ".github/workflows/lipmp4-sync.yml"
+  pull_request:
+    paths:
+      - "desktop(wpf)/zunzunWebView2/zunzun/lipMp4.js"
+      - "android(HbuilderX)/lipMp4.js"
+      - "tools/check-lipmp4-sync.mjs"
+      - ".github/workflows/lipmp4-sync.yml"
+  workflow_dispatch:
+
+jobs:
+  sync:
+    name: 比对两端 lipMp4.js
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: 比对
+        run: node tools/check-lipmp4-sync.mjs
