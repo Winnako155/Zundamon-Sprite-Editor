@@ -1,11 +1,11 @@
 // ============================================================
 // 朗读对口型模式（lipSync.js）
+// 2026/12/12:自己尝试写了写写了一堆BUG，气死了让AI干去吧。。。。
 // 思路：
 // 1. 用 WebAudio 解码用户上传的朗读音频
 // 2. 每 20ms 统计一次能量(RMS)和音高(自相关)，合成 0~1 的“张嘴程度”包络
 // 3. 播放时按 audio.currentTime 查包络，从当前立绘的嘴部图层里挑开口最接近的素材，画到预览画布
-// 4. 导出：逐帧绘制并编码 GIF89a（透明背景）；蓝底 MP4 走离线编码（WebCodecs，见 lipMp4.js），
-//    环境不支持时退回 MediaRecorder 实时录制
+// 4. 导出：逐帧绘制并编码 GIF89a（透明背景）；用 MediaRecorder 实时录蓝底视频（优先 MP4）
 //
 // 说明：本文件只负责“朗读对口型”模式，其它模式（完整立绘 / 表情包）的逻辑仍在 scrpit.js，
 //       这里尽量复用 rowList 里已经选中的图层数据，不修改原有模式的任何行为。
@@ -186,6 +186,22 @@ function lipShowMigrationNotice(onClose) {
         "手机端正在迁移 Capacitor，暂时继续使用导出速度较慢的旧方案。\n"
         + "有条件的可以在电脑端体验，导出会快很多。",
         next);
+}
+
+// 嘴部集合的提示：每次启动后第一次点击「嘴巴」集合时弹一次，本次运行内不再弹
+// 只用内存标记，不做持久化：重开软件后会重新弹一次
+var lipMouthTipShown = false;
+
+// rowList.js 里点击列表项后回调过来：只在朗读模式、且点的是嘴部集合时处理
+function lipOnMouthListClicked(list) {
+    if (nowMode !== "lip" || !list) { return; }
+    if (lipGetMouthLists().indexOf(list) < 0) { return; }
+    if (lipMouthTipShown) { return; }
+    lipMouthTipShown = true;
+    showDialog("UP的一些小提示",
+        "最好不要选取太多嘴的说，因为该对口型的实现时根据响度来判断嘴型的，像 o a 这种特殊的音声是无法特定嘴来表示的，这也是这个模式的弊端，到时候我会和尽力攻克的(挖巨坑的来了)反正就是建议直选一个闭嘴和一个张嘴的图层，这样个人感觉效果最佳的说。",
+        null,
+        "我知道了~");
 }
 
 // 离开朗读模式：停止播放和录制，并把嘴巴列表恢复成原来的单选状态
@@ -416,7 +432,10 @@ function lipRefreshStatic() {
                 x: item.x,
                 y: item.y,
                 width: item.width,
-                height: item.height
+                height: item.height,
+                opacity: item.opacity,
+                rotation: item.rotation,
+                flipX: item.flipX
             });
         }
     }
@@ -612,7 +631,25 @@ function lipDrawScene(ctx, w, h, openness, bgColor, timeSec) {
         else {
             var img = lipImgCache[op.img];
             if (!img) { continue; }
-            ctx.drawImage(img, op.x * sx, op.y * sy, op.width * sx, op.height * sy);
+            // 元素透明度：旧片段快照里没有 opacity 字段，按完全不透明处理~
+            var opAlpha = (typeof op.opacity === "number" && isFinite(op.opacity))
+                ? Math.max(0, Math.min(1, op.opacity)) : 1;
+            // 旋转和水平翻转：旧片段快照里没有这两个字段，按原样画~
+            var opRot = (typeof op.rotation === "number" && isFinite(op.rotation)) ? op.rotation : 0;
+            var opFlipX = !!op.flipX;
+            if (opRot || opFlipX) {
+                ctx.save();
+                ctx.globalAlpha = opAlpha;
+                ctx.translate((op.x + op.width / 2) * sx, (op.y + op.height / 2) * sy);
+                if (opRot) { ctx.rotate(opRot * Math.PI / 180); }
+                if (opFlipX) { ctx.scale(-1, 1); }
+                ctx.drawImage(img, -op.width * sx / 2, -op.height * sy / 2, op.width * sx, op.height * sy);
+                ctx.restore();
+            } else {
+                ctx.globalAlpha = opAlpha;
+                ctx.drawImage(img, op.x * sx, op.y * sy, op.width * sx, op.height * sy);
+                ctx.globalAlpha = 1;
+            }
         }
     }
     ctx.restore();
@@ -718,7 +755,10 @@ function lipCaptureRegionOps() {
                 x: item.x,
                 y: item.y,
                 width: item.width,
-                height: item.height
+                height: item.height,
+                opacity: item.opacity,
+                rotation: item.rotation,
+                flipX: item.flipX
             });
         }
     }
@@ -1615,6 +1655,7 @@ function lipLoadFile(file) {
     document.getElementById("text_lipAudioName").textContent = file.name;
     document.getElementById("text_lipAudioName").title = file.name;
     lipSetStatus("正在读取音频...");
+    showLoading("正在读取音频...");
 
     var audio = lipGetAudioEl();
     if (lipState.objectUrl) {
@@ -1630,6 +1671,7 @@ function lipLoadFile(file) {
         lipState.audioBuffer = buffer;
         lipState.duration = buffer.duration;
         lipSetStatus("正在分析口型...（" + buffer.duration.toFixed(1) + " 秒）");
+        setLoadingText("正在分析口型...（" + buffer.duration.toFixed(1) + " 秒）");
         // 分析是同步计算，先让界面刷新一下提示文字
         return lipYield().then(function () {
             if (reqId !== lipState.loadReq) { return; }
@@ -1640,12 +1682,14 @@ function lipLoadFile(file) {
             lipUpdateProgress(0);
             lipResetRegions(true); // 新音频：区间重置成一个铺满轨道的默认区间
             lipSetStatus("分析完成：" + buffer.duration.toFixed(1) + " 秒，可以播放预览了的说~");
+            hideLoading();
             tip("音频分析完成");
         });
     }).catch(function (err) {
         console.error("音频解析失败", err);
         if (reqId !== lipState.loadReq) { return; }
         lipSetStatus("音频解析失败，请换成 mp3 / wav / m4a 试试");
+        hideLoading();
         tip("音频解析失败", 3000, "#ff6b6b");
     });
 }
@@ -1854,7 +1898,7 @@ function lipDrawExportFrame(t) {
 // ============================================================
 
 // 下载 Blob：浏览器直接触发下载；HBuilder 打包环境额外写一份到 _downloads
-function lipDownloadBlob(blob, filename, onDone, onFail) {
+function lipDownloadBlob(blob, filename) {
     // 桌面浏览器下载拿不到真实写入进度，这里按“开始下载 → 下载已开始”两段推进
     lipShowSaveProgress();
     lipSetSaveProgress(20);
@@ -1872,7 +1916,6 @@ function lipDownloadBlob(blob, filename, onDone, onFail) {
         URL.revokeObjectURL(url);
         a.remove();
     }, 10000);
-    if (onDone) { onDone(); }
 
     if (typeof plus !== "undefined" && plus.io) {
         try {
@@ -2081,10 +2124,17 @@ function lipShowExportView() {
     if (tabManual) { tabManual.style.display = lipManualSupported() ? "" : "none"; }
     // 「不推荐」标注也只在手机端出现：手机端有手动录屏这条推荐路径，
     // 桌面端只有 GIF / MP4 两种选择，再标「不推荐」会让人无从下手
+    // 「不推荐 / 推荐」标注按路径分别判断，两个平台都走这一套：
+    // GIF「不推荐」只在手机端出现（有手动录屏这条兜底才谈得上"不推荐"）；
+    // MP4「推荐」只要这台机器真能离线编码就显示——桌面端也算，否则桌面根本看不到这个标注
+    var offlineOk = typeof window.lipMp4EncodeOffline === "function";
+    var tabManualOk = lipManualSupported();
     var tabNotes = document.querySelectorAll("#exportLipOptions .lipExportTabNote");
-    var showTabNotes = lipManualSupported();
     for (var i = 0; i < tabNotes.length; i++) {
-        tabNotes[i].style.display = showTabNotes ? "" : "none";
+        var noteEl = tabNotes[i];
+        var holder = noteEl.closest ? noteEl.closest(".lipExportTab") : (noteEl.parentNode || null);
+        var onMp4Tab = !!(holder && holder.id === "button_lipExportTabMp4");
+        noteEl.style.display = onMp4Tab ? (offlineOk ? "" : "none") : (tabManualOk ? "" : "none");
     }
     if (!isLip) {
         // 文件名默认用当前立绘名；换过立绘才覆盖，保留用户手打的名称
@@ -2099,7 +2149,7 @@ function lipShowExportView() {
         var codeEl = document.getElementById("text_exportPresetCode");
         if (codeEl) {
             var code = buildCurrentPresetCode();
-            codeEl.value = code || "请先选择立绘";
+            codeEl.value = code || (window.lipT ? lipT("请先选择立绘") : "请先选择立绘");
         }
     }
     // 默认选中：手机端「手动录屏」，桌面端「MP4输出」
@@ -2488,7 +2538,7 @@ function lipExportGif() {
 }
 
 // ============================================================
-// 七、导出蓝底视频（离线编码优先，MediaRecorder 录制兜底）
+// 七、导出蓝底视频（MediaRecorder 实时录制）
 // ============================================================
 
 // 挑选当前环境支持的录制格式，优先 MP4
@@ -2502,138 +2552,18 @@ function lipPickVideoMime() {
         "video/webm;codecs=vp8,opus",
         "video/webm"
     ];
-    // CLI 可以钉死容器（--format webm / mp4）：钉了就不再按偏好挑，挑不到返回空由调用方报错
-    var forced = window.__zseForceMime;
-    if (forced) {
-        if (MediaRecorder.isTypeSupported(forced)) { return forced; }
-        for (var f = 0; f < list.length; f++) {
-            if (list[f].indexOf(forced) === 0 && MediaRecorder.isTypeSupported(list[f])) { return list[f]; }
-        }
-        return "";
-    }
     for (var i = 0; i < list.length; i++) {
         if (MediaRecorder.isTypeSupported(list[i])) { return list[i]; }
     }
     return "";
 }
 
-// MP4 导出入口：优先走离线编码（WebCodecs），环境不支持时退回实时录制。
-// force：''/''auto'' 走默认逻辑；''record'' 强制实时录制（CLI --encoder record 用）；
-// ''offline'' 只走离线，失败就报错，不再偷偷退回落路。
-function lipExportMp4(force) {
-    if (lipState.exporting) { tip("正在导出中，请稍等"); return; }
-    if (!lipState.envelope) { tip("请先选择一段音频"); return; }
-    var want = force === "record" || force === "offline" ? force : "";
-    if (!lipState.staticReady || !lipRegionsReady()) {
-        // 图层 / 区间快照图片还没加载完，稍等一下再开始，避免导出缺图层
-        lipSetExportStatus("正在准备图层...");
-        setTimeout(function () { lipExportMp4(want || undefined); }, 200);
-        return;
-    }
-    if (want === "record") { lipExportMp4ByRecording(); return; }
-    if (typeof window.lipMp4EncodeOffline === "function") {
-        lipExportMp4Offline(want === "offline");
-        return;
-    }
-    if (want === "offline") { tip("当前环境没有 WebCodecs，无法离线编码"); return; }
-    lipExportMp4ByRecording();
-}
-
-// 按当前导出设置拼一份离线编码参数（尺寸取偶数，H.264 要求）
-function lipMp4ExportOptions() {
-    var fps = Math.max(1, Math.min(120, lipGetExportFps()));
-    var raw = Math.min(1080, Number(document.getElementById("input_lipExportSize").value) || 360);
-    var width = Math.max(2, raw - (raw % 2));
-    var rawH = Math.round(width * canvasSizeY / canvasSizeX);
-    var height = Math.max(2, rawH - (rawH % 2));
-    var ab = lipState.audioBuffer;
-    return {
-        fps: fps,
-        width: width,
-        height: height,
-        bg: document.getElementById("input_lipMp4Bg").value || "#0000FF",
-        channels: ab ? ab.numberOfChannels : 2,
-        sampleRate: ab ? ab.sampleRate : 48000
-    };
-}
-
-// 离线编码：逐帧渲染 + WebCodecs 编码，不再等音频实时播完。
-// 环境不支持 H.264 或 AAC 时自动退回实时录制，避免导出无声片。
-function lipExportMp4Offline(onlyOffline) {
-    var opt = lipMp4ExportOptions();
-    lipPause();
-    lipState.exporting = true;
-    lipState.cancelRecording = false;
-    lipSetExportStatus("正在准备离线编码...");
-
-    window.lipMp4Probe(opt).then(function (cap) {
-        if (!cap.video || !cap.audio) {
-            lipState.exporting = false;
-            if (onlyOffline) {
-                lipSetExportStatus("离线编码不可用：" + (cap.reason || ""));
-                tip("离线编码不可用：" + (cap.reason || ""), 5000);
-                return null;
-            }
-            console.info("离线 MP4 不可用，改用实时录制：" + (cap.reason || ""));
-            lipExportMp4ByRecording();
-            return null;
-        }
-        return window.lipMp4EncodeOffline({
-            width: opt.width,
-            height: opt.height,
-            fps: opt.fps,
-            bg: opt.bg,
-            codec: cap.codec,
-            shouldCancel: function () { return !!lipState.cancelRecording; },
-            onProgress: function (pct, text) {
-                lipSetExportStatus((text || "离线编码") + " " + Math.round(pct * 100) + "%");
-            }
-        }).then(function (res) {
-            lipState.exporting = false;
-            if (lipState.cancelRecording) {
-                lipState.cancelRecording = false;
-                lipSetExportStatus("");
-                return;
-            }
-            var secs = (res.ms / 1000).toFixed(1);
-            var speed = res.ms > 0 ? (lipState.duration / (res.ms / 1000)).toFixed(1) : "-";
-            lipSetExportStatus("MP4 已生成（" + res.frames + " 帧，用时 " + secs + " 秒，约 " + speed
-                + "× 实时 / " + res.width + "x" + res.height + "），正在保存...");
-            var okText = "MP4 导出完成（" + res.frames + " 帧 / " + secs + " 秒 / " + res.width + "x" + res.height + "）";
-            lipDownloadBlob(res.blob, lipSafeFileName() + "_蓝底对口型.mp4", function () {
-                lipSetExportStatus(okText);
-                tip("MP4 导出完成");
-            }, function (msg) {
-                lipSetExportStatus("视频保存失败：" + msg);
-            });
-        });
-    }).catch(function (err) {
-        lipState.exporting = false;
-        // 用户自己中途退出（离开模式 / 关面板）不算失败，别又给他开一次录制
-        if (lipState.cancelRecording) {
-            lipState.cancelRecording = false;
-            lipSetExportStatus("");
-            return;
-        }
-        console.error("离线编码失败", err);
-        if (onlyOffline) {
-            lipSetExportStatus("离线编码失败：" + ((err && err.message) || err));
-            tip("离线编码失败：" + ((err && err.message) || err), 5000);
-            return;
-        }
-        lipSetExportStatus("离线编码失败，改用实时录制...");
-        tip("离线编码失败，改用实时录制");
-        setTimeout(lipExportMp4ByRecording, 60);
-    });
-}
-
-// 老路子：开 MediaRecorder 实时录画布，音频多长就等多久（老 WebView 兜底用）。
-function lipExportMp4ByRecording() {
+function lipExportMp4() {
     if (lipState.exporting) { tip("正在导出中，请稍等"); return; }
     if (!lipState.envelope) { tip("请先选择一段音频"); return; }
     if (!lipState.staticReady || !lipRegionsReady()) {
         lipSetExportStatus("正在准备图层...");
-        setTimeout(lipExportMp4ByRecording, 200);
+        setTimeout(lipExportMp4, 200);
         return;
     }
     if (typeof MediaRecorder === "undefined" || !HTMLCanvasElement.prototype.captureStream) {
@@ -2685,14 +2615,6 @@ function lipExportMp4ByRecording() {
     }
 
     var mime = lipPickVideoMime();
-    // 调用方钉死了容器（CLI --format webm）时，挑不到就直接报错，
-    // 不能让它悄悄回落到默认容器，造成「要 webm 给 mp4」
-    if (window.__zseForceMime && !mime) {
-        lipState.exporting = false;
-        lipSetExportStatus("当前内核不支持 " + window.__zseForceMime + " 录制");
-        tip("当前内核不支持 " + window.__zseForceMime + " 录制，请换 --format 或换内核", 5000);
-        return;
-    }
     var rec;
     try {
         var recOpts = { videoBitsPerSecond: 4000000 };
@@ -3073,14 +2995,13 @@ var lipHelpTexts = {
             var common = "立绘 / 表情包模式：填写文件名后导出 PNG，下方的预设码可以复制分享。\n";
             if (typeof plus === "undefined") {
                 return common
-                    + "朗读对口型的透明 GIF 体积大、编码慢，通常不推荐。\n"
-                    + "MP4 是逐帧离线编码，不用等音频播完，帧数也精确；"
-                    + "桌面端一般比实时录制快，具体倍数看 CPU，建议先用一小段音频试速度。";
+                    + "朗读对口型的透明 GIF 体积大、编码慢；MP4 需要实时录制，导出时间与音频等长。\n"
+                    + "电脑端推荐直接用「MP4输出」，文件小、兼容性好。";
             }
             return common
-            return common
-                + "朗读对口型的 MP4 在页面内逐帧离线编码，不用等音频播完；保存分成分段直写，进度条会动。\n"
-                + "耗时主要看这台机器的 CPU 和存储速度，内存小的老机型可能反而比实时录制更慢，建议先用一小段音频试试。";
+                + "朗读对口型的 GIF / MP4 不推荐：手机端要先把成品转成 base64，再经桥接写入文件，文件越大越慢，"
+                + "写入期间界面会无响应，几 MB 就要几分钟。\n"
+                + "推荐用「手动录屏」配合手机自带录屏：倒计时结束开始播放，播完停止录屏，瞬间完成。";
         }
     },
     presetRegion: {
