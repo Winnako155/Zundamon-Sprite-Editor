@@ -47,7 +47,7 @@ msbuild "desktop(wpf)\zunzunWebView2\zunzunWebView2.csproj" /p:Configuration=Rel
 
 ## 几处刻意的设计
 
-**装到当前用户目录，不要管理员权限。** 界面跑在 WebView2 里，WebView2 的用户数据目录默认就建在 exe 旁边（`<安装目录>\zunzunWebView2.exe.WebView2\`），首次启动就要往里写缓存。装进 Program Files，普通用户对这个目录没有写权限，程序一启动就失败。所以安装位置默认是 `%LocalAppData%\Programs\ZundamonSpriteEditor`，向导里选到 Program Files 会直接弹提示拦住。（正式版启动不做网页资源自更新：`App.xaml.cs` 里 `isDebugMode = false`，只有内测模式才会去替换 `<安装目录>\zunzun`。）
+**装到当前用户目录，不要管理员权限。** 界面跑在 WebView2 里，WebView2 的用户数据目录默认就建在 exe 旁边（`<安装目录>\zunzunWebView2.exe.WebView2\`），首次启动就要往里写缓存。装进 Program Files，普通用户对这个目录没有写权限，程序一启动就失败。所以安装位置默认是 `%LocalAppData%\Programs\ZundamonSpriteEditor`；向导里选到 Program Files 会弹一次警告说明后果，点「是」仍可继续装（不硬拦），点「否」回目录页重选。（正式版启动不做网页资源自更新：`App.xaml.cs` 里 `isDebugMode = false`，只有内测模式才会去替换 `<安装目录>\zunzun`。）
 
 **中文界面不依赖编译器版本。** 简体中文语言文件在 Inno Setup 6.5 之前的官方包里没有，`installer/languages/ChineseSimplified.isl`（取自 Inno Setup 官方 issrc，文件头标了适用版本）随仓库带了一份：`build-installer.ps1` 优先用编译器自带的那份（版本一定匹配），没有才用仓库这份。仓库那份被删掉就跳过中文界面，不会让编译失败在 include 上。
 
@@ -83,7 +83,7 @@ msbuild "desktop(wpf)\zunzunWebView2\zunzunWebView2.csproj" /p:Configuration=Rel
 
 ## 已知限制
 
-- 脚本在 Linux 上写的。**已实测**：wine 10 + Inno Setup 7.1.1 能编出可用安装包（约 40 s / 101 MB），静默安装、卸载都跑通（装 1802 个文件、卸完 0 残留、HKCU 卸载登记正确）。**没实测的**：交互向导（三语界面、协议页勾选、选到 Program Files 的拦截提示）、`redist/` 带运行时的分支、装完程序能不能正常启动——wine 里没有 .NET Framework，桌面端跑不起来，这几项要在真 Windows 上看一眼。
+- 脚本在 Linux 上写的。**已实测**：wine 10 + Inno Setup 7.1.1 能编出可用安装包（约 40 s / 101 MB），静默安装、卸载都跑通（装 1802 个文件、卸完 0 残留、HKCU 卸载登记正确）。**没实测的**：交互向导（三语界面、协议页勾选、选到 Program Files 的警告弹窗与继续装）、`redist/` 带运行时的分支、装完程序能不能正常启动——wine 里没有 .NET Framework，桌面端跑不起来，这几项要在真 Windows 上看一眼。
 - 三语界面对应的 `ChineseSimplified.isl` / `Japanese.isl` 是 Inno Setup 官方自带的语言文件（6、7 都带）；如果你的编译器里没有（老版本、精简版），删掉 `[Languages]` 里那一行即可，其余不受影响。
 - 安装包只处理**程序本体**：`zunzun` 网页资源的后续更新靠程序自己的自更新，不通过安装包。
 - 没有签名。Windows SmartScreen 会拦一下「未知发布者」，要消掉得买代码签名证书。

@@ -6,12 +6,13 @@
 ;    "C:\Program Files\Inno Setup 7\ISCC.exe" installer\zunzun.iss
 ;  或直接跑 installer\build-installer.ps1（会先 msbuild 编译桌面端，再调 ISCC）
 ;
-;  关于安装位置：桌面端用 WebView2 承载界面，WebView2 的用户数据目录默认落在
-;  exe 旁边（<安装目录>\zunzunWebView2.exe.WebView2\），首次启动就要在那里建缓存。
-;  装进 Program Files 的话，普通用户对这个目录没有写权限，程序一启动就会失败。
-;  所以这里默认装到当前用户目录（%LocalAppData%\Programs），并且不允许改成
-;  Program Files。（正式版启动流程不做网页资源自更新，见 App.xaml.cs 的
-;  isDebugMode；会把资源写回安装目录的只有内测模式，那条路不对外发布。）
+;  关于安装位置：默认装到当前用户目录（%LocalAppData%\Programs），不需要管理员。
+;  桌面端用 WebView2 承载界面，WebView2 的用户数据目录默认落在 exe 旁边
+;  （<安装目录>\zunzunWebView2.exe.WebView2\），首次启动就要在那里建缓存；
+;  装进 Program Files 的话普通用户对这个目录没有写权限，程序很可能启动失败。
+;  所以选到 Program Files 时向导会警告一次、但不硬拦：用户点「是」仍可继续装。
+;  （正式版启动流程不做网页资源自更新，见 App.xaml.cs 的 isDebugMode；
+;  会把资源写回安装目录的只有内测模式，那条路不对外发布。）
 ; ============================================================================
 
 #define MyAppName "俊达萌立绘编辑器"
@@ -145,7 +146,7 @@ en.InstallWebView2=Microsoft Edge WebView2 Runtime (required by the app)
 en.InstallDotNet=.NET Framework 4.7.2 (required by the app)
 en.MissingRuntime=WebView2 Runtime is not installed on this machine.%n%nThe installer did not find a bundled copy, so it cannot install it for you. After finishing, please install "Microsoft Edge WebView2 Runtime" from Microsoft's download page, otherwise the app will not start.%n%nContinue anyway?
 en.MissingDotNet=.NET Framework 4.7.2 or newer was not found.%n%nThe app needs it. No bundled installer was found either, so please install it manually and run this setup again.%n%nContinue anyway?
-en.ProgramFilesWarn=The app hosts its UI in WebView2, and WebView2 creates its user data folder next to the executable on first start. A normal user cannot write there under Program Files, so the app would fail to launch. Please keep the default folder under your user directory.
+en.ProgramFilesWarn=The app hosts its UI in WebView2, and WebView2 creates its user data folder next to the executable on first start. A normal user cannot write there under Program Files, so the app may fail to launch.%n%nInstall here anyway? (Recommended: keep the default folder under your user directory.)
 en.WelcomeTitle=Welcome to the {#MyAppNameEn} Setup Wizard
 en.WelcomeDesc=Version {#MyAppVersion}. This installs {#MyAppNameEn} into your own user folder, so no administrator rights are needed. The app runs on WebView2 Runtime and .NET Framework 4.7.2 or newer.%n%nClick Next to continue.
 
@@ -155,7 +156,7 @@ ja.InstallWebView2=Microsoft Edge WebView2 ランタイム（必須）
 ja.InstallDotNet=.NET Framework 4.7.2（必須）
 ja.MissingRuntime=この PC には WebView2 ランタイムが入っていません。%n%n同梱のインストーラーも見つからないため、こちらでは導入できません。インストール完了後、Microsoft の配布ページから「Microsoft Edge WebView2 Runtime」を導入してください。導入しないとアプリは起動しません。%n%nこのまま続行しますか？
 ja.MissingDotNet=.NET Framework 4.7.2 以上が見つかりません。%n%nアプリの実行に必要です。同梱のインストーラーも無いため、手動で導入してから再度セットアップを実行してください。%n%nこのまま続行しますか？
-ja.ProgramFilesWarn=アプリは UI を WebView2 で表示しており、WebView2 は初回起動時に実行ファイルの隣へユーザーデータフォルダーを作ります。Program Files 以下では一般ユーザーに書き込み権限がなく、起動に失敗します。既定のユーザーフォルダーのままにしてください。
+ja.ProgramFilesWarn=アプリは UI を WebView2 で表示しており、WebView2 は初回起動時に実行ファイルの隣へユーザーデータフォルダーを作ります。Program Files 以下では一般ユーザーに書き込み権限がなく、起動に失敗する可能性があります。%n%nこのままここへインストールしますか？（推奨：既定のユーザーフォルダーのまま）
 ja.WelcomeTitle={#MyAppName} セットアップウィザードへようこそ
 ja.WelcomeDesc=バージョン {#MyAppVersion}。ユーザー自身のフォルダーにインストールするため、管理者権限は不要です。実行には WebView2 ランタイムと .NET Framework 4.7.2 以上が必要です。%n%n「次へ」で続行します。
 
@@ -166,7 +167,7 @@ zhcn.InstallWebView2=Microsoft Edge WebView2 运行时（程序必须依赖）
 zhcn.InstallDotNet=.NET Framework 4.7.2（程序必须依赖）
 zhcn.MissingRuntime=这台机器上没装 WebView2 运行时。%n%n安装包里也没有附带安装器，所以没法替你装上。装完之后请到微软官方页面下载「Microsoft Edge WebView2 Runtime」安装，否则程序打不开。%n%n仍然继续吗？
 zhcn.MissingDotNet=没检测到 .NET Framework 4.7.2 或更高版本。%n%n程序需要它才能跑，安装包里也没附带离线安装器。请先手动装好 .NET Framework 4.7.2，再重新运行这个安装包。%n%n仍然继续吗？
-zhcn.ProgramFilesWarn=程序的界面跑在 WebView2 里，而 WebView2 首次启动会在 exe 旁边建用户数据目录。装到 Program Files 下普通用户没有写权限，程序会启动失败。请把安装路径留在默认的用户目录里。
+zhcn.ProgramFilesWarn=程序的界面跑在 WebView2 里，而 WebView2 首次启动会在 exe 旁边建用户数据目录。装到 Program Files 下普通用户没有写权限，程序可能起不来。%n%n仍然装到这里吗？（建议留在默认的用户目录）
 zhcn.WelcomeTitle=欢迎安装{#MyAppName}
 zhcn.WelcomeDesc=版本 {#MyAppVersion}。会装到你自己的用户目录里，不需要管理员权限。程序运行需要 WebView2 运行时和 .NET Framework 4.7.2 或更高版本。%n%n点「下一步」继续。
 #endif
@@ -282,7 +283,8 @@ begin
   end;
 end;
 
-{ ---------- 兜一层：装到 Program Files 会让 WebView2 建不出用户数据目录 ---------- }
+(* 选到 Program Files 时警告一次：那里普通用户写不进 WebView2 的用户数据目录，
+   程序很可能起不来。但只警告、不硬拦——点「是」照样装，点「否」回目录页重选。 *)
 
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
@@ -291,8 +293,8 @@ begin
   begin
     if Pos(ExpandConstant('{commonpf}'), WizardForm.DirEdit.Text) = 1 then
     begin
-      MsgBox(ExpandConstant('{cm:ProgramFilesWarn}'), mbError, MB_OK);
-      Result := False;
+      if MsgBox(ExpandConstant('{cm:ProgramFilesWarn}'), mbConfirmation, MB_YESNO) = IDNO then
+        Result := False;
     end;
   end;
 end;
