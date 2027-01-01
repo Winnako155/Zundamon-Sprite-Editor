@@ -1,26 +1,20 @@
 name: i18n check
 
 # 只在多语言相关文件变动时跑：词表校验（秒级）+ 三语渲染冒烟（要装 Chromium）
+# paths 直接放整个 web 目录：词条来源散在 index.html / lipSync.js / res/js/*.js 里，
+# 只盯几个文件名会漏掉它们，改动不触发检查就等于没有门禁
 on:
   push:
     paths:
       - "tools/**"
-      - "android(HbuilderX)/lipI18n.js"
-      - "android(HbuilderX)/style.css"
-      - "android(HbuilderX)/decideView.js"
-      - "desktop(wpf)/zunzunWebView2/zunzun/lipI18n.js"
-      - "desktop(wpf)/zunzunWebView2/zunzun/style.css"
-      - "desktop(wpf)/zunzunWebView2/zunzun/decideView.js"
+      - "android(HbuilderX)/**"
+      - "desktop(wpf)/zunzunWebView2/zunzun/**"
       - ".github/workflows/i18n-check.yml"
   pull_request:
     paths:
       - "tools/**"
-      - "android(HbuilderX)/lipI18n.js"
-      - "android(HbuilderX)/style.css"
-      - "android(HbuilderX)/decideView.js"
-      - "desktop(wpf)/zunzunWebView2/zunzun/lipI18n.js"
-      - "desktop(wpf)/zunzunWebView2/zunzun/style.css"
-      - "desktop(wpf)/zunzunWebView2/zunzun/decideView.js"
+      - "android(HbuilderX)/**"
+      - "desktop(wpf)/zunzunWebView2/zunzun/**"
       - ".github/workflows/i18n-check.yml"
   workflow_dispatch:
 
@@ -30,9 +24,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v4
         with:
           node-version: 20
 
@@ -46,9 +40,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm

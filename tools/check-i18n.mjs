@@ -192,6 +192,40 @@ if (dual.length) {
   warn.push("界面词与数据词同名（靠 lipI18n 的 data-i18n-skip 跳过数据区，勿删词条）：" + dual.map((k) => JSON.stringify(k)).join(", "));
 }
 
+// ---------- 覆盖率：界面源码里还有哪些中文串没进词表 ----------
+// 只做「提醒」不拦门禁：这些串里混着大量数据（分组名、元素名），没法自动判定该不该翻，
+// 但至少让新增文案的时候能一眼看到「这句还没词条」。
+const covered = new Set(allKeys);
+for (const w of [...covered]) covered.add(w.trim());
+const leftover = new Map();
+const DLG = path.join(ROOT, "desktop(wpf)/zunzunWebView2/zunzun/");
+const uiFiles = [
+  path.join(DLG, "index.html"),
+  path.join(DLG, "lipSync.js"),
+  path.join(DLG, "res/js/zse-mutex-editor.js"),
+  path.join(DLG, "res/js/zse-sprite-adjust.js"),
+  path.join(DLG, "res/js/zse-sprite-manager.js"),
+  path.join(DLG, "res/js/zse-custom-sprite.js"),
+];
+const CJK_RUN = /[\u4e00-\u9fff][^"'`<>{}()\[\]\n]{1,}[\u4e00-\u9fff]/g;
+for (const abs of uiFiles) {
+  if (!fs.existsSync(abs)) continue;
+  const txt = fs.readFileSync(abs, "utf8");
+  for (const m of txt.matchAll(CJK_RUN)) {
+    const v = m[0].trim();
+    if (v.length < 4 || covered.has(v)) continue;
+    if (!leftover.has(v)) leftover.set(v, path.relative(ROOT, abs));
+  }
+}
+if (leftover.size) {
+  warn.push(`界面源码里还有 ${leftover.size} 条中文串没有词条（数据文本居多，新增界面文案时请顺手补）`);
+  let n = 0;
+  for (const [v, file] of leftover) {
+    if (n++ >= 12) break;
+    note(`  · ${JSON.stringify(v.slice(0, 40))}  ${file}`);
+  }
+}
+
 // ---------- 输出 ----------
 note("");
 if (warn.length) {

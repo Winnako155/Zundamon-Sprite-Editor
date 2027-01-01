@@ -2,6 +2,7 @@
 // 检查「界面文案翻了」+「立绘数据没被翻」+「标题、语言面板、切换确认」是否正常。
 // 用法：node tools/i18n-smoke.mjs
 // 依赖：cli/node_modules 里的 playwright（CI 里已随 cli 一起装），Chromium 走 PLAYWRIGHT_BROWSERS_PATH。
+// 本机已经装过 Chromium 但 Playwright 找不到时，用 ZSE_CHROME=/path/to/chrome 直接指过去。
 // 退出码 0 = 全过，1 = 有不通过项（CI 直接拿它当门禁）
 
 import fs from "node:fs";
@@ -48,7 +49,10 @@ const CASES = [
 
 const server = await serve();
 const base = "http://127.0.0.1:" + server.address().port + "/?lang=";
-const browser = await chromium.launch();
+// CI 里靠 npx playwright install 装好的那份；本机可以先 ZSE_CHROME 指定一个现成的
+const browser = await chromium.launch(
+  process.env.ZSE_CHROME ? { executablePath: process.env.ZSE_CHROME } : {}
+);
 
 for (const c of CASES) {
   console.log("[" + c.lang + "]");

@@ -1728,7 +1728,7 @@
         "切换语言": "言語を切り替え",
         "界面语言说明": "言語メニューの説明",
         "互斥逻辑 / 蓝图 / 立绘调整里还有没保存的修改，切换语言会重新载入页面，这些修改会丢掉。\n确定要切换吗？": "排他ロジック・ブループリント・立ち絵調整に保存していない変更があります。言語を切り替えるとページを再読み込みするため、その変更は失われます。\n切り替えますか？",
-        "第一次打开会按系统语言自动选择：繁体中文用简体中文界面，其它中文用简体中文，日语用日语，其余语言回退英文。\n在这里可以随时手动改；切换语言会重新载入页面。": "初回起動時はシステム言語に従います（繁体字中国語は簡体字中国語の画面、その他の中国語も簡体字中国語、日本語は日本語、それ以外は英語）。\\nここでいつでも変更できます。言語を切り替えるとページを再読み込みします。",
+        "第一次打开会按系统语言自动选择：繁体中文用简体中文界面，其它中文用简体中文，日语用日语，其余语言回退英文。\n在这里可以随时手动改；切换语言会重新载入页面。": "初回起動時はシステム言語に従います（繁体字中国語は簡体字中国語の画面、その他の中国語も簡体字中国語、日本語は日本語、それ以外は英語）。\nここでいつでも変更できます。言語を切り替えるとページを再読み込みします。",
     };
 
     // 两套译文按「中文原文」合并成一张表：缺哪边就缺哪边，查不到就用中文兜底
@@ -1751,9 +1751,14 @@
     // 插值句走正则：拼接出来的文案没法精确匹配，"正在保存 36%" 这类只能这么接
     var RULES = [
         [/^正在保存 (\d+)%$/, "Saving $1%", "保存中 $1%"],
+        [/^正在录制\.\.\. ([\d.]+) \/ ([\d.]+) 秒$/, "Recording... $1 / $2s", "録画中... $1 / $2 秒"],
+        [/^正在准备下载：(.+)$/, "Preparing download: $1", "ダウンロードの準備中：$1"],
+        [/^下载已开始：(.+)$/, "Download started: $1", "ダウンロードを開始しました：$1"],
         [/^正在转换数据 (\d+)%$/, "Converting data $1%", "データ変換中 $1%"],
         [/^正在写入 (\d+)%$/, "Writing $1%", "書き込み中 $1%"],
         [/^区间 (\d+)$/, "Section $1", "区間 $1"],
+        [/^区间 (\d+) · ([\d.]+)s$/, "Section $1 · $2s", "区間 $1 · $2s"],
+        [/^分界位置 ([\d.]+)s（区间 (\d+) \/ 区间 (\d+)）$/, "Boundary at $1s (sections $2 / $3)", "境界位置 $1 秒（区間 $2 / 区間 $3）"],
         [/^共 (\d+) 个区间$/, "$1 sections", "全 $1 区間"],
         [/^MP4 导出完成（(\d+) 帧 \/ ([\d.]+) 秒 \/ (\d+x\d+)）$/, "MP4 exported ($1 frames / $2s / $3)", "MP4書き出し完了（$1 フレーム / $2 秒 / $3）"],
         [/^MP4 已生成（(\d+) 帧，用时 ([\d.]+) 秒，约 ([\d.]+)× 实时），正在保存\.\.\.$/, "MP4 ready ($1 frames, $2s, about $3x realtime), saving...", "MP4を作成しました（$1 フレーム、$2 秒、約 $3 倍速）、保存中..."],
@@ -1791,6 +1796,36 @@
 
     // ---------------- 查表 ----------------
 
+    // 词表里有一批「前缀词条」：「已就绪：」「正在分析口型...（」「下载已开始：」这种，
+    // 后面还要拼文件名 / 进度。整串精确匹配永远对不上（lipSetStatus("已就绪：" + x)），
+    // 所以单独挑出来做前缀匹配：前缀查表翻掉，尾巴原样留下（尾巴是数字/文件名这类数据）。
+    var PREFIX_KEYS = (function () {
+        var out = [];
+        for (var k in DICT) {
+            if (!Object.prototype.hasOwnProperty.call(DICT, k)) { continue; }
+            // 只认明显是「半句话」的写法：以冒号、括号、省略号、空格结尾
+            if (!/[：:（(]$|\.\.\.$|\s$/.test(k)) { continue; }
+            if (DICT[k].en == null && DICT[k].ja == null) { continue; }
+            out.push(k);
+        }
+        // 长前缀优先，避免短前缀先把长前缀的短语吃掉
+        out.sort(function (a, b) { return b.length - a.length; });
+        return out;
+    })();
+
+    function lookupPrefix(text) {
+        for (var i = 0; i < PREFIX_KEYS.length; i++) {
+            var k = PREFIX_KEYS[i];
+            if (text.length <= k.length || text.indexOf(k) !== 0) { continue; }
+            var head = DICT[k][lang];
+            if (head == null) { continue; }
+            var rest = text.slice(k.length);
+            var ruledRest = applyRules(rest);
+            return head + (ruledRest != null ? ruledRest : rest);
+        }
+        return null;
+    }
+
 
     function lookup(text) {
         var hit = DICT[text];
@@ -1818,7 +1853,9 @@
         var hit = lookup(s);
         if (hit != null) { return hit; }
         var ruled = applyRules(s);
-        return ruled != null ? ruled : s;
+        if (ruled != null) { return ruled; }
+        var prefixed = lookupPrefix(s);
+        return prefixed != null ? prefixed : s;
     }
 
     var CJK = /[\u4e00-\u9fff]/;
@@ -1827,6 +1864,17 @@
     // 项目里不少数据跟界面文案长得一模一样（分组就叫「嘴巴」「眼睛」，图层叫「缩小」「翻转」），
     // 而这些文字参与逻辑比较（互斥规则里 theTitle.innerText == "眼睛"、ID 对照表、预设码），
     // 一旦被改写，规则、对照表、预设都会跟着坏。所以先把数据区划出来，一律不翻。
+    var SKIP_SEL_ATTR = [
+        "pre", "code", "kbd", "samp",
+        "[contenteditable]", "[contenteditable='true']",
+        "[data-i18n-skip]", "[data-no-i18n]",
+        ".rowList", ".rowList_Item", "p[id^='text_']",
+        ".localSpriteRow_name", ".decideView_item",
+        ".zseMutexIdName", ".zseMutexIdItemName", ".zseMutexIdChipText", ".zseMutexIdItems", ".zseMutexGutter",
+        "#zseAdjustSelectedName", ".zseAdjustNameInput", ".zseAdjustGroupName", ".zseAdjustItemName",
+        ".zseMutexPickItem", ".zseMutexPropSelect"
+    ].join(",");
+
     var SKIP_SEL = [
         "pre", "code", "kbd", "samp", "textarea", "input", "select",
         "[contenteditable]", "[contenteditable='true']",
@@ -1838,14 +1886,29 @@
         ".zseMutexPickItem", ".zseMutexPropSelect"
     ].join(",");
 
-    // 老 WebView 没有 Element.closest 时自己往上找
-    function inSkipZone(el) {
+    // 表单控件只跳「文本」不跳「属性」：<input placeholder="输入文字..."> 里的提示要翻，
+    // <select> 里 <option> 的文字（大(480) / 中(360) / 小(240)）也在词表里，得放过去。
+    var FORM_TAGS = { TEXTAREA: 1, INPUT: 1, SELECT: 1 };
+
+    // 老 WebView 没有 Element.closest 时自己往上找。
+    // forAttr=true 表示这次是翻属性（placeholder / title …），不受表单控件黑名单限制。
+    function inSkipZone(el, forAttr) {
         if (!el || el.nodeType !== 1) { return false; }
-        if (el.closest) { try { return !!el.closest(SKIP_SEL); } catch (e) { /* 选择器不支持就退回手写遍历 */ } }
+        if (forAttr) {
+            // 属性这条路上，表单控件不算跳过区；其余（数据区 / 代码块 / 显式钩子）照跳
+            if (el.closest) {
+                try { if (el.closest(SKIP_SEL_ATTR)) { return true; } } catch (e) { }
+            }
+        } else if (el.closest) {
+            // 文本这条路上表单控件不在 closest 里查（否则 <option> 会被父级 <select> 一起带走），
+            // 交给下面的 tag 遍历逐个判断：控件本身跳过，<option> 的文字放过去
+            try { return !!el.closest(SKIP_SEL_ATTR); } catch (e) { /* 选择器不支持就退回手写遍历 */ }
+        }
+        var allowFormText = !!(el.tagName && el.tagName === "OPTION");
         for (var n = el; n && n.nodeType === 1; n = n.parentNode) {
             var tag = n.tagName || "";
-            if (tag === "PRE" || tag === "CODE" || tag === "TEXTAREA" || tag === "INPUT" || tag === "SELECT" ||
-                tag === "KBD" || tag === "SAMP") { return true; }
+            if (!forAttr && !allowFormText && FORM_TAGS[tag]) { return true; }
+            if (tag === "PRE" || tag === "CODE" || tag === "KBD" || tag === "SAMP") { return true; }
             if (n.isContentEditable) { return true; }
             if (n.getAttribute && (n.getAttribute("data-i18n-skip") != null || n.getAttribute("data-no-i18n") != null)) { return true; }
             var cls = typeof n.className === "string" ? " " + n.className + " " : "";
@@ -1873,7 +1936,7 @@
     function translateElement(el) {
         if (!el || el.nodeType !== 1) { return; }
         if (el.tagName === "SCRIPT" || el.tagName === "STYLE") { return; }
-        if (inSkipZone(el)) { return; }
+        if (inSkipZone(el, true)) { return; }
         for (var i = 0; i < ATTRS.length; i++) {
             var name = ATTRS[i];
             var v = el.getAttribute(name);
@@ -1983,6 +2046,11 @@
 
     // 有没保存的编辑内容时，切语言（会整页重载）先确认一下，别把人写了一半的规则弄丢
     function hasUnsavedWork() {
+        // 朗读模式：音频导进来、区间改过，整页重载就得重来一遍，先问一句
+        try {
+            var lip = window.lipState;
+            if (lip && (lip.audioBuffer || lip.audioUrl)) { return true; }
+        } catch (e) { }
         var mods = [window.zseMutexEditor, window.zseSpriteAdjust, window.zseSpriteManager];
         for (var i = 0; i < mods.length; i++) {
             var m = mods[i];

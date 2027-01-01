@@ -1213,8 +1213,10 @@ body.panelNavCompact #setView{
     max-width: 20rem;
     padding: 1rem 1rem 0.75rem;
     border-radius: 14px;
-    background-color: var(--dialog-bg, #fff);
-    color: var(--dialog-text, #222);
+    /* 主题变量兜底：#7 的深色模式会给出 --ui-surface / --ui-text，
+       这一分支上没有它们时退回原来的浅色值 */
+    background-color: var(--ui-surface, #fff);
+    color: var(--ui-text, #222);
     box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25);
     animation: showDialog 0.3s forwards ease;
 }
@@ -1253,7 +1255,7 @@ body.panelNavCompact #setView{
     padding: 0.625rem 0.75rem;
     margin-bottom: 0.5rem;
     border-radius: 10px;
-    border: 1px solid var(--color-primary-border, #ddd);
+    border: 1px solid var(--color-primary-border, var(--ui-border, #ddd));
     background-color: var(--color-primary-light);
     color: var(--color-primary-dark);
     font-size: 0.9375rem;
@@ -1272,10 +1274,10 @@ body.panelNavCompact #setView{
     box-sizing: border-box;
     padding: 0.5rem 0.75rem;
     margin-top: 0.125rem;
-    border: 1px solid #ddd;
+    border: 1px solid var(--ui-border, #ddd);
     border-radius: 10px;
-    background-color: #f4f4f4;
-    color: #444;
+    background-color: var(--ui-surface-3, #f4f4f4);
+    color: var(--ui-text-dim, #444);
     font-size: 0.9375rem;
     cursor: pointer;
 }
