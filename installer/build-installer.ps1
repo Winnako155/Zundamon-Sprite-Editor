@@ -152,7 +152,9 @@ if (-not $SkipBuild) {
     if ($LASTEXITCODE -ne 0) { throw " nuget restore 失败（退出码 $LASTEXITCODE）" }
 
     Write-Step "MSBuild 编译 $Configuration"
-    & $msbuild $csprojPath /nologo /v:m /p:Configuration=$Configuration /p:Platform="Any CPU"
+    # 注意：这里必须写 AnyCPU（不带空格）。老式 csproj 里的条件是 '$(Configuration)|$(Platform)' == 'Release|AnyCPU'，
+    # 传 "Any CPU"（解决方案里的显示名）匹配不上，MSBuild 会报 OutputPath 没设置
+    & $msbuild $csprojPath /nologo /v:m /p:Configuration=$Configuration /p:Platform=AnyCPU
     if ($LASTEXITCODE -ne 0) { throw " MSBuild 失败（退出码 $LASTEXITCODE）" }
 }
 
