@@ -1,0 +1,79 @@
+name: Windows installer
+
+# 只在安装包脚本、桌面端工程或本工作流变动时跑。打一次安装包要几分钟，
+# 改立绘素材 / 网页资源不该触发它。
+on:
+  push:
+    branches: [main]
+    paths:
+      - "installer/**"
+      - "desktop(wpf)/**"
+      - ".github/workflows/windows-installer.yml"
+  pull_request:
+    paths:
+      - "installer/**"
+      - "desktop(wpf)/**"
+      - ".github/workflows/windows-installer.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: windows-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: 编译并打包安装包
+    # 用 2022 而不是 windows-latest：.NET Framework 4.7.2 的目标包在新镜像里被裁过，
+    # 工程是 v4.7.2 的老式 csproj，钉住镜像比每次跟着 latest 漂安全
+    runs-on: windows-2022
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 装 Inno Setup
+        # choco 上是 6.x。脚本本身 6 / 7 都能编，这里顺便把 6 那条路径也跑一遍
+        run: choco install innosetup --no-progress -y
+
+      - name: 缓存 NuGet 包
+        uses: actions/cache@v4
+        with:
+          path: desktop(wpf)/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('desktop(wpf)/**/packages.config') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      - name: nuget restore + MSBuild + ISCC
+        shell: pwsh
+        run: ./installer/build-installer.ps1 -Clean
+
+      - name: 校验产出
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem dist/*.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { throw '没生成安装包' }
+          $vi = $exe.VersionInfo
+          $sizeMb = [math]::Round($exe.Length / 1MB, 1)
+          "文件：$($exe.Name)（$sizeMb MB）"
+          "ProductName：$($vi.ProductName)"
+          "ProductVersion：$($vi.ProductVersion)"
+          "CompanyName：$($vi.CompanyName)"
+          if (-not $vi.ProductName) { throw 'VersionInfo 里没有 ProductName，[Setup] 那段可能没生效' }
+          # 32 位安装包：PE 头里的 Machine 应该是 0x014c(i386)
+          $fs = [IO.File]::OpenRead($exe.FullName)
+          $br = New-Object IO.BinaryReader $fs
+          $fs.Position = 0x3c
+          $peOff = $br.ReadInt32()
+          $fs.Position = $peOff + 4
+          $machine = $br.ReadUInt16()
+          $br.Close(); $fs.Close()
+          if ($machine -ne 0x014c) { throw ("安装包不是 32 位：Machine=0x{0:x4}" -f $machine) }
+          'PE Machine = 0x014c(i386)，32 位安装包 OK'
+
+      - name: 上传安装包
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZundamonSpriteEditor-setup
+          path: dist/*.exe
+          if-no-files-found: error
+          retention-days: 7
