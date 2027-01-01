@@ -7,8 +7,6 @@
 // 3. 播放时按 audio.currentTime 查包络，从当前立绘的嘴部图层里挑开口最接近的素材，画到预览画布
 // 4. 导出：逐帧绘制并编码 GIF89a（透明背景）；蓝底 MP4 走离线编码（WebCodecs，见 lipMp4.js），
 //    环境不支持时退回 MediaRecorder 实时录制
-// 5. 自动眨眼（BETA）：用固定种子生成一串眨眼时刻表，播放 / 导出时把眼睛图层换成立绘自带的
-//    「闭眼 / 半闭眼」素材，走「睁眼→半闭→闭眼→半闭→睁眼」的三段过渡
 //
 // 说明：本文件只负责“朗读对口型”模式，其它模式（完整立绘 / 表情包）的逻辑仍在 scrpit.js，
 //       这里尽量复用 rowList 里已经选中的图层数据，不修改原有模式的任何行为。
@@ -30,10 +28,11 @@ var lipState = {
     bobAmp: 50,             // 浮动幅度（0~100，100 约为画布高度的 3%）
     bobFreq: 3,             // 浮动频率（Hz）
     blinkEnabled: false,    // 动画：自动眨眼（BETA，默认关闭，避免改变老工程原有的导出结果）
-    blinkSpeed: 1,          // 眨眼速度倍率（0.5 慢 ~ 2 慢快），间隔与合眼时长一起缩放
-    blinkWindows: [],       // 眨眼时刻表：[{at, dur}]，全部是音频时间（秒）
-    blinkCursor: 0,         // 时刻表游标：预览和导出都是顺序推进，前后挪几格就够
-    eyeSwap: null,          // 当前立绘的眨眼素材：{list, open, half, closed}，没闭眼素材时为 null
+    blinkSpeed: 1,          // 眨眼速度倍率（0.5~2.0，同时缩放间隔与合眼时长）
+    blinkWindows: [],       // 眨眼时刻表：[{at, dur}]，由固定种子生成，预览与导出一致
+    blinkCursor: 0,         // 时刻表游标，避免每帧从头扫
+    blinkSeed: 0,           // 当前种子（重建时刻表时复位）
+    eyeSwap: null,          // 当前立绘可用的眨眼素材：{list, open, half, closed}
     // 片段衔接参数不放在全局：每个区间各自保存开头回弹 / 末尾挤压（见 lipRegionTrans）
     mouthList: null,        // 当前参与驱动的嘴部 rowList
     mouthFrames: [],        // 参与口型的嘴部素材，按高度（近似开口大小）从小到大排序
@@ -888,21 +887,22 @@ function lipCharacterAnchor(drawOps) {
     var minX = Infinity, maxX = -Infinity, bottom = -Infinity;
     for (var i = 0; i < ops.length; i++) {
         var op = ops[i];
-        if (op.type === "eye") {
-            var eyeItem = op.open || op.closed;
-            if (eyeItem) {
-                if (eyeItem.x < minX) { minX = eyeItem.x; }
-                if (eyeItem.x + eyeItem.width > maxX) { maxX = eyeItem.x + eyeItem.width; }
-                if (eyeItem.y + eyeItem.height > bottom) { bottom = eyeItem.y + eyeItem.height; }
-            }
-            continue;
-        }
         if (op.type === "mouth") {
             for (var k = 0; k < lipState.mouthFrames.length; k++) {
                 var f = lipState.mouthFrames[k];
                 if (f.x < minX) { minX = f.x; }
                 if (f.x + f.width > maxX) { maxX = f.x + f.width; }
                 if (f.y + f.height > bottom) { bottom = f.y + f.height; }
+            }
+            continue;
+        }
+        if (op.type === "eye") {
+            // 眨眼槽位按“睁眼（没有就取闭合帧）”的坐标算，三张素材坐标基本一致
+            var eRef = op.open || op.closed;
+            if (eRef) {
+                if (eRef.x < minX) { minX = eRef.x; }
+                if (eRef.x + eRef.width > maxX) { maxX = eRef.x + eRef.width; }
+                if (eRef.y + eRef.height > bottom) { bottom = eRef.y + eRef.height; }
             }
             continue;
         }
@@ -998,6 +998,7 @@ function lipDrawOpImage(ctx, it, img, sx, sy) {
         ctx.globalAlpha = 1;
     }
 }
+
 
 // 预览画布：内部按比例缩小（最长边约 540），逐帧重绘不卡
 function lipDrawPreviewNow(instant) {
