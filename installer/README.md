@@ -49,6 +49,12 @@ msbuild "desktop(wpf)\zunzunWebView2\zunzunWebView2.csproj" /p:Configuration=Rel
 
 **有一步许可协议。** 向导第二页（`wpLicense`）显示仓库根的 `LICENSE`（GPL-3.0 原文），必须选「我接受」才能继续，选「我不接受」直接退出。正文在编译时被压进安装包，不用在 `zunzun.iss` 旁边另放副本；同一份文件还会装成 `%安装目录%\LICENSE.txt`，符合 GPL-3.0 分发二进制时随附协议原文的要求。Inno Setup 只支持一个 `LicenseFile`、不随 `[Languages]` 切语言，所以中英日界面下显示的都是这份英文原文——协议文本本身不做翻译。静默安装（`/SILENT`、`/VERYSILENT`）不显示协议页，这是 Inno 的固定行为。
 
+**向导有自己的图。** 左边那张大图（`WizardImageFile`）和右上角的小徽标（`WizardSmallImageFile`）都在 `installer/assets/` 下，浅色一套、深色一套。尺寸按 Inno 6.6+ 的显示区取（大图 202x386、小图 58x58 @100% DPI），这里按 2 倍出图（404x772 / 116x116），各 DPI 档位由安装程序自己缩，不会糊。
+
+深色那套只在 Inno 6.6 以上生效：`WizardStyle=dynamic` 会跟着 Windows 的深浅色切换，切到深色时 `WizardImageFileDynamicDark` / `WizardSmallImageFileDynamicDark` 覆盖浅色图；6.6 之前的编译器没有这几个指令，用 `#if VER >= EncodeVer(6,6,0)` 兜住，退回 `WizardStyle=modern`。想换风格就改 `installer/assets/make-wizard-images.py`（Python + Pillow，只在生成图时用，编译安装包不需要）重跑一遍。
+
+**欢迎页的文案是改过的。** 默认那句「欢迎使用…安装向导」没说清装到哪、要不要管理员、缺什么运行时，所以用 `CurPageChanged` 把 `WelcomeLabel1/2` 换成三种语言各一段说明（`[CustomMessages]` 里的 `WelcomeTitle` / `WelcomeDesc`）。静默安装不显示这一页。
+
 **运行时检测。** 装之前检查两样：
 
 - **WebView2 Runtime** — 查 `HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-...}`、32 位视图和 `HKCU` 三处的 `pv`

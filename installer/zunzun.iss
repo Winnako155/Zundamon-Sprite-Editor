@@ -76,12 +76,28 @@ PrivilegesRequired=lowest
 MinVersion=6.1sp1
 OutputDir=..\dist
 OutputBaseFilename=ZundamonSpriteEditor-{#MyAppVersion}-setup
+; 安装包自己的图标（exe 图标、任务栏、控制面板里的卸载项都用它）
 SetupIconFile=..\desktop(wpf)\zunzunWebView2\ico_256x256.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}
 Compression=lzma2/max
 SolidCompression=yes
+; ---- 向导外观 ----
+; 左边那张大图：显示区按 Inno 6.6+ 是 202x386（100% DPI），这里给 404x772 的 2 倍图，
+; 各 DPI 由安装程序自己缩，不会糊。图片和脚本一起放在 installer\assets\ 下，
+; 想换风格就改 make-wizard-images.py 重跑一遍。
+WizardImageFile=assets\wizard-light.png
+WizardSmallImageFile=assets\wizard-small-light.png
+#if VER >= EncodeVer(6,6,0)
+; Inno 6.6 起支持深色模式：WizardStyle=dynamic 跟着 Windows 的深浅色走，
+; 系统在深色模式下时，下面两张 DynamicDark 会盖掉上面那两张。
+; 6.6 之前的版本没有这两个指令，所以用条件编译兜住，老版本退回 modern。
+WizardStyle=dynamic
+WizardImageFileDynamicDark=assets\wizard-dark.png
+WizardSmallImageFileDynamicDark=assets\wizard-small-dark.png
+#else
 WizardStyle=modern
+#endif
 CloseApplications=yes
 RestartApplications=no
 AllowNoIcons=yes
@@ -120,6 +136,16 @@ ja.MissingDotNet=.NET Framework 4.7.2 以上が見つかりません。%n%nア�
 en.ProgramFilesWarn=The app keeps the web assets in its own folder and rewrites them when it updates itself. If it is installed under Program Files, that write fails and the built-in updater stops working. Please keep the default folder under your user directory.
 zhcn.ProgramFilesWarn=程序会把自己目录里的网页资源整包替换来实现自更新。装到 Program Files 下就没法写回自己的目录，自更新会一直失败。请把安装路径留在默认的用户目录里。
 ja.ProgramFilesWarn=アプリは自分自身のフォルダー内の資産を書き換えて自動更新します。Program Files 以下に置くと書き込みできず、更新が失敗し続けます。既定のユーザーフォルダーのままにしてください。
+
+; 欢迎页（wpWelcome）的标题和说明：默认那两句只说「欢迎使用…安装向导」，
+; 这里换成能讲清「装到哪、要不要管理员、需要什么运行时」的话（[Code] 里替换）
+en.WelcomeTitle=Welcome to the {#MyAppNameEn} Setup Wizard
+zhcn.WelcomeTitle=欢迎安装{#MyAppName}
+ja.WelcomeTitle={#MyAppName} セットアップウィザードへようこそ
+
+en.WelcomeDesc=Version {#MyAppVersion}. This installs {#MyAppNameEn} into your own user folder, so no administrator rights are needed. The app runs on WebView2 Runtime and .NET Framework 4.7.2 or newer.%n%nClick Next to continue.
+zhcn.WelcomeDesc=版本 {#MyAppVersion}。会装到你自己的用户目录里，不需要管理员权限。程序运行需要 WebView2 运行时和 .NET Framework 4.7.2 或更高版本。%n%n点「下一步」继续。
+ja.WelcomeDesc=バージョン {#MyAppVersion}。ユーザー自身のフォルダーにインストールするため、管理者権限は不要です。実行には WebView2 ランタイムと .NET Framework 4.7.2 以上が必要です。%n%n「次へ」で続行します。
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -243,5 +269,19 @@ begin
       MsgBox(ExpandConstant('{cm:ProgramFilesWarn}'), mbError, MB_OK);
       Result := False;
     end;
+  end;
+end;
+
+{ ---------- 欢迎页文案 ---------- }
+
+{ 默认的欢迎页只有一句套话。这里换成三种语言各一段的说明，讲清楚装到哪、
+  要不要管理员、需要什么运行时，省得用户进到目录页才发现问题。
+  只在交互式向导里有用；静默安装根本不会显示这一页。 }
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if CurPageID = wpWelcome then
+  begin
+    WizardForm.WelcomeLabel1.Caption := ExpandConstant('{cm:WelcomeTitle}');
+    WizardForm.WelcomeLabel2.Caption := ExpandConstant('{cm:WelcomeDesc}');
   end;
 end;
