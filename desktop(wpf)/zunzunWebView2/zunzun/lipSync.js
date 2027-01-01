@@ -37,6 +37,13 @@ var lipState = {
     // 片段衔接参数不放在全局：每个区间各自保存开头回弹 / 末尾挤压（见 lipRegionTrans）
     mouthList: null,        // 当前参与驱动的嘴部 rowList
     mouthFrames: [],        // 参与口型的嘴部素材，按高度（近似开口大小）从小到大排序
+    ustTrack: null,          // UST 乐谱跟踪表（LipUst.buildTrack 的结果）
+    ustName: "",             // 导入的 ust 文件名
+    ustNoteCount: 0,         // 音符数量（状态栏显示）
+    ustTempo: 0,             // 速度（状态栏显示）
+    ustOffset: 0,            // 音频相对乐谱的偏移（毫秒，自动对齐得出）
+    ustEnabled: true,        // 用户开关：关掉就回到纯响度判断
+    ustMouthMap: {},         // 元音 → 嘴部素材
     spriteName: "",         // 上一次刷新时对应的立绘名，用于识别“播放中换立绘”
     regions: [],            // 区间样式：[{id,start,end,actor,ops}]，首尾相接铺满整条播放轨道
     regionSeed: 0,          // 区间 id 自增
@@ -487,6 +494,7 @@ function lipRefreshMouthLists() {
     lipState.mouthFrames = chosen.sort(function (a, b) {
         return (a.height || 0) - (b.height || 0);
     });
+    lipUstResolveMouthMap();
     lipUpdateMouthHint();
 }
 
@@ -587,10 +595,19 @@ function lipRefreshStatic() {
     lipDrawPreviewNow(true);
 }
 
-// 根据张嘴程度挑一帧嘴部素材
-function lipPickMouthFrame(openness) {
+// 根据张嘴程度挑一帧嘴部素材；vowel 由乐谱给出时优先按元音挑
+function lipPickMouthFrame(openness, vowel) {
     var frames = lipState.mouthFrames;
     if (!frames.length) { return null; }
+    var map = lipState.ustMouthMap || {};
+    if (vowel && lipState.ustEnabled && window.LipUst) {
+        if (vowel === "rest" || vowel === "closed" || openness < 0.05) {
+            if (map.closed) { return map.closed; }
+        }
+        else if (map[vowel]) {
+            return map[vowel];
+        }
+    }
     var idx = Math.round(lipClamp(openness, 0, 1) * (frames.length - 1));
     return frames[lipClamp(idx, 0, frames.length - 1)];
 }
@@ -1708,7 +1725,7 @@ function lipDrawScene(ctx, w, h, openness, bgColor, timeSec) {
     for (var i = 0; i < ops.length; i++) {
         var op = ops[i];
         if (op.type === "mouth") {
-            var frame = lipPickMouthFrame(openness);
+            var frame = lipPickMouthFrame(openness, lipVowelAt(timeSec || 0));
             if (!frame) { continue; }
             var mImg = lipImgCache[frame.img];
             if (!mImg) { continue; }
@@ -2845,6 +2862,108 @@ function lipOpennessAt(t) {
 }
 
 // ============================================================
+// 四·补、UST 乐谱驱动口型（BETA）
+// ============================================================
+// 按响度只能知道「张多大」，不知道是「哦」还是「啊」。导入 .ust 之后，
+// 由音符的时值和歌词决定用哪个元音，响度只负责「有没有在唱」。
+// 算法都在 lipUst.js 里（纯计算、两端共用），这里只管接界面。
+
+function lipPickUst() {
+    var el = document.getElementById("input_lipUst");
+    if (el) { el.click(); }
+}
+
+function lipToggleUst(on) {
+    lipState.ustEnabled = !!on;
+    lipUstUpdateStatus();
+    lipDrawPreviewNow(true);
+}
+
+// 读 ust：老工程多是 Shift-JIS，解码交给 lipUst.js 自己判断
+function lipLoadUstFile(file) {
+    if (!window.LipUst) {
+        lipSetStatus("UST 模块没加载（缺少 lipUst.js）");
+        return;
+    }
+    var reader = new FileReader();
+    reader.onload = function () {
+        try {
+            var parsed = window.LipUst.parse(window.LipUst.decode(reader.result));
+            if (!parsed.notes.length) {
+                lipSetStatus("这个 ust 里没读到音符，确认是第一轨吧");
+                return;
+            }
+            lipState.ustTrack = window.LipUst.buildTrack(parsed);
+            lipState.ustNoteCount = parsed.notes.length;
+            lipState.ustTempo = Math.round(parsed.tempo || 0);
+            lipState.ustName = file.name || "未命名.ust";
+            lipState.ustOffset = 0;
+            lipState.ustEnabled = true;
+            var cb = document.getElementById("input_lipUstEnabled");
+            if (cb) { cb.checked = true; }
+            var nameEl = document.getElementById("text_lipUstName");
+            if (nameEl) {
+                nameEl.textContent = lipState.ustName;
+                nameEl.title = lipState.ustName;
+            }
+            lipUstAutoAlign();
+            lipUstResolveMouthMap();
+            lipUstUpdateStatus();
+            lipDrawPreviewNow(true);
+        }
+        catch (e) {
+            lipSetStatus("UST 解析失败：" + (e && e.message ? e.message : e));
+        }
+    };
+    reader.readAsArrayBuffer(file);
+}
+
+// 音频和乐谱都齐了才谈得上对齐；有一头没齐就先按 0 偏移
+function lipUstAutoAlign() {
+    if (!lipState.ustTrack || !lipState.envelope) {
+        lipState.ustOffset = 0;
+        return;
+    }
+    if (!window.LipUst || !window.LipUst.estimateOffset) { return; }
+    lipState.ustOffset = window.LipUst.estimateOffset(
+        lipState.ustTrack, lipState.envelope, lipState.envRate, lipState.duration);
+}
+
+// 在第一次刷新嘴巴列表时把「元音 → 嘴部素材」建好（换立绘会重来一遍）
+function lipUstResolveMouthMap() {
+    lipState.ustMouthMap = {};
+    if (!window.LipUst || !window.LipUst.resolveMouthMap) { return; }
+    var actor = (typeof window.nowActorKey === "string") ? window.nowActorKey : "";
+    var items = (lipState.mouthList && lipState.mouthList.items) || [];
+    if (!items.length) {
+        var lists = lipGetMouthLists();
+        for (var i = 0; i < lists.length && !items.length; i++) {
+            items = lists[i].items || [];
+        }
+    }
+    lipState.ustMouthMap = window.LipUst.resolveMouthMap(actor, items) || {};
+}
+
+// 查询某一时刻该用哪个元音；没导入 ust 或用户关掉时返回 null，回落到按响度
+function lipVowelAt(t) {
+    if (!lipState.ustEnabled || !lipState.ustTrack || !window.LipUst) { return null; }
+    return window.LipUst.vowelAt(lipState.ustTrack, t || 0, lipState.ustOffset);
+}
+
+function lipUstUpdateStatus() {
+    var el = document.getElementById("text_lipUstStatus");
+    if (!el) { return; }
+    var say = (typeof lipT === "function") ? lipT : function (s) { return s; };
+    if (!lipState.ustTrack) {
+        el.textContent = say("未导入乐谱：现在按响度判断口型");
+        return;
+    }
+    var mapped = Object.keys(lipState.ustMouthMap || {}).length;
+    el.textContent = say("乐谱 " + (lipState.ustNoteCount || 0) + " 个音符 / "
+        + (lipState.ustTempo || "-") + " BPM，偏移 " + Math.round(lipState.ustOffset || 0)
+        + " ms，对上 " + mapped + " 个元音素材" + (lipState.ustEnabled ? "" : "（已关闭）"));
+}
+// ============================================================
 // 五、选择音频 / 播放控制
 // ============================================================
 
@@ -2884,6 +3003,8 @@ function lipLoadFile(file) {
         return lipYield().then(function () {
             if (reqId !== lipState.loadReq) { return; }
             lipState.envelope = lipBuildEnvelope(buffer);
+            lipUstAutoAlign();
+            lipUstUpdateStatus();
             if (reqId !== lipState.loadReq) { return; }
             lipState.smooth = 0;
             lipBuildBlinkWindows();   // 时长定了，重排眨眼时刻表
@@ -4155,6 +4276,13 @@ document.getElementById("input_lipAudio").onchange = function () {
     this.value = ""; // 清空，允许重复选择同一个文件
     if (!file) { return; }
     lipLoadFile(file);
+};
+
+document.getElementById("input_lipUst").onchange = function () {
+    var file = this.files && this.files[0];
+    this.value = ""; // 清空，允许重复选择同一个文件
+    if (!file) { return; }
+    lipLoadUstFile(file);
 };
 
 document.getElementById("input_lipProgress").oninput = function () {

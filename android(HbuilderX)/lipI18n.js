@@ -1206,6 +1206,10 @@
         "恢复上次设置": "Restore the last settings",
         "自动保存不含音频，恢复后请重新选择音频。": "Auto-save never includes audio; pick the audio again after restoring.",
         "音频读取失败，项目里不打包音频": "Could not read the audio, saving without it",
+        "导入 UST": "Import UST",
+        "用乐谱定口型": "Drive mouth from the score",
+        "未导入": "Not imported",
+        "未导入乐谱：现在按响度判断口型": "No score imported: mouth follows loudness",
     };
     var DICT_JA = {
         "123云盘": "123クラウド",
@@ -2331,6 +2335,10 @@
         "恢复上次设置": "前回の設定を復元",
         "自动保存不含音频，恢复后请重新选择音频。": "自動保存に音声は含まれません。復元後に音声を選び直してください。",
         "音频读取失败，项目里不打包音频": "音声を読み込めませんでした。同梱せずに保存します",
+        "导入 UST": "UST を読み込む",
+        "用乐谱定口型": "楽譜から口の形を決める",
+        "未导入": "未読み込み",
+        "未导入乐谱：现在按响度判断口型": "楽譜なし：今は音量から口の形を決めています",
     };
 
     // 两套译文按「中文原文」合并成一张表：缺哪边就缺哪边，查不到就用中文兜底
@@ -2460,6 +2468,9 @@
         [/^打开文件系统失败$/, "Could not open the file system", "ファイルシステムを開けませんでした"],
         [/^打开写入流失败$/, "Could not open the write stream", "書き込みストリームを開けませんでした"],
         [/^写盘失败$/, "Failed to write to disk", "ディスクへの書き込みに失敗しました"],
+        // 乐谱驱动（BETA）：状态栏的数字句只能走正则
+        [/^乐谱 (\d+) 个音符 \/ (\d+) BPM，偏移 (-?\d+) ms，对上 (\d+) 个元音素材$/, "Score: $1 notes / $2 BPM, offset $3 ms, $4 vowel assets matched", "楽譜 $1 音符 / $2 BPM、ずれ $3 ms、$4 個の口素材に対応"],
+        [/^乐谱 (\d+) 个音符 \/ (\d+) BPM，偏移 (-?\d+) ms，对上 (\d+) 个元音素材（已关闭）$/, "Score: $1 notes / $2 BPM, offset $3 ms, $4 vowel assets matched (off)", "楽譜 $1 音符 / $2 BPM、ずれ $3 ms、$4 個の口素材に対応（オフ）"],
         // 眨眼（#8）：按像素特征挑出闭眼素材时，提示里会带素材名，只能走正则
         [/^素材名里没有闭眼关键词，按画面特征挑了「(.+)」当闭合帧$/, "No closed-eye keyword in the asset names, so「$1」was picked as the closed frame by pixel features", "素材名に閉じ目の手がかりがないため、画像の特徴から「$1」を閉じフレームとして選びました"],
         [/^正在保存 (\d+)%$/, "Saving $1%", "保存中 $1%"],

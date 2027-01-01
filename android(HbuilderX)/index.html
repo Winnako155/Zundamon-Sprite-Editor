@@ -256,6 +256,16 @@
                 <p id="text_lipAudioName" style="font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">未选择</p>
                 <input type="file" accept="audio/*" id="input_lipAudio" style="display: none;" />
             </div>
+            <div style="display: flex; flex-direction: row; align-items: center; gap: 5px; margin-top: 5px;">
+                <button onclick="lipPickUst()">导入 UST<span style="font-size: 11px; padding: 0 4px; margin-left: 4px; border-radius: 4px; background: var(--color-primary); color: #fff;">BETA</span></button>
+                <p id="text_lipUstName" style="font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">未导入</p>
+                <input type="file" accept=".ust,.txt" id="input_lipUst" style="display: none;" />
+                <label style="font-size: 13px; display: flex; align-items: center; gap: 4px;">
+                    <input type="checkbox" id="input_lipUstEnabled" checked onchange="lipToggleUst(this.checked)" />
+                    用乐谱定口型
+                </label>
+            </div>
+            <p id="text_lipUstStatus" style="margin-top: 3px; font-size: 12px; color: var(--color-primary-dark);">未导入乐谱：现在按响度判断口型</p>
 
             <p id="text_lipStatus" style="margin-top: 5px; font-size: 13px; color: var(--color-primary-dark);">未选择音频</p>
 
@@ -1161,6 +1171,7 @@
 <script src="res/js/zse-settings.js"></script>
 <script src="checkUpdate.js"></script>
 <script src="dialog_mode.js"></script>
+<script src="lipUst.js"></script>
 <script src="lipSync.js"></script>
 <script src="zseProj.js"></script>
 <script src="lipMp4.js"></script>
