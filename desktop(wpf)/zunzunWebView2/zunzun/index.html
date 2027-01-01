@@ -45,7 +45,7 @@
         <p style="color: var(--color-primary-dark); font-size: 15px;">俊达萌立绘编辑器</p>
         <div>
             <button id="button_nowActor" onclick="showDecideView()">当前立绘:???</button>
-            <button id="button_theme" onclick="zseTheme.cycle()" title="主题：跟随系统（点击切换）">◐</button>
+            <button id="button_theme" onclick="window.zseTheme && zseTheme.cycle()" title="主题：跟随系统（点击切换）">◐</button>
             <button id="button_Mode" onclick="showDialogMode('编辑器模式')">模式</button>
             <button id="button_Download" onclick="handleExportButton()">导出</button>
         </div>
