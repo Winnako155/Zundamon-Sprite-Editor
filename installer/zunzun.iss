@@ -1,9 +1,9 @@
 ; ============================================================================
 ;  俊达萌立绘编辑器（桌面端 zunzunWebView2）Windows 安装包
-;  Inno Setup 6 脚本
+;  Inno Setup 脚本，6 和 7 都能编（7 的 32 位 / 64 位版本都行）
 ;
 ;  编译（在 Windows 上）：
-;    "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\zunzun.iss
+;    "C:\Program Files\Inno Setup 7\ISCC.exe" installer\zunzun.iss
 ;  或直接跑 installer\build-installer.ps1（会先 msbuild 编译桌面端，再调 ISCC）
 ;
 ;  关于安装位置：桌面端启动时会检查远端仓库的 zunzun 资源目录，有更新就把
@@ -38,6 +38,13 @@
 
 [Setup]
 ; AppId 一旦发布就不要再改，否则新版本会被当成另一个软件重复安装
+; Inno Setup 7 引入了 SetupArchitecture：设成 x64 会产出 64 位安装包并连带把
+; ArchitecturesInstallIn64BitMode 默认成 x64compatible。这里显式钉成 32 位，
+; 这样用 6 还是 7、用哪个版本来编，产出的安装包行为都一样
+; （程序本体是 AnyCPU 的 .NET Framework，两种安装模式下都能跑）
+#if VER >= EncodeVer(7,0,0)
+SetupArchitecture=x86
+#endif
 AppId={{4F0720FD-0592-4E68-AE33-FC3A1F1461F0}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}

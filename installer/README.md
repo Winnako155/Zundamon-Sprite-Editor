@@ -1,6 +1,8 @@
-# Windows 安装包（Inno Setup）
+# Windows 安装包（Inno Setup 7 / 6）
 
 给桌面端 `desktop(wpf)/zunzunWebView2` 做安装包的脚本。产出单个 `ZundamonSpriteEditor-<版本>-setup.exe`，中英日三语向导，不需要管理员权限。
+
+Inno Setup **7（推荐）或 6** 都能编：7 的 32 位版、64 位版都试过路径，脚本会自动找；安装包里固定是 32 位安装包（`SetupArchitecture=x86`，只在 7 下生效），这样换编译器不改产物行为。
 
 ## 文件
 
@@ -14,7 +16,7 @@
 
 需要三样东西：
 
-1. **Inno Setup 6** — <https://jrsoftware.org/isdl.php>（装 x86 版本，默认路径就是脚本要找的位置）
+1. **Inno Setup 7**（推荐，<https://jrsoftware.org/isdl.php>）或 6 — 装哪个版本、32 位还是 64 位版都行，`build-installer.ps1` 会按卸载登记信息和常见安装目录自己找 ISCC
 2. **Visual Studio 或 Build Tools**（含 MSBuild；项目是 .NET Framework 4.7.2 + WPF）
 3. **nuget.exe** 在 PATH 里。脚本找不到会自动下到 `installer\.tools\nuget.exe`
 
@@ -36,7 +38,7 @@ powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1 -Version 
 ```powershell
 nuget restore "desktop(wpf)\zunzunWebView2.sln"
 msbuild "desktop(wpf)\zunzunWebView2\zunzunWebView2.csproj" /p:Configuration=Release /p:Platform="Any CPU"
-"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\zunzun.iss
+"C:\Program Files\Inno Setup 7\ISCC.exe" installer\zunzun.iss
 ```
 
 > 手动跑 ISCC 时版本号取 `zunzun.iss` 里的默认值（`#define MyAppVersion`），要跟 `AssemblyInfo.cs` 对齐就自己改，或者加 `/DMyAppVersion=1.7.1`。
@@ -67,7 +69,7 @@ msbuild "desktop(wpf)\zunzunWebView2\zunzunWebView2.csproj" /p:Configuration=Rel
 
 ## 已知限制
 
-- 脚本在 Linux 上写的，**没在真机 Windows 上编译验证过**，第一次跑请留意 ISCC 报错。
-- `ChineseSimplified.isl` 是 Inno Setup 6 官方自带的语言文件；如果你的编译器里没有（老版本、精简版），删掉 `[Languages]` 里那一行即可，其余不受影响。
+- 脚本在 Linux 上写的，**没在真机 Windows 上编译验证过**，第一次跑请留意 ISCC 报错。Inno Setup 7 的 64 位编译器默认仍产出 32 位安装包，脚本里又显式钉了 `SetupArchitecture=x86`，所以不必担心编译器版本影响产物。
+- `ChineseSimplified.isl` 是 Inno Setup 官方自带的语言文件（6、7 都带）；如果你的编译器里没有（老版本、精简版），删掉 `[Languages]` 里那一行即可，其余不受影响。
 - 安装包只处理**程序本体**：`zunzun` 网页资源的后续更新靠程序自己的自更新，不通过安装包。
 - 没有签名。Windows SmartScreen 会拦一下「未知发布者」，要消掉得买代码签名证书。

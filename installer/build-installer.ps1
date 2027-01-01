@@ -91,20 +91,40 @@ function Find-ISCC {
     }
     $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
     if ($cmd) { return $cmd.Source }
+
     $candidates = @()
-    if ($pf32) { $candidates += (Join-Path $pf32 'Inno Setup 6\ISCC.exe') }
-    if ($pf32 -and $pf32 -ne ${env:ProgramFiles}) { $candidates += (Join-Path ${env:ProgramFiles} 'Inno Setup 6\ISCC.exe') }
-    # 也认 Inno Setup 的卸载登记信息里记的安装路径
-    foreach ($hive in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1',
-                        'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1',
-                        'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1')) {
-        try {
-            $loc = (Get-ItemProperty -Path $hive -ErrorAction Stop).InstallLocation
-            if ($loc) { $candidates += (Join-Path $loc 'ISCC.exe') }
-        } catch { }
+
+    # 1) 卸载登记里找：Inno Setup 6 / 7 的 32 位版与 64 位版都挂在这里，
+    #    直接按 DisplayName 模糊匹配，省得跟着版本号改注册表键名
+    foreach ($base in @(
+        'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall',
+        'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall',
+        'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall')) {
+        if (-not (Test-Path $base)) { continue }
+        Get-ChildItem $base -ErrorAction SilentlyContinue | ForEach-Object {
+            $entry = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue
+            if ($entry -and $entry.DisplayName -like 'Inno Setup*' -and $entry.InstallLocation) {
+                $candidates += (Join-Path $entry.InstallLocation 'ISCC.exe')
+            }
+        }
     }
-    foreach ($c in $candidates) { if (Test-Path $c) { return $c } }
-    throw ' 找不到 ISCC.exe：请先装 Inno Setup 6（https://jrsoftware.org/isdl.php），或用 -InnoPath 指定'
+
+    # 2) 常见安装目录：7 的 64 位版在 Program Files，32 位版在 Program Files (x86)
+    foreach ($pf in @($pf32, ${env:ProgramFiles})) {
+        if (-not $pf) { continue }
+        foreach ($ver in @('7', '6')) {
+            foreach ($edition in @('', ' (64-bit)')) {
+                $candidates += (Join-Path $pf ("Inno Setup $ver$edition\ISCC.exe"))
+            }
+        }
+    }
+
+    # 7 比 6 新，优先用；同一版本里先找到哪个算哪个
+    $found = $candidates | Where-Object { Test-Path $_ } | Select-Object -Unique
+    if ($found) {
+        return ($found | Sort-Object -Property @{ Expression = { if ($_ -match 'Inno Setup 7') { 0 } else { 1 } } } | Select-Object -First 1)
+    }
+    throw ' 找不到 ISCC.exe：请先装 Inno Setup（7 或 6 都行，https://jrsoftware.org/isdl.php），或用 -InnoPath 指定'
 }
 
 function Get-AppVersion {
