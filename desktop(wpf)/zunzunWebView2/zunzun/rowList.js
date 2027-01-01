@@ -68,6 +68,21 @@ function rowList_isMouthList(addTarget){
     if (typeof addTarget.mouthMarked === "boolean") { return addTarget.mouthMarked; }
     return rowList_isMouthId(addTarget.id);
 }
+//老规则：分组 id 以「眼睛 / Eye」开头就当成眼睛分组，给自动眨眼兜底用~
+//眼框 / 眼睛特效 / 自定义眼睛配件不算，把睁闭眼拆成「眼睛（闭合）」的也不算~
+function rowList_isEyeId(id){
+    var text = String(id == null ? "" : id);
+    if (!text) { return false; }
+    if (text.indexOf("眼睛") !== 0 && text.indexOf("Eye") !== 0) { return false; }
+    if (text.indexOf("眶") >= 0 || text.indexOf("特效") >= 0 || text.indexOf("配件") >= 0 || text.indexOf("闭合") >= 0) { return false; }
+    return true;
+}
+//判断是不是眼睛分组：优先认调整页标记的结果（可以标记多组），没有标记时退回老的 id 规则~
+function rowList_isEyeList(addTarget){
+    if (!addTarget) { return false; }
+    if (typeof addTarget.eyeMarked === "boolean") { return addTarget.eyeMarked; }
+    return rowList_isEyeId(addTarget.id);
+}
 function rowList_update(thisItem,addTarget){
     var allowMulti;
     if (typeof zsePreviewMode !== "undefined" && zsePreviewMode) {

@@ -620,8 +620,8 @@ function presetImportOk(){
 
 
 
-// 检测更新：手动点「检测更新」才给加载窗和结果提示；
-// 启动时的自动检查静静跑，没网 / 请求失败 / 限流 / 超时都不打扰用户，只有真的发现新版本才弹窗的说~
+// 检测更新：只有手动点「检测更新」才弹 loading、结果提示或新版本弹窗；
+// 启动时的自动检查彻底静默，新版本 / 已是最新 / 请求失败都只记日志，不打扰用户的说~
 function checkUpdate(manual){
     // 预览 iframe 只用来试看立绘，完全跳过更新检测，不弹任何更新提示~
     if (typeof zsePreviewMode !== "undefined" && zsePreviewMode) { return; }
@@ -642,21 +642,19 @@ function checkUpdate(manual){
     checkGitHubVersion(OWNER, REPO, nowBuild).then(function(result){
         console.log(result && result.message);
         closeLoading();
-        // 拉不到 GitHub 数据：自动检查静默失败，手动检查给个明确提示，别让人干等~
+        // 自动检查到这里就够了：结果只留在控制台，弹窗和提示统统不给，免得启动就糊用户一脸~
+        if (!isManual) { return; }
+        // 拉不到 GitHub 数据：手动检查给个明确提示，别让人干等~
         if (!result || result.isUpToDate === null || result.isUpToDate === undefined) {
-            if (isManual) {
-                tip(tr("检测更新失败，请检查网络后重试"), 3000, "#ff6b6b");
-            }
+            tip(tr("检测更新失败，请检查网络后重试"), 3000, "#ff6b6b");
             return;
         }
         if (result.isUpToDate === false) {
             showDialogUpdate(result);
             return;
         }
-        // 已是最新版本：只有手动检查才提示，自动检查不打扰~
-        if (isManual) {
-            tip(tr(result.latestVersion ? "当前已是最新版本" : "该项目尚未发布任何版本或标签"));
-        }
+        // 已是最新版本：手动检查才提示一下~
+        tip(tr(result.latestVersion ? "当前已是最新版本" : "该项目尚未发布任何版本或标签"));
     }).catch(function(err){
         console.error("检测更新出错:", err);
         closeLoading();

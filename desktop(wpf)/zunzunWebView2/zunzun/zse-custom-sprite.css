@@ -308,6 +308,31 @@
     white-space: nowrap;
     color: var(--color-primary-dark);
 }
+/* 眼睛分组里的「闭眼元素」选择行：按钮还是复用 .zseAdjustBtn，这里只排一下行内布局~ */
+.zseAdjustEyeRow{
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+.zseAdjustEyeLabel{
+    flex-shrink: 0;
+    font-size: 12px;
+    line-height: 1;
+    white-space: nowrap;
+    color: var(--color-primary-dark);
+}
+.zseAdjustEyePickBtn{
+    min-width: 0;
+    max-width: 100%;
+    padding: 3px 10px;
+    font-size: 12px;
+    line-height: 1.35;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
 /* 图标按钮：元素左右移、分组上下移、删除分组、移动到其他分组全用同一套 ico 样式 */
 .zseAdjustIconBtn{
     width: 28px;

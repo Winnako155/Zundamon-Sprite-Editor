@@ -32,7 +32,8 @@ var lipState = {
     blinkWindows: [],       // 眨眼时刻表：[{at, dur}]，由固定种子生成，预览与导出一致
     blinkCursor: 0,         // 时刻表游标，避免每帧从头扫
     blinkSeed: 0,           // 当前种子（重建时刻表时复位）
-    eyeSwap: null,          // 当前立绘可用的眨眼素材：{list, open, half, closed}
+    eyeSwaps: [],           // 当前立绘可用的眨眼素材组（左右眼分开时可能有多个）：[{list, open, half, closed}]
+    eyeSwap: null,          // 第一组眨眼素材的引用，提示文案和旧逻辑兜底用
     // 片段衔接参数不放在全局：每个区间各自保存开头回弹 / 末尾挤压（见 lipRegionTrans）
     mouthList: null,        // 当前参与驱动的嘴部 rowList
     mouthFrames: [],        // 参与口型的嘴部素材，按高度（近似开口大小）从小到大排序
@@ -347,6 +348,26 @@ function lipGetMouthLists() {
     return fallback;
 }
 
+// 找出所有“眼睛”rowList：优先认调整页标记的眼睛分组（可以标记多组，左右眼分开也能各眨各的），
+// 老立绘 / 旧记录没有标记信息时再退回原来的列表名推断（眼睛 / Eye 开头，排除眼框和特效）~
+function lipGetEyeLists() {
+    var marked = [];
+    var fallback = [];
+    var hasMarkInfo = false;
+    for (var i = 0; i < allRowLists.length; i++) {
+        var list = allRowLists[i];
+        if (!list || !list.id) { continue; }
+        if (list.eyeMarked === true) { marked.push(list); }
+        if (typeof list.eyeMarked === "boolean") { hasMarkInfo = true; }
+        var isDefaultEye = (typeof rowList_isEyeId === "function") ? rowList_isEyeId(list.id) : lipIsEyeList(list);
+        if (isDefaultEye) { fallback.push(list); }
+    }
+    if (marked.length) { return marked; }
+    // 结构里已经有明确标记（全部为 false）说明用户在调整页取消了眼睛标记，不再按名字硬认~
+    if (hasMarkInfo) { return []; }
+    return fallback;
+}
+
 // 把嘴巴 rowList 切成可多选；第一次进入时记下原来的多选状态和勾选项，离开时还原，
 // 这样不会影响完整立绘 / 表情包模式里嘴巴只能单选的行为
 function lipEnableMouthMultiSelect() {
@@ -483,7 +504,10 @@ function lipLoadImage(src) {
 function lipRefreshStatic() {
     var version = ++lipState.staticVersion;
     var mouthSet = lipGetMouthLists();
-    lipState.eyeSwap = lipFindEyeSwap();   // 换立绘 / 改选眼睛后重新找眨眼素材
+    // 换立绘 / 改选眼睛后重新找眨眼素材；左右眼分开的立绘可能同时有好几组~
+    var eyeSwaps = lipFindEyeSwaps();
+    lipState.eyeSwaps = eyeSwaps;
+    lipState.eyeSwap = eyeSwaps[0] || null;
     var ops = [];
     for (var li = allRowLists.length - 1; li >= 0; li--) {
         var list = allRowLists[li];
@@ -495,9 +519,13 @@ function lipRefreshStatic() {
             if (list === lipState.mouthList) { ops.push({ type: "mouth" }); }
             continue;
         }
-        // 眨眼的那套眼睛也留槽位：位置照旧，画哪张由时间决定
-        if (lipState.eyeSwap && list === lipState.eyeSwap.list) {
-            var eyeOp = lipEyeSlotOp(lipState.eyeSwap);
+        // 眨眼的那几套眼睛都留槽位：位置照旧，画哪张由时间决定
+        var eyeSwapForList = null;
+        for (var es = 0; es < eyeSwaps.length; es++) {
+            if (eyeSwaps[es].list === list) { eyeSwapForList = eyeSwaps[es]; break; }
+        }
+        if (eyeSwapForList) {
+            var eyeOp = lipEyeSlotOp(eyeSwapForList);
             if (eyeOp) { ops.push(eyeOp); }
             continue;
         }
@@ -611,45 +639,94 @@ function lipPickEyeByPattern(list, ref, pats, excludePats) {
     return best;
 }
 
-// 当前立绘能不能眨眼：找到一条眼睛列表，里面有恰好一张选中的睁眼素材 + 一张闭眼素材
-function lipFindEyeSwap() {
-    var mouthSet = lipGetMouthLists();
-    var fallback = null;
-    for (var i = 0; i < allRowLists.length; i++) {
-        var list = allRowLists[i];
-        if (!list || !list.items || !list.items.length) { continue; }
-        if (mouthSet.indexOf(list) >= 0) { continue; }
-        if (!lipIsEyeList(list)) { continue; }
+// 调整页给这组指定的闭眼元素：同一个列表里只认第一个带 closedEyeMarked 的素材~
+function lipPickMarkedClosedEye(list) {
+    var items = (list && list.items) || [];
+    for (var i = 0; i < items.length; i++) {
+        var it = items[i];
+        if (!it || !it.closedEyeMarked || !it.img) { continue; }
+        return it;
+    }
+    return null;
+}
 
-        var selected = list.items.filter(function (it) { return it && it.isSelected; });
-        // 两种起点都可以眨眼：
-        // - 勾了一张睁眼素材：眨眼时换成闭眼，回来再换回这张；
-        // - 一张都没勾（不少立绘的睁眼是画在脸上的，眼睛列表只放表情覆盖层）：眨眼时叠一张闭眼上去，结束就撤掉。
-        if (selected.length > 1) { continue; }
-        var open = selected.length === 1 ? selected[0] : null;
-        if (open && !open.img) { continue; }
-        // 用户本来选的就是闭眼/半闭眼：没有“睁眼”可以换回来，直接不眨眼
-        if (open && lipMatchAny(lipItemText(open), lipEyeShutPats)) { continue; }
-        if (open && lipMatchAny(lipItemText(open), lipEyeSquintPats)) { continue; }
+// 在一组眼睛素材里找眨眼方案：有调整页指定的闭眼元素就用它，没有就按素材名 / 画面特征推断~
+function lipFindEyeSwapInList(list, useUserMark) {
+    var selected = list.items.filter(function (it) { return it && it.isSelected; });
+    // 两种起点都可以眨眼：
+    // - 勾了一张睁眼素材：眨眼时换成闭眼，回来再换回这张；
+    // - 一张都没勾（不少立绘的睁眼是画在脸上的，眼睛列表只放表情覆盖层）：眨眼时叠一张闭眼上去，结束就撤掉。
+    if (selected.length > 1) { return null; }
+    var open = selected.length === 1 ? selected[0] : null;
+    if (open && !open.img) { return null; }
+    // 用户本来选的就是闭眼/半闭眼：没有“睁眼”可以换回来，直接不眨眼
+    if (open && lipMatchAny(lipItemText(open), lipEyeShutPats)) { return null; }
+    if (open && lipMatchAny(lipItemText(open), lipEyeSquintPats)) { return null; }
 
+    // 调整页标记的闭眼元素优先；和睁眼是同一张就没办法换，直接不眨~
+    var shut = null;
+    var byMark = false;
+    if (useUserMark) {
+        var markedClosed = lipPickMarkedClosedEye(list);
+        if (markedClosed && markedClosed === open) { return null; }
+        if (markedClosed) { shut = markedClosed; byMark = true; }
+    }
+    var byPixel = false;
+    if (!shut) {
         // 先找真闭眼（「半闭」这类不算：眯一下不是眨眼，那几个在下面当中间帧）
-        var shut = lipPickEyeByPattern(list, open, lipEyeShutPats, lipEyeSquintPats);
-        var byPixel = false;
+        shut = lipPickEyeByPattern(list, open, lipEyeShutPats, lipEyeSquintPats);
         if (!shut) {
             // 素材没有语义命名（比如向日葵俊达萌的「眼睛1~25」）时，按像素特征兜底找一条闭合线
             shut = lipPickEyeByPixel(list, open);
             byPixel = !!shut;
-            if (!shut && lipEyePixelBusy(list)) { return null; }  // 还在统计像素，统计完会重新调一次
+            if (!shut && lipEyePixelBusy(list)) { lipEyeFindBusy = true; return null; }  // 还在统计像素，统计完会重新调一次
         }
-        if (!shut) { continue; }
-        // 中间那帧（合眼过程）：优先半闭/半睁，和闭眼是同一张就不要了
-        var half = lipPickEyeByPattern(list, open, [/半闭/, /半閉/, /half/i, /半睁/, /half.?open/i], lipEyeBadPats);
-        if (half === shut) { half = null; }
-        var cand = { list: list, open: open, half: half, closed: shut, approx: false, byPixel: byPixel };
-        if (String(list.id).indexOf("眼睛") === 0) { return cand; }  // 优先「眼睛」开头的列表
+    }
+    if (!shut) { return null; }
+    // 中间那帧（合眼过程）：优先半闭/半睁，和闭眼 / 睁眼是同一张就不要了
+    var half = lipPickEyeByPattern(list, open, [/半闭/, /半閉/, /half/i, /半睁/, /half.?open/i], lipEyeBadPats);
+    if (half === shut || half === open) { half = null; }
+    return { list: list, open: open, half: half, closed: shut, approx: false, byPixel: byPixel, byMark: byMark };
+}
+
+// 当前立绘能不能眨眼：返回所有可用的眼睛方案。优先认调整页标记的眼睛分组（可多组，左右眼各标各的），
+// 没标记过就延续原来的做法：只挑一组，优先「眼睛」开头的列表~
+var lipEyeFindBusy = false;
+function lipFindEyeSwaps() {
+    lipEyeFindBusy = false;
+    var mouthSet = lipGetMouthLists();
+    var eyeLists = lipGetEyeLists();
+    var hasMarkInfo = false;
+    for (var mi = 0; mi < allRowLists.length; mi++) {
+        var ml = allRowLists[mi];
+        if (ml && typeof ml.eyeMarked === "boolean") { hasMarkInfo = true; break; }
+    }
+    var swaps = [];
+    if (hasMarkInfo) {
+        // 明确标记：每个标记的眼睛分组都单独算一组，左右眼分开的立绘能同时眨~
+        for (var i = 0; i < eyeLists.length; i++) {
+            var markedList = eyeLists[i];
+            if (!markedList || !markedList.items || !markedList.items.length) { continue; }
+            if (mouthSet.indexOf(markedList) >= 0) { continue; }
+            var markedCand = lipFindEyeSwapInList(markedList, true);
+            if (markedCand) { swaps.push(markedCand); }
+        }
+        return swaps;
+    }
+    // 老逻辑兜底：没标记信息时按列表名找，优先「眼睛」开头的列表，其余取第一个能用的
+    var fallback = null;
+    for (var j = 0; j < eyeLists.length; j++) {
+        var list = eyeLists[j];
+        if (!list || !list.items || !list.items.length) { continue; }
+        if (mouthSet.indexOf(list) >= 0) { continue; }
+        if (!lipIsEyeList(list)) { continue; }
+        var cand = lipFindEyeSwapInList(list, false);
+        if (lipEyeFindBusy) { return []; }  // 还在统计像素，统计完会重新调一次
+        if (!cand) { continue; }
+        if (String(list.id).indexOf("眼睛") === 0) { return [cand]; }
         if (!fallback) { fallback = cand; }
     }
-    return fallback;
+    return fallback ? [fallback] : [];
 }
 
 // —— 像素兜底：素材名全是「眼睛1」「Eyes 12」这种，名字里没有任何可判断的语义时，
@@ -811,7 +888,7 @@ function lipBuildBlinkWindows() {
 
 // 当前时刻处于某次眨眼的第几段：返回 -1 表示睁眼，0~1 表示眨眼进度
 function lipBlinkPhaseAt(timeSec) {
-    if (!lipState.blinkEnabled || !lipState.eyeSwap) { return -1; }
+    if (!lipState.blinkEnabled || !lipState.eyeSwaps || !lipState.eyeSwaps.length) { return -1; }
     var ws = lipState.blinkWindows;
     if (!ws || !ws.length) {
         lipBuildBlinkWindows();
@@ -1135,8 +1212,8 @@ function lipFindRegionById(id) {
 // 嘴部不固化：只留一个“嘴部槽位”，区间内继续用当前勾选的口型跟音频自动切换。
 function lipCaptureRegionOps() {
     var mouthSet = lipGetMouthLists();
-    // 眨眼素材按“抓取这一刻的勾选”算，所以每个区间带着自己那套睁眼/半闭/闭眼
-    var eyeSwap = lipFindEyeSwap();
+    // 眨眼素材按“抓取这一刻的勾选”算，所以每个区间带着自己那几套睁眼/半闭/闭眼
+    var eyeSwaps = lipFindEyeSwaps();
     var ops = [];
     for (var li = allRowLists.length - 1; li >= 0; li--) {
         var list = allRowLists[li];
@@ -1145,8 +1222,12 @@ function lipCaptureRegionOps() {
             if (list === lipState.mouthList) { ops.push({ type: "mouth" }); }
             continue;
         }
-        if (eyeSwap && list === eyeSwap.list) {
-            var eyeOp = lipEyeSlotOp(eyeSwap);
+        var eyeSwapForList = null;
+        for (var es = 0; es < eyeSwaps.length; es++) {
+            if (eyeSwaps[es].list === list) { eyeSwapForList = eyeSwaps[es]; break; }
+        }
+        if (eyeSwapForList) {
+            var eyeOp = lipEyeSlotOp(eyeSwapForList);
             if (eyeOp) { ops.push(eyeOp); }
             continue;
         }
@@ -2338,17 +2419,44 @@ function lipDrawExportFrame(t) {
 // 六、导出 GIF（GIF89a + LZW，透明背景）
 // ============================================================
 
-// 下载 Blob：浏览器直接触发下载；HBuilder 打包环境额外写一份到 _downloads
-function lipDownloadBlob(blob, filename) {
+// 下载 Blob：HBuilder 打包环境走和立绘 PNG 一样的通道（写入文件后存相册）；
+// 普通浏览器才用 <a download>，因为安卓 WebView 里它是无效的。
+// onDone / onFail 是保存结果回调：真存好了才报完成，失败也要把原因带回去，
+// 别让导出面板一直停在「保存中」或者提前亮出「完成」的说~
+function lipDownloadBlob(blob, filename, onDone, onFail) {
+    var hasPlus = typeof plus !== "undefined" && !!plus.io;
+    console.log("[lipExport] 保存入口：filename=" + filename
+        + "，大小=" + (blob ? blob.size : "?") + " 字节"
+        + "，type=" + (blob ? blob.type : "?")
+        + "，plus.io=" + hasPlus
+        + "，plus.android=" + (typeof plus !== "undefined" && !!plus.android)
+        + "，plus.gallery=" + (typeof plus !== "undefined" && !!plus.gallery));
+    if (hasPlus) {
+        lipSaveBlobToAlbum(blob, filename, onDone, onFail);
+        return;
+    }
+
     // 桌面浏览器下载拿不到真实写入进度，保存阶段先推到 20%，点下下载再补满
     lipShowSaveProgress("保存中");
     lipSetSaveProgress(20);
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
+    var url = "";
+    var a = null;
+    try {
+        url = URL.createObjectURL(blob);
+        a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+    } catch (e) {
+        // 连下载都没点起来就别装作成功，收拾干净后把原因交给调用方
+        if (url) { try { URL.revokeObjectURL(url); } catch (e2) { } }
+        if (a && a.remove) { try { a.remove(); } catch (e3) { } }
+        lipHideSaveProgress();
+        console.error("下载失败", e);
+        if (typeof onFail === "function") { onFail(lipErrText(e)); }
+        return;
+    }
     lipSetSaveProgress(100);
     lipSetExportStatus("下载已开始：" + filename);
     lipHideExportProgressLater(800);
@@ -2356,24 +2464,7 @@ function lipDownloadBlob(blob, filename) {
         URL.revokeObjectURL(url);
         a.remove();
     }, 10000);
-
-    if (typeof plus !== "undefined" && plus.io) {
-        try {
-            plus.io.requestFileSystem(plus.io.PRIVATE_DOC, function (fs) {
-                fs.root.getDirectory("_downloads", { create: true }, function (dir) {
-                    dir.getFile(filename, { create: true }, function (entry) {
-                        entry.createWriter(function (writer) {
-                            writer.onwrite = function () { tip("已保存到 _downloads/" + filename, 3000); };
-                            writer.onerror = function (err) { console.error("写入失败", err); };
-                            writer.write(blob);
-                        }, function (err) { console.error("createWriter 失败", err); });
-                    }, function (err) { console.error("getFile 失败", err); });
-                }, function (err) { console.error("getDirectory 失败", err); });
-            }, function (err) { console.error("requestFileSystem 失败", err); });
-        } catch (e) {
-            console.warn("plus 保存失败", e);
-        }
-    }
+    if (typeof onDone === "function") { onDone(); }
 }
 
 // 策略 3：Java 端流式解码，不经过 JS 的 byte[]。
@@ -2558,6 +2649,226 @@ function lipWriteBase64ByStream(base64, absPath, dir, tempName, expectedSize, ca
     }
 }
 
+// 生成不重名的文件名：加时间戳，避免覆盖上一次导出的说~
+function lipUniqueFileName(filename) {
+    var dot = filename.lastIndexOf(".");
+    var base = dot > 0 ? filename.slice(0, dot) : filename;
+    var ext = dot > 0 ? filename.slice(dot) : "";
+    var d = new Date();
+    function pad(n, len) {
+        var s = String(n);
+        while (s.length < (len || 2)) { s = "0" + s; }
+        return s;
+    }
+    var stamp = d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate())
+        + "_" + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds())
+        + pad(d.getMilliseconds(), 3);
+    return base + "_" + stamp + ext;
+}
+
+// 统一的错误文字，方便控制台和提示里看清原因
+function lipErrText(err) {
+    if (!err) { return "未知错误"; }
+    if (typeof err === "string") { return err; }
+    return err.message || err.msg || (err.code != null ? "code=" + err.code : "未知错误");
+}
+
+// Blob 转 base64（去掉 data:xxx;base64, 前缀和所有空白字符）
+function lipBlobToBase64(blob) {
+    return new Promise(function (resolve, reject) {
+        var reader = new FileReader();
+        reader.onload = function () {
+            var s = String(reader.result || "");
+            var comma = s.indexOf(",");
+            if (comma >= 0) { s = s.slice(comma + 1); }
+            s = s.replace(/\s+/g, "");
+            resolve(s);
+        };
+        reader.onerror = function () {
+            reject(reader.error || new Error("FileReader 读取失败"));
+        };
+        reader.readAsDataURL(blob);
+    });
+}
+
+// 用指定的解码函数按 chunkSize 分段写入（按 4 字符对齐），返回 { ok, len, chunks, chunkSize, reason }
+// 这正是当年真机导出成功的写法：android.util.Base64 / 分段 2048 / 分段校验，
+// 别改回“先探测再只写一个分段”的做法——探测只写一小段，不能代表整份写入正确~
+function lipWriteChunksWithDecoder(base64, absPath, chunkSize, decodeFn, expectedSize) {
+    var out = null;
+    try {
+        var FileOutputStream = plus.android.importClass("java.io.FileOutputStream");
+        out = new FileOutputStream(absPath); // 覆盖写：上一次失败留下的内容会被清掉
+        var pos = 0;
+        var chunks = 0;
+        // 同一个 FileOutputStream 连续 write，不 seek：流自身游标会一直向后，等于追加
+        while (pos < base64.length) {
+            var take = Math.min(chunkSize - (chunkSize % 4), base64.length - pos);
+            take -= take % 4; // 保证每段都是完整的 base64 4 字符组
+            if (take <= 0) { take = base64.length - pos; } // 兜底：最后不足 4 字符
+            var chunk = base64.substring(pos, pos + take);
+            var bytes = decodeFn(chunk);
+            if (!bytes) {
+                try { out.close(); } catch (e1) { }
+                return { ok: false, reason: "第 " + (chunks + 1) + " 段 decode 返回 null（分段 " + chunkSize + "）" };
+            }
+            out.write(bytes);
+            chunks++;
+            pos += take;
+        }
+        out.flush();
+        out.close();
+        out = null;
+
+        var len = -1;
+        try {
+            var File = plus.android.importClass("java.io.File");
+            len = new File(absPath).length();
+            if (len !== -1) { len = Number(len); }
+        } catch (e2) {
+            console.warn("[lipExport] 读取写入后文件大小失败：" + lipErrText(e2));
+        }
+        if (len <= 0) {
+            return { ok: false, reason: "写入后文件大小为 " + len + " 字节" };
+        }
+        if (expectedSize > 0 && len !== expectedSize) {
+            return { ok: false, reason: "文件长度不符：写入 " + len + "，预期 " + expectedSize };
+        }
+        return { ok: true, len: len, chunks: chunks, chunkSize: chunkSize };
+    } catch (e) {
+        if (out) { try { out.close(); } catch (e3) { } }
+        return { ok: false, reason: lipErrText(e) };
+    }
+}
+
+// 用 android.util.Base64 解码写盘，分段从大到小试，哪档能过就用哪档
+function lipWriteWithAndroidBase64(base64, absPath, expectedSize) {
+    var errors = [];
+    var B64 = plus.android.importClass("android.util.Base64");
+    var sizes = [32768, 8192, 2048, 256];
+    for (var i = 0; i < sizes.length; i++) {
+        var size = sizes[i];
+        var res = lipWriteChunksWithDecoder(base64, absPath, size, function (chunk) {
+            return B64.decode(chunk, 0);
+        }, expectedSize);
+        if (res.ok) {
+            res.method = "android.util.Base64";
+            return res;
+        }
+        var line = "android.util.Base64 分段 " + size + " 失败：" + res.reason;
+        console.warn("[lipExport] " + line);
+        errors.push(line);
+    }
+    return { ok: false, errors: errors };
+}
+
+// 换成 java.util.Base64 再试一遍，万一这版 WebView 的 android.util.Base64 桥有问题
+function lipWriteWithJavaBase64(base64, absPath, expectedSize) {
+    var errors = [];
+    var JB64 = plus.android.importClass("java.util.Base64");
+    var decoder = JB64.getDecoder();
+    var sizes = [8192, 2048, 256];
+    for (var i = 0; i < sizes.length; i++) {
+        var size = sizes[i];
+        var res = lipWriteChunksWithDecoder(base64, absPath, size, function (chunk) {
+            return decoder.decode(chunk);
+        }, expectedSize);
+        if (res.ok) {
+            res.method = "java.util.Base64";
+            return res;
+        }
+        var line = "java.util.Base64 分段 " + size + " 失败：" + res.reason;
+        console.warn("[lipExport] " + line);
+        errors.push(line);
+    }
+    return { ok: false, errors: errors };
+}
+
+// 把 base64 写进 absPath：先试 android.util.Base64，不行再换 java.util.Base64
+function lipWriteBase64ToFile(base64, absPath, expectedSize) {
+    if (typeof plus === "undefined" || !plus.android) {
+        return { ok: false, errors: ["当前环境没有 plus.android"] };
+    }
+    if (!base64) {
+        return { ok: false, errors: ["base64 内容为空"] };
+    }
+
+    var errors = [];
+    try {
+        var r1 = lipWriteWithAndroidBase64(base64, absPath, expectedSize);
+        if (r1.ok) {
+            console.log("[lipExport] 写入成功：" + r1.method + "，分段 " + r1.chunkSize
+                + " 字符，共 " + r1.chunks + " 段，文件 " + r1.len + " 字节");
+            return r1;
+        }
+        errors = errors.concat(r1.errors || []);
+    } catch (e1) {
+        var l1 = "android.util.Base64 异常：" + lipErrText(e1);
+        console.error("[lipExport] " + l1);
+        errors.push(l1);
+    }
+
+    try {
+        var r2 = lipWriteWithJavaBase64(base64, absPath, expectedSize);
+        if (r2.ok) {
+            console.log("[lipExport] 写入成功：" + r2.method + "，分段 " + r2.chunkSize
+                + " 字符，共 " + r2.chunks + " 段，文件 " + r2.len + " 字节");
+            return r2;
+        }
+        errors = errors.concat(r2.errors || []);
+    } catch (e2) {
+        var l2 = "java.util.Base64 异常：" + lipErrText(e2);
+        console.error("[lipExport] " + l2);
+        errors.push(l2);
+    }
+
+    return { ok: false, errors: errors };
+}
+
+// 没有 Native.js 时的兜底：用 plus.io 的 FileWriter 写 Blob
+function lipWriteBlobByWriter(blob, entry, callback) {
+    entry.createWriter(function (writer) {
+        writer.onwrite = function () {
+            // 写回调成功不代表真的写进了内容，再查一次文件大小，0 字节按失败处理
+            entry.file(function (file) {
+                console.log("[lipExport] FileWriter 兜底写入后文件大小：" + file.size + " 字节");
+                callback(file.size > 0);
+            }, function (err) {
+                console.warn("[lipExport] 兜底写入后读取文件大小失败：" + lipErrText(err));
+                callback(true);
+            });
+        };
+        writer.onerror = function (err) {
+            console.error("[lipExport] FileWriter 兜底写入失败：" + lipErrText(err));
+            callback(false);
+        };
+        try {
+            writer.write(blob);
+        } catch (e) {
+            console.error("[lipExport] FileWriter.write 异常：" + lipErrText(e));
+            callback(false);
+        }
+    }, function (err) {
+        console.error("[lipExport] createWriter 失败：" + lipErrText(err));
+        callback(false);
+    });
+}
+
+// 建一块 Java byte[]，流式解码用（不同 WebView 的桥写法不太一样，两种都试一下）
+function lipMakeJavaByteBuffer(size) {
+    try {
+        var ArrayCls = plus.android.importClass("java.lang.reflect.Array");
+        var ByteCls = plus.android.importClass("java.lang.Byte");
+        return ArrayCls.newInstance(ByteCls.TYPE, size);
+    } catch (e1) {
+        try {
+            return plus.android.newObject("[B", size);
+        } catch (e2) {
+            return null;
+        }
+    }
+}
+
 // entry.fullPath 在真机上已经是 /storage/... 绝对路径；不是的话再从 toLocalURL 推导
 function lipEntryAbsPath(entry) {
     var full = String(entry.fullPath || "");
@@ -2703,8 +3014,7 @@ function lipSaveBlobToAlbum(blob, filename, onDone, onFail, nameReady) {
                             return;
                         }
                         clearInterval(galleryTimer);
-                        written = total;
-            fail("相册保存失败（文件在 " + absPath + "）", err);
+                        fail("相册保存失败（文件在 " + absPath + "）", err);
                     });
                 }
                 tryGallery(localUrl, false);
@@ -3570,10 +3880,16 @@ function lipExportGif() {
         if (frame >= total) {
             parts.push(new Uint8Array([0x3B])); // GIF 结束符
             var blob = new Blob(parts, { type: "image/gif" });
-            lipDownloadBlob(blob, lipSafeFileName() + "_对口型.gif");
-            lipSetExportStatus("GIF 导出完成（" + total + " 帧）");
-            tip("GIF 导出完成");
             lipState.exporting = false;
+            // 保存是异步的：先提示「正在保存」，真正存好 / 存失败再回调
+            lipSetExportStatus("GIF 已生成，正在保存...");
+            lipDownloadBlob(blob, lipSafeFileName() + "_对口型.gif", function () {
+                lipSetExportStatus("GIF 导出完成（" + total + " 帧）");
+                tip("GIF 导出完成");
+            }, function (msg) {
+                lipHideSaveProgress();
+                lipSetExportStatus("GIF 保存失败：" + msg);
+            });
             return;
         }
         var t = frame / fps;
@@ -3945,15 +4261,21 @@ function lipExportMp4ByRecording() {
         var blob = new Blob(chunks, { type: (rec.mimeType || mime || "video/webm").split(";")[0] });
         var isMp4 = blob.type.indexOf("mp4") >= 0;
         var ext = isMp4 ? ".mp4" : ".webm";
-        lipDownloadBlob(blob, lipSafeFileName() + "_蓝底对口型" + ext);
-        if (isMp4) {
-            lipSetExportStatus("MP4 导出完成");
-            tip("MP4 导出完成");
-        }
-        else {
-            lipSetExportStatus("当前环境不支持 MP4，已导出 WebM");
-            tip("当前环境不支持 MP4，已导出 WebM", 3000);
-        }
+        // 保存是异步的：先提示「正在保存」，真正存好 / 存失败再回调
+        lipSetExportStatus("视频已录制，正在保存...");
+        lipDownloadBlob(blob, lipSafeFileName() + "_蓝底对口型" + ext, function () {
+            if (isMp4) {
+                lipSetExportStatus("MP4 导出完成");
+                tip("MP4 导出完成");
+            }
+            else {
+                lipSetExportStatus("当前环境不支持 MP4，已导出 WebM");
+                tip("当前环境不支持 MP4，已导出 WebM", 3000);
+            }
+        }, function (msg) {
+            lipHideSaveProgress();
+            lipSetExportStatus("视频保存失败：" + msg);
+        });
     }).catch(function (err) {
         console.error("录制失败", err);
         lipState.recording = false;
@@ -4057,7 +4379,9 @@ function lipSyncBlinkUI() {
     var slider = document.getElementById("input_lipBlinkSpeed");
     var hint = document.getElementById("text_lipBlinkHint");
     if (!input) { return; }
-    var ok = !!lipState.eyeSwap;
+    var swaps = lipState.eyeSwaps || [];
+    if (!swaps.length && lipState.eyeSwap) { swaps = [lipState.eyeSwap]; }
+    var ok = swaps.length > 0;
     input.disabled = !ok;
     if (slider) { slider.disabled = !ok; }
     lipSyncSwitchStyle("lipBlink", ok && input.checked);
@@ -4065,12 +4389,18 @@ function lipSyncBlinkUI() {
         if (!ok) {
             hint.textContent = "当前立绘的眼睛里没有闭眼素材，自动眨眼暂时用不了";
         }
-        else if (lipState.eyeSwap.byPixel) {
-            // 素材名认不出闭眼，是按像素特征挑的：告诉用户用的是哪张，免得以为是乱挑
-            hint.textContent = "素材名里没有闭眼关键词，按画面特征挑了「" + lipState.eyeSwap.closed.name + "」当闭合帧";
-        }
         else {
-            hint.textContent = "";
+            // 素材名认不出闭眼，是按像素特征挑的：告诉用户用的是哪张，免得以为是乱挑
+            var pixelNames = [];
+            for (var i = 0; i < swaps.length; i++) {
+                if (swaps[i] && swaps[i].byPixel && swaps[i].closed) { pixelNames.push(swaps[i].closed.name); }
+            }
+            if (pixelNames.length) {
+                hint.textContent = "素材名里没有闭眼关键词，按画面特征挑了「" + pixelNames.join("」「") + "」当闭合帧";
+            }
+            else {
+                hint.textContent = "";
+            }
         }
     }
 }

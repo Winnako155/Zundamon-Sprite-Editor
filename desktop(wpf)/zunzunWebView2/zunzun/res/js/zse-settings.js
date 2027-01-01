@@ -63,11 +63,10 @@
         }, HIDE_DURATION);
     }
 
-    // 刷新设置页上的动态状态：两个主题开关 + 当前语言 + 鸣谢里的 Star 名单
+    // 刷新设置页上的动态状态：两个主题开关 + 当前语言~
     function settingsRefresh() {
         refreshThemeSwitches();
         refreshLanguageValue();
-        loadStarList(false);
     }
 
     function refreshThemeSwitches() {
@@ -257,17 +256,11 @@
         }
     }
 
-    // ---------- 鸣谢：开发者 / CLI 贡献者 / Star 名单 / 所用技术与协议 ----------
+    // ---------- 鸣谢：开发者 / 主要贡献者 / 所用技术与协议 ----------
 
     var DEVELOPER_URL = "https://github.com/Winnako155";
-    // CLI 贡献者：PR #1 的提交者 styisme，GitHub 账号从上游 PR 页核实过
+    // 主要贡献者：PR #1 的提交者 styisme，GitHub 账号从上游 PR 页核实过
     var CONTRIBUTOR_URL = "https://github.com/styisme";
-    var STAR_LIST_API = "https://api.github.com/repos/Winnako155/Zundamon-Sprite-Editor/stargazers?per_page=100";
-    // Star 头像万一加载不出来就退回本地这枚，至少不会留一个裂图~
-    var STAR_FALLBACK_AVATAR = "res/img/credits/avatar-fallback.svg";
-    var STAR_LOAD_TIMEOUT = 15000; // 最长等 15 秒，超时也算加载失败，别让 loading 窗一直挂着
-    var starState = "idle"; // idle / loading / loaded / failed
-    var starUsers = [];
 
     // 统一的外链打开方式：HBuilder 打包的手机端走系统浏览器，其它环境新标签打开
     function openExternalUrl(url) {
@@ -285,7 +278,7 @@
         openExternalUrl(DEVELOPER_URL);
     }
 
-    // CLI 贡献者卡片：和开发者卡片一样整行点开 GitHub 主页
+    // 主要贡献者卡片：和开发者卡片一样整行点开 GitHub 主页
     function creditsOpenContributor(ev) {
         if (ev && ev.stopPropagation) { ev.stopPropagation(); }
         openExternalUrl(CONTRIBUTOR_URL);
@@ -309,155 +302,12 @@
         btn.setAttribute("aria-expanded", open ? "true" : "false");
     }
 
-    // 往 Star 列表框里塞一条状态（加载中 / 空名单 / 加载失败）
-    function appendStarState(kind, text, showRetry) {
-        var list = byId("settings_creditsStarList");
-        if (!list) { return; }
-        var box = document.createElement("div");
-        box.className = "creditsStarsState" + (kind === "error" ? " isError" : "");
-        if (kind === "error") {
-            var icon = document.createElement("img");
-            icon.className = "creditsStarsStateIcon";
-            icon.src = "res/img/credits/warning.svg";
-            icon.alt = "";
-            icon.draggable = false;
-            box.appendChild(icon);
-        }
-        var label = document.createElement("span");
-        label.className = "creditsStarsStateText";
-        label.textContent = text;
-        box.appendChild(label);
-        if (showRetry) {
-            var retry = document.createElement("button");
-            retry.type = "button";
-            retry.className = "zseAdjustBtn creditsRetryButton";
-            retry.textContent = tr("重试");
-            retry.onclick = function (e) {
-                if (e && e.stopPropagation) { e.stopPropagation(); }
-                loadStarList(true);
-            };
-            box.appendChild(retry);
-        }
-        list.appendChild(box);
-    }
-
-    // 按 starState 画 Star 名单：加载中 / 加载失败 / 空名单 / 头像加用户名小胶囊
-    // 名单文字属于数据区，动态文案都走 tr()，不受外层 data-i18n-skip 影响~
-    function renderStarList() {
-        var list = byId("settings_creditsStarList");
-        if (!list) { return; }
-        list.innerHTML = "";
-        if (starState === "loading" || starState === "idle") {
-            appendStarState("loading", tr("加载中..."), false);
-            return;
-        }
-        if (starState === "failed") {
-            appendStarState("error", tr("加载失败"), true);
-            return;
-        }
-        if (!starUsers.length) {
-            appendStarState("empty", tr("暂时还没有 Star"), false);
-            return;
-        }
-        for (var i = 0; i < starUsers.length; i++) {
-            (function (user) {
-                var item = document.createElement("button");
-                item.type = "button";
-                item.className = "creditsStarItem";
-                item.title = user.login;
-                var avatar = document.createElement("img");
-                avatar.className = "creditsStarAvatar";
-                avatar.alt = "";
-                avatar.draggable = false;
-                avatar.src = user.avatarUrl;
-                avatar.onerror = function () {
-                    this.onerror = null;
-                    this.src = STAR_FALLBACK_AVATAR;
-                };
-                var name = document.createElement("span");
-                name.className = "creditsStarName";
-                name.textContent = user.login;
-                item.appendChild(avatar);
-                item.appendChild(name);
-                item.onclick = function (ev) {
-                    if (ev && ev.stopPropagation) { ev.stopPropagation(); }
-                    openExternalUrl(user.htmlUrl);
-                };
-                list.appendChild(item);
-            })(starUsers[i]);
-        }
-    }
-
-    // 拉取 GitHub Star 名单：成功后整页只拉一次，失败保留「加载失败 + 重试」；
-    // 全程用 loading.js 的 GIF 加载窗口，成功 / 失败 / 超时 / fetch 不可用四个分支都会 hideLoading~
-    function loadStarList(force) {
-        var list = byId("settings_creditsStarList");
-        if (!list) { return; }
-        if (!force && (starState === "loaded" || starState === "failed")) {
-            renderStarList();
-            return;
-        }
-        if (starState === "loading") { return; }
-        starState = "loading";
-        renderStarList();
-        if (typeof window.showLoading === "function") {
-            window.showLoading(tr("正在加载 Star 名单..."));
-        }
-
-        var settled = false; // 保证每次 loading 只收一次尾，不管哪条分支先回来
-        var timer = setTimeout(function () { finish(false, []); }, STAR_LOAD_TIMEOUT);
-
-        function finish(ok, users) {
-            if (settled) { return; }
-            settled = true;
-            clearTimeout(timer);
-            starUsers = ok ? users : [];
-            starState = ok ? "loaded" : "failed";
-            renderStarList();
-            if (typeof window.hideLoading === "function") { window.hideLoading(); }
-        }
-
-        try {
-            if (typeof fetch !== "function") {
-                finish(false, []);
-                return;
-            }
-            fetch(STAR_LIST_API, {
-                headers: { Accept: "application/vnd.github+json" },
-                cache: "no-store"
-            }).then(function (res) {
-                if (!res || !res.ok) { throw new Error("stargazers request failed"); }
-                return res.json();
-            }).then(function (data) {
-                if (!Array.isArray(data)) { throw new Error("stargazers payload invalid"); }
-                var users = [];
-                for (var i = 0; i < data.length; i++) {
-                    var row = data[i];
-                    if (!row || typeof row.login !== "string" || !row.login) { continue; }
-                    var avatarUrl = (typeof row.avatar_url === "string" && /^https:\/\//.test(row.avatar_url))
-                        ? row.avatar_url
-                        : STAR_FALLBACK_AVATAR;
-                    var htmlUrl = (typeof row.html_url === "string" && /^https:\/\/github\.com\//.test(row.html_url))
-                        ? row.html_url
-                        : ("https://github.com/" + encodeURIComponent(row.login));
-                    users.push({ login: row.login, avatarUrl: avatarUrl, htmlUrl: htmlUrl });
-                }
-                finish(true, users);
-            }).catch(function () {
-                finish(false, []);
-            });
-        } catch (e) {
-            finish(false, []);
-        }
-    }
-
     // 鸣谢标题旁的圆形问号：把说明集中放这里，不在标题下面铺提示文字的说~
     function showCreditsHelp() {
         if (typeof window.showDialog !== "function") { return; }
         window.showDialog(tr("鸣谢"),
-            tr("鸣谢板块列了开发者、CLI 贡献者、给项目点过 Star 的小伙伴，以及项目实际用到的技术和许可证~") + "\n"
-            + "· " + tr("点开发者或 CLI 贡献者的头像或名字，会打开对应贡献者的 GitHub 主页；") + "\n"
-            + "· " + tr("Star 名单是运行时从 GitHub API 读取的，需要联网；没网、请求失败或触发 GitHub 限流时会显示「加载失败」，可以点「重试」再试一次；") + "\n"
+            tr("鸣谢板块列了开发者、主要贡献者，以及项目实际用到的技术和许可证~") + "\n"
+            + "· " + tr("点开发者或主要贡献者的头像或名字，会打开对应贡献者的 GitHub 主页；") + "\n"
             + "· " + tr("点「所用技术与协议」可展开或收起技术清单，许可证按仓库内的 LICENSE 和依赖自带的许可文件核对整理，图标都随软件放在本地。")
         );
     }
@@ -508,7 +358,6 @@
         close: hideSettingsView,
         refresh: settingsRefresh,
         showHelp: showSettingsHelp,
-        loadStars: loadStarList,
         resetAll: settingsResetAll
     };
 })();

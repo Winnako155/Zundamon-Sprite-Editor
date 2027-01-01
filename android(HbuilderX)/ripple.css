@@ -1,0 +1,70 @@
+/* ============================================================
+   全项目共用的 Material Design 2 水波纹（ripple.css / ripple.js）
+   - 只是在按钮上叠一层波纹，不改按钮原有的圆角、颜色、尺寸、文字，
+     hover / focus / active 这些状态样式也一个字都不动~
+   - 宿主由 ripple.js 统一按选择器找出来，只有原本 static 的才补
+     position: relative；绝对定位按钮和浮层保持原样，按钮的阴影、
+     描边、角标也不会被 overflow: hidden 切掉的说~
+   - 颜色直接跟当前文字色（currentColor）走，深浅色模式和不同人物
+     主题色下都能看清；想单独改某类按钮的波纹色覆盖 --zse-ripple-color 即可
+   ============================================================ */
+
+:root{
+    --zse-ripple-color: currentColor;
+}
+
+/* 只由 ripple.js 加在 computed position 为 static 的宿主上 */
+.zseRippleHost{
+    position: relative;
+}
+
+/* 裁剪层：贴在宿主里面，只负责把波纹裁成宿主自己的圆角形状 */
+.zseRippleLayer{
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 1;
+    border-radius: inherit;
+    overflow: hidden;
+    pointer-events: none;
+    background: transparent;
+}
+
+/* 波纹本体：一个圆，靠 scale + opacity 做扩散和淡出 */
+.zseRippleWave{
+    position: absolute;
+    display: block;
+    border-radius: 50%;
+    background-color: var(--zse-ripple-color, currentColor);
+    pointer-events: none;
+    transform: translate(-50%, -50%) scale(0);
+    will-change: transform, opacity;
+    /* 520ms 与 ripple.js 里的 RIPPLE_DURATION 对齐：先铺满按钮，再淡出 */
+    animation: zseRippleGrow 520ms cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+}
+
+@keyframes zseRippleGrow{
+    0%{
+        transform: translate(-50%, -50%) scale(0);
+        opacity: 0.32;
+    }
+    68%{
+        transform: translate(-50%, -50%) scale(1);
+        opacity: 0.24;
+    }
+    100%{
+        transform: translate(-50%, -50%) scale(1);
+        opacity: 0;
+    }
+}
+
+/* 用户关闭动效时干脆不冒波纹；JS 那边也会提前拦一道，双保险~ */
+@media (prefers-reduced-motion: reduce){
+    .zseRippleLayer,
+    .zseRippleWave{
+        display: none !important;
+        animation: none !important;
+    }
+}

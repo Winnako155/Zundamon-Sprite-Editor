@@ -249,7 +249,9 @@
     padding: 20px;
     z-index: 10004;
 
-    display: flex;
+    /* 默认收起，只有 showDialogUpdate 才显示；不然启动时这个空壳会直接漏在立绘选择页上~
+       遮罩 #dialogView_update_backGround 同样是默认 display:none，两者必须一起显隐的说 */
+    display: none;
     flex-direction: column;
     align-items: center;
 }
@@ -1648,7 +1650,7 @@ button.settingsRow:active{
 #dialogView_lang .dialogView_lang_cancel:active{
     transform: scale(0.95);
 }
-/* 鸣谢板块：沿用设置页的分区标题、卡片和行间距，只补开发者卡片、Star 名单和技术清单~
+/* 鸣谢板块：沿用设置页的分区标题、卡片和行间距，只补人物卡片和技术清单~
    颜色全部走主题变量，深浅色不用各写一套；控件尽量复用 .settingsRow / .settingsRowIcon / .zseAdjustBtn */
 .settingsSectionHeading{
     display: flex;
@@ -1659,40 +1661,6 @@ button.settingsRow:active{
 }
 .settingsSectionHeading .settingsSectionTitle{
     margin: 0;
-}
-.creditsBlock{
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    margin-top: 2px;
-}
-.creditsBlockTitle{
-    margin: 4px 2px 0;
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    gap: 6px;
-    font-size: 13px;
-    font-weight: bold;
-    line-height: 1.4;
-    color: var(--color-primary-dark);
-}
-.creditsBlockTitle::before{
-    content: "";
-    width: 4px;
-    height: 13px;
-    flex: 0 0 auto;
-    border-radius: 2px;
-    background-color: var(--color-primary);
-}
-.creditsBlockIcon{
-    width: 15px;
-    height: 15px;
-    flex: 0 0 15px;
-    display: block;
-    pointer-events: none;
-    -webkit-user-drag: none;
 }
 /* 开发者卡片：左边本地头像、右边名字，整行可点去 GitHub 主页 */
 .creditsPersonRow{
@@ -1738,100 +1706,6 @@ button.settingsRow:active{
     font-size: 0.82em;
     font-weight: normal;
     color: var(--ui-text-dim);
-}
-/* Star 名单：头像 + 用户名的圆角小胶囊，自动换行；失败态图标和重试按钮都走主题色 */
-.creditsStarsCard{
-    padding: 8px;
-}
-.creditsStarsList{
-    width: 100%;
-    min-height: 40px;
-    box-sizing: border-box;
-    display: flex;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-}
-.creditsStarsState{
-    width: 100%;
-    min-height: 40px;
-    box-sizing: border-box;
-    margin: 0;
-    display: flex;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    font-size: 13px;
-    line-height: 1.4;
-    color: var(--ui-text-dim);
-}
-.creditsStarsStateIcon{
-    width: 18px;
-    height: 18px;
-    flex: 0 0 18px;
-    display: block;
-    pointer-events: none;
-    -webkit-user-drag: none;
-}
-.creditsStarsState.isError .creditsStarsStateText{
-    color: var(--ui-text);
-}
-.creditsRetryButton{
-    padding: 4px 12px;
-    font-size: 13px;
-}
-.creditsStarItem{
-    max-width: 100%;
-    box-sizing: border-box;
-    margin: 0;
-    padding: 4px 10px 4px 4px;
-    display: inline-flex;
-    flex-direction: row;
-    align-items: center;
-    gap: 6px;
-    border: 1px solid var(--color-primary-border);
-    border-radius: 999px;
-    background-color: var(--color-primary-light);
-    color: var(--color-primary-dark);
-    font-family: inherit;
-    font-size: 13px;
-    line-height: 1.4;
-    cursor: pointer;
-    transition: background-color 0.1s ease, color 0.1s ease, transform 0.1s ease;
-}
-@media (hover: hover){
-    .creditsStarItem:hover{
-        background-color: var(--color-primary);
-        border-color: var(--color-primary);
-        color: #ffffff;
-    }
-}
-.creditsStarItem:active{
-    transform: scale(0.96);
-}
-.creditsStarAvatar{
-    width: 24px;
-    height: 24px;
-    flex: 0 0 24px;
-    box-sizing: border-box;
-    border-radius: 50%;
-    border: 1px solid var(--color-primary-border);
-    background-color: var(--ui-surface-2);
-    object-fit: cover;
-    pointer-events: none;
-    -webkit-user-drag: none;
-}
-.creditsStarName{
-    min-width: 0;
-    max-width: 160px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 13px;
-    color: inherit;
 }
 /* 技术协议默认收起成一行入口：灰色图标 + 文字 + 箭头，点开才展开下面整块清单 */
 .creditsTechToggleArrow{
@@ -1910,9 +1784,6 @@ button.settingsRow:active{
     word-break: break-word;
 }
 @media screen and (max-width: 600px){
-    .creditsBlockTitle{
-        margin-top: 2px;
-    }
     .creditsPersonRow{
         gap: 10px;
     }
@@ -1938,15 +1809,6 @@ button.settingsRow:active{
         max-width: 42%;
         padding: 2px 6px;
         font-size: 11px;
-    }
-    .creditsStarAvatar{
-        width: 22px;
-        height: 22px;
-        flex-basis: 22px;
-    }
-    .creditsStarName{
-        max-width: 110px;
-        font-size: 12.5px;
     }
 }
 /* ============================================================

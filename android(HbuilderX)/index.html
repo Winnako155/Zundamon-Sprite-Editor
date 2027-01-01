@@ -36,6 +36,7 @@
     <link rel="stylesheet" href="zse-custom-sprite.css">
     <link rel="stylesheet" href="zse-mutex.css">
     <link rel="stylesheet" href="theme.css">
+    <link rel="stylesheet" href="ripple.css">
     <title>俊达萌立绘编辑器</title>
 </head>
 <body>
@@ -809,7 +810,7 @@
                     </button>
                 </div>
             </div>
-            <!-- 鸣谢：开发者 / Star 名单 / 所用技术与协议~
+            <!-- 鸣谢：开发者 / 主要贡献者 / 所用技术与协议~
                  提示类说明收在标题右侧的圆形问号里，不在标题下方堆字~ -->
             <div class="settingsSection" id="settingsSectionCredits">
                 <div class="settingsSectionHeading">
@@ -828,11 +829,11 @@
                             <path d="M7 17 17 7M9 7h8v8"></path>
                         </svg>
                     </button>
-                    <!-- CLI 贡献者：PR #1 的提交者，GitHub 账号从上游 PR 页核实过，头像同样存本地 -->
+                    <!-- 主要贡献者：PR #1 的提交者，GitHub 账号从上游 PR 页核实过，头像同样存本地 -->
                     <button type="button" class="settingsRow creditsPersonRow" id="button_creditsContributor" onclick="creditsOpenContributor(event)">
                         <img class="creditsDevAvatar" src="res/img/credits/contributor-cli.png" alt="" draggable="false">
                         <span class="creditsDevInfo">
-                            <span class="creditsDevRole">CLI 贡献者</span>
+                            <span class="creditsDevRole">主要贡献者</span>
                             <span class="creditsDevName">styisme</span>
                         </span>
                         <svg class="settingsRowArrow" viewBox="0 0 24 24" aria-hidden="true">
@@ -840,85 +841,72 @@
                         </svg>
                     </button>
                 </div>
-                <div class="creditsBlock">
-                    <p class="creditsBlockTitle">
-                        <img class="creditsBlockIcon" src="res/img/credits/star.svg" alt="">
-                        <span>Star 名单</span>
-                    </p>
-                    <div class="settingsCard creditsStarsCard">
-                        <!-- Star 名单内容由 zse-settings.js 运行时从 GitHub API 拉取，用户名和头像属于数据区，不参与界面翻译 -->
-                        <div class="creditsStarsList" id="settings_creditsStarList" data-i18n-skip>
-                            <p class="creditsStarsState">加载中...</p>
+                <!-- 技术协议卡片直接排在人物卡后面，和上面共用 settingsSection 的 6px 间距，不再套一层容器免得多出空隙 -->
+                <div class="settingsCard creditsTechCard" id="settings_creditsTechCard">
+                    <!-- 默认收起：点这一行才展开，收起时只是一条带灰色图标和箭头的入口 -->
+                    <button type="button" class="settingsRow creditsTechToggle" id="button_creditsTechToggle"
+                            aria-expanded="false" aria-controls="settings_creditsTechList" onclick="toggleCreditsTech(event)">
+                        <span class="settingsRowIcon creditsTechIcon" style="--credits-icon:url(res/img/credits/tech-stack.svg);" aria-hidden="true"></span>
+                        <span class="settingsRowLabel">所用技术与协议</span>
+                        <svg class="settingsRowArrow creditsTechToggleArrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"></path></svg>
+                    </button>
+                    <div class="creditsTechList" id="settings_creditsTechList" hidden>
+                        <!-- 技术栈逐项列许可证；图标是本地 SVG，用主题灰色前景（mask 上色），不做彩色块 -->
+                        <div class="settingsRow creditsTechRow">
+                            <span class="settingsRowIcon creditsTechIcon" style="--credits-icon:url(res/img/credits/tech-web.svg);" aria-hidden="true"></span>
+                            <span class="creditsTechInfo">
+                                <span class="creditsTechName">原生 HTML / CSS / JavaScript</span>
+                                <span class="creditsTechDesc">前端页面 · 无框架静态页</span>
+                            </span>
+                            <span class="creditsLicense">GPL-3.0-only</span>
                         </div>
-                    </div>
-                </div>
-                <div class="creditsBlock">
-                    <div class="settingsCard creditsTechCard" id="settings_creditsTechCard">
-                        <!-- 默认收起：点这一行才展开，收起时只是一条带灰色图标和箭头的入口 -->
-                        <button type="button" class="settingsRow creditsTechToggle" id="button_creditsTechToggle"
-                                aria-expanded="false" aria-controls="settings_creditsTechList" onclick="toggleCreditsTech(event)">
-                            <span class="settingsRowIcon creditsTechIcon" style="--credits-icon:url(res/img/credits/tech-stack.svg);" aria-hidden="true"></span>
-                            <span class="settingsRowLabel">所用技术与协议</span>
-                            <svg class="settingsRowArrow creditsTechToggleArrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"></path></svg>
-                        </button>
-                        <div class="creditsTechList" id="settings_creditsTechList" hidden>
-                            <!-- 技术栈逐项列许可证；图标是本地 SVG，用主题灰色前景（mask 上色），不做彩色块 -->
-                            <div class="settingsRow creditsTechRow">
-                                <span class="settingsRowIcon creditsTechIcon" style="--credits-icon:url(res/img/credits/tech-web.svg);" aria-hidden="true"></span>
-                                <span class="creditsTechInfo">
-                                    <span class="creditsTechName">原生 HTML / CSS / JavaScript</span>
-                                    <span class="creditsTechDesc">前端页面 · 无框架静态页</span>
-                                </span>
-                                <span class="creditsLicense">GPL-3.0-only</span>
-                            </div>
-                            <div class="settingsRow creditsTechRow">
-                                <span class="settingsRowIcon creditsTechIcon" style="--credits-icon:url(res/img/credits/tech-hbuilder.svg);" aria-hidden="true"></span>
-                                <span class="creditsTechInfo">
-                                    <span class="creditsTechName">HBuilderX 5+ App</span>
-                                    <span class="creditsTechDesc">Android 壳与 5+ 运行时（DCloud）</span>
-                                </span>
-                                <span class="creditsLicense">DCloud 专有许可</span>
-                            </div>
-                            <div class="settingsRow creditsTechRow">
-                                <span class="settingsRowIcon creditsTechIcon" style="--credits-icon:url(res/img/credits/tech-wpf.svg);" aria-hidden="true"></span>
-                                <span class="creditsTechInfo">
-                                    <span class="creditsTechName">WPF / .NET Framework 4.7.2</span>
-                                    <span class="creditsTechDesc">Windows 桌面端外壳</span>
-                                </span>
-                                <span class="creditsLicense">微软专有许可</span>
-                            </div>
-                            <div class="settingsRow creditsTechRow">
-                                <span class="settingsRowIcon creditsTechIcon" style="--credits-icon:url(res/img/credits/tech-webview2.svg);" aria-hidden="true"></span>
-                                <span class="creditsTechInfo">
-                                    <span class="creditsTechName">Microsoft Edge WebView2 SDK 1.0.4129.50</span>
-                                    <span class="creditsTechDesc">桌面端内嵌浏览器组件</span>
-                                </span>
-                                <span class="creditsLicense">BSD-3-Clause</span>
-                            </div>
-                            <div class="settingsRow creditsTechRow">
-                                <span class="settingsRowIcon creditsTechIcon" style="--credits-icon:url(res/img/credits/tech-cli.svg);" aria-hidden="true"></span>
-                                <span class="creditsTechInfo">
-                                    <span class="creditsTechName">Node.js + Playwright</span>
-                                    <span class="creditsTechDesc">命令行工具 zse（无头渲染 / 批量出图）</span>
-                                </span>
-                                <span class="creditsLicense">MIT / Apache-2.0</span>
-                            </div>
-                            <div class="settingsRow creditsTechRow">
-                                <span class="settingsRowIcon creditsTechIcon" style="--credits-icon:url(res/img/credits/tech-psd.svg);" aria-hidden="true"></span>
-                                <span class="creditsTechInfo">
-                                    <span class="creditsTechName">ag-psd 34.2.5</span>
-                                    <span class="creditsTechDesc">浏览器端 PSD 解析</span>
-                                </span>
-                                <span class="creditsLicense">MIT</span>
-                            </div>
-                            <div class="settingsRow creditsTechRow">
-                                <span class="settingsRowIcon creditsTechIcon" style="--credits-icon:url(res/img/credits/tech-installer.svg);" aria-hidden="true"></span>
-                                <span class="creditsTechInfo">
-                                    <span class="creditsTechName">Inno Setup 6 / 7</span>
-                                    <span class="creditsTechDesc">Windows 安装包脚本</span>
-                                </span>
-                                <span class="creditsLicense">专有免费许可</span>
-                            </div>
+                        <div class="settingsRow creditsTechRow">
+                            <span class="settingsRowIcon creditsTechIcon" style="--credits-icon:url(res/img/credits/tech-hbuilder.svg);" aria-hidden="true"></span>
+                            <span class="creditsTechInfo">
+                                <span class="creditsTechName">HBuilderX 5+ App</span>
+                                <span class="creditsTechDesc">Android 壳与 5+ 运行时（DCloud）</span>
+                            </span>
+                            <span class="creditsLicense">DCloud 专有许可</span>
+                        </div>
+                        <div class="settingsRow creditsTechRow">
+                            <span class="settingsRowIcon creditsTechIcon" style="--credits-icon:url(res/img/credits/tech-wpf.svg);" aria-hidden="true"></span>
+                            <span class="creditsTechInfo">
+                                <span class="creditsTechName">WPF / .NET Framework 4.7.2</span>
+                                <span class="creditsTechDesc">Windows 桌面端外壳</span>
+                            </span>
+                            <span class="creditsLicense">微软专有许可</span>
+                        </div>
+                        <div class="settingsRow creditsTechRow">
+                            <span class="settingsRowIcon creditsTechIcon" style="--credits-icon:url(res/img/credits/tech-webview2.svg);" aria-hidden="true"></span>
+                            <span class="creditsTechInfo">
+                                <span class="creditsTechName">Microsoft Edge WebView2 SDK 1.0.4129.50</span>
+                                <span class="creditsTechDesc">桌面端内嵌浏览器组件</span>
+                            </span>
+                            <span class="creditsLicense">BSD-3-Clause</span>
+                        </div>
+                        <div class="settingsRow creditsTechRow">
+                            <span class="settingsRowIcon creditsTechIcon" style="--credits-icon:url(res/img/credits/tech-cli.svg);" aria-hidden="true"></span>
+                            <span class="creditsTechInfo">
+                                <span class="creditsTechName">Node.js + Playwright</span>
+                                <span class="creditsTechDesc">命令行工具 zse（无头渲染 / 批量出图）</span>
+                            </span>
+                            <span class="creditsLicense">MIT / Apache-2.0</span>
+                        </div>
+                        <div class="settingsRow creditsTechRow">
+                            <span class="settingsRowIcon creditsTechIcon" style="--credits-icon:url(res/img/credits/tech-psd.svg);" aria-hidden="true"></span>
+                            <span class="creditsTechInfo">
+                                <span class="creditsTechName">ag-psd 34.2.5</span>
+                                <span class="creditsTechDesc">浏览器端 PSD 解析</span>
+                            </span>
+                            <span class="creditsLicense">MIT</span>
+                        </div>
+                        <div class="settingsRow creditsTechRow">
+                            <span class="settingsRowIcon creditsTechIcon" style="--credits-icon:url(res/img/credits/tech-installer.svg);" aria-hidden="true"></span>
+                            <span class="creditsTechInfo">
+                                <span class="creditsTechName">Inno Setup 6 / 7</span>
+                                <span class="creditsTechDesc">Windows 安装包脚本</span>
+                            </span>
+                            <span class="creditsLicense">专有免费许可</span>
                         </div>
                     </div>
                 </div>
@@ -1090,6 +1078,7 @@
 <script src="lipMp4.js"></script>
 <script src="splitter.js"></script>
 <script src="theme.js"></script>
+<script src="ripple.js"></script>
 <script>
     // 预览页 iframe 模式只加载编辑区，不检测更新也不弹模式选择（直接看 hash，双保险）~
     if (String(location.hash || "").indexOf("zsePreview=1") < 0) {

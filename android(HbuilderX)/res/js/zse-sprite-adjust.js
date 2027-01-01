@@ -529,7 +529,16 @@
         return text.indexOf("嘴巴") === 0 || text.indexOf("嘴") === 0 || text.indexOf("口") === 0;
     }
 
-    function getGroupMouthId(group) {
+    // 老规则和 rowList.js 里的 rowList_isEyeId 保持一致：眼睛 / Eye 开头的分组默认当成眼睛分组~
+    function isDefaultEyeGroupId(id) {
+        var text = String(id == null ? "" : id);
+        if (!text) { return false; }
+        if (text.indexOf("眼睛") !== 0 && text.indexOf("Eye") !== 0) { return false; }
+        if (text.indexOf("眶") >= 0 || text.indexOf("特效") >= 0 || text.indexOf("配件") >= 0 || text.indexOf("闭合") >= 0) { return false; }
+        return true;
+    }
+
+    function getGroupMarkId(group) {
         if (!group) { return ""; }
         if (group.id != null && String(group.id) !== "") { return String(group.id); }
         return String(group.name == null ? "" : group.name);
@@ -551,10 +560,42 @@
         }
         if (!hasSavedMouth) {
             for (var j = 0; j < groups.length; j++) {
-                if (groups[j] && isDefaultMouthGroupId(getGroupMouthId(groups[j]))) {
+                if (groups[j] && isDefaultMouthGroupId(getGroupMarkId(groups[j]))) {
                     groups[j].mouth = true;
                     break;
                 }
+            }
+        }
+    }
+
+    // 眼睛分组可以标记多组（左右眼分开的立绘各标一组），每组只认一个闭眼元素；
+    // 没保存过眼睛标记的老记录就按老规则自动点亮所有匹配的分组，运行时也还能退回原来的推断~
+    function finalizeEyeMarks(groups, hasSavedEye) {
+        var gi, g, items, ii;
+        for (gi = 0; gi < groups.length; gi++) {
+            g = groups[gi];
+            if (!g) { continue; }
+            g.eye = hasSavedEye ? !!g.eye : false;
+            items = g.items || [];
+            if (!g.eye) {
+                // 取消眼睛标记时顺手清掉闭眼元素，免得下次点亮还留着旧选择~
+                for (ii = 0; ii < items.length; ii++) {
+                    if (items[ii]) { items[ii].closedEye = false; }
+                }
+                continue;
+            }
+            // 同一组只保留第一个闭眼元素，多出来的清掉（搬元素 / 旧数据兜底）
+            var closedSeen = false;
+            for (ii = 0; ii < items.length; ii++) {
+                if (!items[ii]) { continue; }
+                if (items[ii].closedEye && !closedSeen) { closedSeen = true; }
+                else { items[ii].closedEye = false; }
+            }
+        }
+        if (!hasSavedEye) {
+            for (gi = 0; gi < groups.length; gi++) {
+                g = groups[gi];
+                if (g && isDefaultEyeGroupId(getGroupMarkId(g))) { g.eye = true; }
             }
         }
     }
@@ -576,8 +617,11 @@
         var groups = [];
         var list = (cfg && cfg.groups) || [];
         var hasSavedMouth = false;
+        var hasSavedEye = false;
         for (var mi = 0; mi < list.length; mi++) {
-            if (list[mi] && typeof list[mi].mouth === "boolean") { hasSavedMouth = true; break; }
+            if (list[mi] && typeof list[mi].mouth === "boolean") { hasSavedMouth = true; }
+            if (list[mi] && typeof list[mi].eye === "boolean") { hasSavedEye = true; }
+            if (hasSavedMouth && hasSavedEye) { break; }
         }
         for (var gi = 0; gi < list.length; gi++) {
             var src = list[gi] || {};
@@ -589,6 +633,7 @@
                 //旧配置没有 multiSelect 字段时按可多选处理~
                 multiSelect: src.multiSelect !== false,
                 mouth: hasSavedMouth ? !!src.mouth : false,
+                eye: hasSavedEye ? !!src.eye : false,
                 items: []
             };
             var items = src.items || [];
@@ -608,12 +653,14 @@
                     opacity: normalizeItemOpacity(it.opacity),
                     flipX: normalizeItemFlipX(it.flipX),
                     rotation: normalizeItemRotation(it.rotation),
+                    closedEye: hasSavedEye ? !!it.closedEye : false,
                     _simPicked: layerPicked
                 });
             }
             groups.push(group);
         }
         finalizeMouthMarks(groups, hasSavedMouth);
+        finalizeEyeMarks(groups, hasSavedEye);
         return groups;
     }
 
@@ -637,8 +684,11 @@
             }
         }
         var hasSavedMouth = false;
+        var hasSavedEye = false;
         for (var mg = 0; mg < savedGroups.length; mg++) {
-            if (savedGroups[mg] && typeof savedGroups[mg].mouth === "boolean") { hasSavedMouth = true; break; }
+            if (savedGroups[mg] && typeof savedGroups[mg].mouth === "boolean") { hasSavedMouth = true; }
+            if (savedGroups[mg] && typeof savedGroups[mg].eye === "boolean") { hasSavedEye = true; }
+            if (hasSavedMouth && hasSavedEye) { break; }
         }
 
         function makeEntry(rawEntry, savedItem) {
@@ -655,6 +705,7 @@
                 opacity: normalizeItemOpacity(savedItem ? savedItem.opacity : undefined),
                 flipX: normalizeItemFlipX(savedItem ? savedItem.flipX : undefined),
                 rotation: normalizeItemRotation(savedItem ? savedItem.rotation : undefined),
+                closedEye: hasSavedEye ? !!(savedItem && savedItem.closedEye) : false,
                 // 演练勾选：内置立绘按结构脚本里默认勾选的状态起步~
                 _simPicked: !!rawItem.selected
             };
@@ -671,6 +722,7 @@
                 name: sg.name ? String(sg.name) : (rawGroup ? rawGroup.title : "未命名分组"),
                 multiSelect: sg.multiSelect !== undefined ? !!sg.multiSelect : (rawGroup ? rawGroup.multiSelect : true),
                 mouth: hasSavedMouth ? !!sg.mouth : false,
+                eye: hasSavedEye ? !!sg.eye : false,
                 items: []
             };
             var savedItems = sg.items || [];
@@ -691,6 +743,7 @@
                         opacity: normalizeItemOpacity(si.opacity),
                         flipX: normalizeItemFlipX(si.flipX),
                         rotation: normalizeItemRotation(si.rotation),
+                        closedEye: hasSavedEye ? !!si.closedEye : false,
                         inserted: true,
                         img: String(si.img),
                         x: Number(si.x) || 0,
@@ -730,6 +783,7 @@
                         name: rg.title || "未命名分组",
                         multiSelect: !!rg.multiSelect,
                         mouth: false,
+                        eye: false,
                         items: []
                     };
                     groups.push(target);
@@ -748,6 +802,7 @@
                     name: rawG.title || "未命名分组",
                     multiSelect: !!rawG.multiSelect,
                     mouth: false,
+                    eye: false,
                     items: []
                 };
                 for (var j = 0; j < rawG.items.length; j++) {
@@ -758,6 +813,7 @@
             }
         }
         finalizeMouthMarks(groups, hasSavedMouth);
+        finalizeEyeMarks(groups, hasSavedEye);
         return groups;
     }
 
@@ -1086,6 +1142,7 @@
             + "「分组与图层」页只负责编辑草稿：点元素卡片是切换这个元素的显示 / 隐藏，初始显示状态和结构加载时的默认选中项一致；开了「多选」的分组可以同时显示多个，没开多选的分组点另一个元素时会先关掉同组原来的显示，只留一个；画板只绘制显示着的元素，显示 / 隐藏只在下面的卡片上切换~\n"
             + "点卡片上的「调节」按钮或画板里显示着的元素是单选聚焦，聚焦元素用于下方面板，调节未显示的元素时会顺手把它显示出来；画板给聚焦元素加主题色虚线框，只有显示着的元素能被拖动改偏移，点画板不会把元素隐藏掉；在画板上点选元素时下面列表会平滑滚到它所在的卡片~\n"
             + "分组上的「多选」开关同时管这页的显示 / 隐藏和保存到真实立绘的配置；「嘴部」开关用来指定对口型模式使用的嘴部分组，每个立绘最多标记一个，切换时会自动取消上一个；没标记过的老立绘会按「嘴巴 / 嘴 / 口」开头的分组自动推断并点亮~\n"
+            + "「眼睛」开关用来指定自动眨眼模式使用的眼睛分组，可以同时标记多组（左右眼分开的立绘各标一组），取消勾选就会取消标记；点亮后分组里会出现「闭眼元素」按钮，点它可以从这组元素里挑一张当闭眼帧，选「自动推断」就交回按素材名 / 画面特征兜底；没标记过的老立绘会按「眼睛 / Eye」开头的分组自动推断并点亮~\n"
             + "这页点击不会执行互斥规则，拖动、偏移、缩放等修改仍然写回当前显示状态下的草稿，点「应用」才保存~\n"
             + "想试看多选和互斥效果请切到「预览」页：里面直接复用主界面的立绘编辑模式，操作的是当前草稿结构，点选元素会按真实互斥规则联动，只用于试看、不写入配置~\n"
             + "「互斥逻辑」页用来编写和保存本机互斥规则；所有修改都要点「应用」才会保存，下次打开这个立绘仍然生效的说~\n"
@@ -1767,6 +1824,73 @@
         return btn;
     }
 
+    // 找分组里当前指定的闭眼元素（一组最多一个，兜底取第一个）
+    function findClosedEyeItem(group) {
+        var items = (group && group.items) || [];
+        for (var i = 0; i < items.length; i++) {
+            if (items[i] && items[i].closedEye) { return items[i]; }
+        }
+        return null;
+    }
+
+    // 眼睛分组的「闭眼元素」行：复用通用按钮 + 多选一弹窗，不另造一套控件~
+    function createEyeClosedRow(group) {
+        var row = document.createElement("div");
+        row.className = "zseAdjustEyeRow";
+        var label = document.createElement("span");
+        label.className = "zseAdjustEyeLabel";
+        label.textContent = "闭眼元素";
+        var closed = findClosedEyeItem(group);
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "zseAdjustBtn zseAdjustEyePickBtn";
+        btn.textContent = closed ? itemDisplayName(closed) : "自动推断";
+        btn.title = "选择闭眼元素";
+        btn.setAttribute("aria-label", "选择闭眼元素");
+        btn.addEventListener("click", function (e) {
+            if (e && e.stopPropagation) { e.stopPropagation(); }
+            openClosedEyeDialog(group);
+        });
+        row.appendChild(label);
+        row.appendChild(btn);
+        return row;
+    }
+
+    function openClosedEyeDialog(group) {
+        if (!adjustState || !group) { return; }
+        var choices = [];
+        choices.push({
+            label: "自动推断",
+            primary: !findClosedEyeItem(group),
+            onPick: function () {
+                var items = group.items || [];
+                for (var i = 0; i < items.length; i++) { items[i].closedEye = false; }
+                renderGroups();
+                schedulePreviewDraw();
+            }
+        });
+        var items = group.items || [];
+        for (var ii = 0; ii < items.length; ii++) {
+            (function (item) {
+                choices.push({
+                    label: (ii + 1) + ". " + itemDisplayName(item),
+                    primary: !!item.closedEye,
+                    onPick: function () {
+                        var list = group.items || [];
+                        for (var k = 0; k < list.length; k++) {
+                            list[k].closedEye = (list[k] === item);
+                        }
+                        renderGroups();
+                        schedulePreviewDraw();
+                    }
+                });
+            })(items[ii]);
+        }
+        showChoiceDialog("闭眼元素",
+            "选择分组「" + escapeHtmlText(groupDisplayName(group)) + "」里用哪张素材当闭眼帧：",
+            choices, null);
+    }
+
     function renderGroups() {
         var box = byId("zseAdjustGroups");
         if (!box || !adjustState) { return; }
@@ -1861,6 +1985,40 @@
                     }
                 });
                 head.appendChild(mouthRow);
+                // 眼睛分组标记：和嘴部同一套开关样式，但可以同时标记多组（左右眼分开的立绘各标一组）~
+                var eyeOn = !!group.eye;
+                var eyeRow = document.createElement("div");
+                eyeRow.className = "switchRow";
+                var eyeLabel = document.createElement("label");
+                eyeLabel.className = "switchLabel";
+                var eyeBox = document.createElement("span");
+                eyeBox.className = "switchBox" + (eyeOn ? " isOn" : "");
+                var eyeInput = document.createElement("input");
+                eyeInput.type = "checkbox";
+                eyeInput.className = "zseAdjustEyeInput";
+                eyeInput.checked = eyeOn;
+                eyeInput.setAttribute("aria-label", "此分组是眼睛分组（用于自动眨眼）");
+                var eyeTrack = document.createElement("span");
+                eyeTrack.className = "switchTrack";
+                eyeBox.appendChild(eyeInput);
+                eyeBox.appendChild(eyeTrack);
+                var eyeText = document.createElement("p");
+                eyeText.textContent = "眼睛";
+                eyeLabel.appendChild(eyeBox);
+                eyeLabel.appendChild(eyeText);
+                eyeRow.appendChild(eyeLabel);
+                eyeInput.addEventListener("change", function () {
+                    group.eye = !!this.checked;
+                    if (!group.eye) {
+                        // 取消标记时顺手清掉这组的闭眼元素，和嘴部取消标记一样干脆~
+                        var gItems = group.items || [];
+                        for (var gei = 0; gei < gItems.length; gei++) {
+                            if (gItems[gei]) { gItems[gei].closedEye = false; }
+                        }
+                    }
+                    renderGroups();
+                });
+                head.appendChild(eyeRow);
                 head.appendChild(makeIconButton("up", "上移分组", gi === 0, function () { moveGroup(gi, -1); }));
                 head.appendChild(makeIconButton("down", "下移分组", gi === groups.length - 1, function () { moveGroup(gi, 1); }));
                 //至少保留一个分组，只剩一个时删除按钮置灰
@@ -1871,6 +2029,7 @@
                     strip.appendChild(createItemCard(group, ii));
                 }
                 card.appendChild(head);
+                if (group.eye) { card.appendChild(createEyeClosedRow(group)); }
                 card.appendChild(strip);
                 box.appendChild(card);
             })(gi);
@@ -2455,6 +2614,7 @@
             name: name,
             multiSelect: true,
             mouth: false,
+            eye: false,
             items: []
         });
         renderGroups();
@@ -2753,6 +2913,8 @@
         if (idx < 0) { return; }
         sourceGroup.items.splice(idx, 1);
         targetGroup.items.push(item);
+        // 闭眼元素只在自己原来那组里认，搬到别组就把闭眼标记摘掉，免得误用~
+        item.closedEye = false;
         if (adjustState.selected && adjustState.selected.item === item) {
             adjustState.selected.group = targetGroup;
         }
@@ -2808,6 +2970,8 @@
         for (var i = 0; i < moved.length; i++) {
             var item = moved[i];
             targetGroup.items.push(item);
+            // 整组并走时也把闭眼标记摘掉，避免别的眼睛分组里莫名多出一个闭眼元素~
+            item.closedEye = false;
             if (adjustState.selected && adjustState.selected.item === item) {
                 adjustState.selected.group = targetGroup;
             }
@@ -3411,10 +3575,13 @@
             }
             var orderedLists = [];
             var cfgGroups = config.groups || [];
-            // 新版本机记录 / 自定义配置会带 mouth 标记；旧记录没有这个字段时保持列表原样，交给老的前缀匹配兜底~
+            // 新版本机记录 / 自定义配置会带 mouth / eye 标记；旧记录没有这些字段时保持列表原样，交给老的规则兜底~
             var hasMouthInfo = false;
+            var hasEyeInfo = false;
             for (var mhi = 0; mhi < cfgGroups.length; mhi++) {
-                if (cfgGroups[mhi] && typeof cfgGroups[mhi].mouth === "boolean") { hasMouthInfo = true; break; }
+                if (cfgGroups[mhi] && typeof cfgGroups[mhi].mouth === "boolean") { hasMouthInfo = true; }
+                if (cfgGroups[mhi] && typeof cfgGroups[mhi].eye === "boolean") { hasEyeInfo = true; }
+                if (hasMouthInfo && hasEyeInfo) { break; }
             }
             for (var gi = 0; gi < cfgGroups.length; gi++) {
                 var group = cfgGroups[gi];
@@ -3474,6 +3641,12 @@
                 } else if (list.mouthMarked !== undefined) {
                     delete list.mouthMarked;
                 }
+                // 眼睛分组标记也写进运行时结构：自动眨眼那边优先认这个标记，没标记字段才退回老的列表名推断~
+                if (hasEyeInfo) {
+                    list.eyeMarked = !!group.eye;
+                } else if (list.eyeMarked !== undefined) {
+                    delete list.eyeMarked;
+                }
                 var newItems = [];
                 var entries = group.items || [];
                 for (var ei = 0; ei < entries.length; ei++) {
@@ -3525,6 +3698,12 @@
                     item.opacity = normalizeItemOpacity(entry.opacity);
                     item.rotation = normalizeItemRotation(entry.rotation);
                     item.flipX = normalizeItemFlipX(entry.flipX);
+                    // 闭眼元素标记跟着元素走：只有眼睛分组里才认，其它分组一律清掉防误用~
+                    if (hasEyeInfo && group.eye && entry.closedEye) {
+                        item.closedEyeMarked = true;
+                    } else if (item.closedEyeMarked !== undefined) {
+                        delete item.closedEyeMarked;
+                    }
                     list.appendChild(item);
                     item.addTarget = list;
                     newItems.push(item);
@@ -3612,7 +3791,8 @@
                     scale: Math.round(normalizeItemScale(it.scale) * 1000) / 1000,
                     opacity: Math.round(normalizeItemOpacity(it.opacity) * 1000) / 1000,
                     flipX: normalizeItemFlipX(it.flipX),
-                    rotation: normalizeItemRotation(it.rotation)
+                    rotation: normalizeItemRotation(it.rotation),
+                    closedEye: !!it.closedEye
                 });
                 totalItems++;
             }
@@ -3620,6 +3800,7 @@
                 name: String(g.name == null ? "" : g.name).trim() || "未命名分组",
                 multiSelect: g.multiSelect !== false,
                 mouth: !!g.mouth,
+                eye: !!g.eye,
                 items: items
             });
         }
@@ -3646,6 +3827,7 @@
                         opacity: Math.round(normalizeItemOpacity(bi.opacity) * 1000) / 1000,
                         flipX: normalizeItemFlipX(bi.flipX),
                         rotation: normalizeItemRotation(bi.rotation),
+                        closedEye: !!bi.closedEye,
                         inserted: true,
                         img: bi.img,
                         x: Number(bi.x) || 0,
@@ -3665,7 +3847,8 @@
                     scale: Math.round(normalizeItemScale(bi.scale) * 1000) / 1000,
                     opacity: Math.round(normalizeItemOpacity(bi.opacity) * 1000) / 1000,
                     flipX: normalizeItemFlipX(bi.flipX),
-                    rotation: normalizeItemRotation(bi.rotation)
+                    rotation: normalizeItemRotation(bi.rotation),
+                    closedEye: !!bi.closedEye
                 });
             }
             bGroups.push({
@@ -3674,6 +3857,7 @@
                 name: String(bg.name == null ? "" : bg.name).trim() || "未命名分组",
                 multiSelect: bg.multiSelect !== false,
                 mouth: !!bg.mouth,
+                eye: !!bg.eye,
                 items: bItems
             });
         }
@@ -3705,12 +3889,13 @@
         var groups = st.groups || [];
         for (var i = 0; i < groups.length; i++) {
             var g = groups[i];
-            parts.push("G" + (g.id || "") + "|" + (g.name || "") + "|" + (g.multiSelect ? 1 : 0));
+            parts.push("G" + (g.id || "") + "|" + (g.name || "") + "|" + (g.multiSelect ? 1 : 0)
+                + "|" + (g.eye ? 1 : 0));
             var items = g.items || [];
             for (var j = 0; j < items.length; j++) {
                 var it = items[j];
                 parts.push("I" + (it.layerIndex == null ? "" : it.layerIndex) + "|" + (it.name || "") +
-                    "|" + (it.dx || 0) + "|" + (it.dy || 0));
+                    "|" + (it.dx || 0) + "|" + (it.dy || 0) + "|" + (it.closedEye ? 1 : 0));
             }
         }
         return parts.join("\n");

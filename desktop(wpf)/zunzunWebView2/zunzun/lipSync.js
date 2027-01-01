@@ -32,7 +32,8 @@ var lipState = {
     blinkWindows: [],       // 眨眼时刻表：[{at, dur}]，由固定种子生成，预览与导出一致
     blinkCursor: 0,         // 时刻表游标，避免每帧从头扫
     blinkSeed: 0,           // 当前种子（重建时刻表时复位）
-    eyeSwap: null,          // 当前立绘可用的眨眼素材：{list, open, half, closed}
+    eyeSwaps: [],           // 当前立绘可用的眨眼素材组（左右眼分开时可能有多个）：[{list, open, half, closed}]
+    eyeSwap: null,          // 第一组眨眼素材的引用，提示文案和旧逻辑兜底用
     // 片段衔接参数不放在全局：每个区间各自保存开头回弹 / 末尾挤压（见 lipRegionTrans）
     mouthList: null,        // 当前参与驱动的嘴部 rowList
     mouthFrames: [],        // 参与口型的嘴部素材，按高度（近似开口大小）从小到大排序
@@ -347,6 +348,26 @@ function lipGetMouthLists() {
     return fallback;
 }
 
+// 找出所有“眼睛”rowList：优先认调整页标记的眼睛分组（可以标记多组，左右眼分开也能各眨各的），
+// 老立绘 / 旧记录没有标记信息时再退回原来的列表名推断（眼睛 / Eye 开头，排除眼框和特效）~
+function lipGetEyeLists() {
+    var marked = [];
+    var fallback = [];
+    var hasMarkInfo = false;
+    for (var i = 0; i < allRowLists.length; i++) {
+        var list = allRowLists[i];
+        if (!list || !list.id) { continue; }
+        if (list.eyeMarked === true) { marked.push(list); }
+        if (typeof list.eyeMarked === "boolean") { hasMarkInfo = true; }
+        var isDefaultEye = (typeof rowList_isEyeId === "function") ? rowList_isEyeId(list.id) : lipIsEyeList(list);
+        if (isDefaultEye) { fallback.push(list); }
+    }
+    if (marked.length) { return marked; }
+    // 结构里已经有明确标记（全部为 false）说明用户在调整页取消了眼睛标记，不再按名字硬认~
+    if (hasMarkInfo) { return []; }
+    return fallback;
+}
+
 // 把嘴巴 rowList 切成可多选；第一次进入时记下原来的多选状态和勾选项，离开时还原，
 // 这样不会影响完整立绘 / 表情包模式里嘴巴只能单选的行为
 function lipEnableMouthMultiSelect() {
@@ -483,7 +504,10 @@ function lipLoadImage(src) {
 function lipRefreshStatic() {
     var version = ++lipState.staticVersion;
     var mouthSet = lipGetMouthLists();
-    lipState.eyeSwap = lipFindEyeSwap();   // 换立绘 / 改选眼睛后重新找眨眼素材
+    // 换立绘 / 改选眼睛后重新找眨眼素材；左右眼分开的立绘可能同时有好几组~
+    var eyeSwaps = lipFindEyeSwaps();
+    lipState.eyeSwaps = eyeSwaps;
+    lipState.eyeSwap = eyeSwaps[0] || null;
     var ops = [];
     for (var li = allRowLists.length - 1; li >= 0; li--) {
         var list = allRowLists[li];
@@ -495,9 +519,13 @@ function lipRefreshStatic() {
             if (list === lipState.mouthList) { ops.push({ type: "mouth" }); }
             continue;
         }
-        // 眨眼的那套眼睛也留槽位：位置照旧，画哪张由时间决定
-        if (lipState.eyeSwap && list === lipState.eyeSwap.list) {
-            var eyeOp = lipEyeSlotOp(lipState.eyeSwap);
+        // 眨眼的那几套眼睛都留槽位：位置照旧，画哪张由时间决定
+        var eyeSwapForList = null;
+        for (var es = 0; es < eyeSwaps.length; es++) {
+            if (eyeSwaps[es].list === list) { eyeSwapForList = eyeSwaps[es]; break; }
+        }
+        if (eyeSwapForList) {
+            var eyeOp = lipEyeSlotOp(eyeSwapForList);
             if (eyeOp) { ops.push(eyeOp); }
             continue;
         }
@@ -611,45 +639,94 @@ function lipPickEyeByPattern(list, ref, pats, excludePats) {
     return best;
 }
 
-// 当前立绘能不能眨眼：找到一条眼睛列表，里面有恰好一张选中的睁眼素材 + 一张闭眼素材
-function lipFindEyeSwap() {
-    var mouthSet = lipGetMouthLists();
-    var fallback = null;
-    for (var i = 0; i < allRowLists.length; i++) {
-        var list = allRowLists[i];
-        if (!list || !list.items || !list.items.length) { continue; }
-        if (mouthSet.indexOf(list) >= 0) { continue; }
-        if (!lipIsEyeList(list)) { continue; }
+// 调整页给这组指定的闭眼元素：同一个列表里只认第一个带 closedEyeMarked 的素材~
+function lipPickMarkedClosedEye(list) {
+    var items = (list && list.items) || [];
+    for (var i = 0; i < items.length; i++) {
+        var it = items[i];
+        if (!it || !it.closedEyeMarked || !it.img) { continue; }
+        return it;
+    }
+    return null;
+}
 
-        var selected = list.items.filter(function (it) { return it && it.isSelected; });
-        // 两种起点都可以眨眼：
-        // - 勾了一张睁眼素材：眨眼时换成闭眼，回来再换回这张；
-        // - 一张都没勾（不少立绘的睁眼是画在脸上的，眼睛列表只放表情覆盖层）：眨眼时叠一张闭眼上去，结束就撤掉。
-        if (selected.length > 1) { continue; }
-        var open = selected.length === 1 ? selected[0] : null;
-        if (open && !open.img) { continue; }
-        // 用户本来选的就是闭眼/半闭眼：没有“睁眼”可以换回来，直接不眨眼
-        if (open && lipMatchAny(lipItemText(open), lipEyeShutPats)) { continue; }
-        if (open && lipMatchAny(lipItemText(open), lipEyeSquintPats)) { continue; }
+// 在一组眼睛素材里找眨眼方案：有调整页指定的闭眼元素就用它，没有就按素材名 / 画面特征推断~
+function lipFindEyeSwapInList(list, useUserMark) {
+    var selected = list.items.filter(function (it) { return it && it.isSelected; });
+    // 两种起点都可以眨眼：
+    // - 勾了一张睁眼素材：眨眼时换成闭眼，回来再换回这张；
+    // - 一张都没勾（不少立绘的睁眼是画在脸上的，眼睛列表只放表情覆盖层）：眨眼时叠一张闭眼上去，结束就撤掉。
+    if (selected.length > 1) { return null; }
+    var open = selected.length === 1 ? selected[0] : null;
+    if (open && !open.img) { return null; }
+    // 用户本来选的就是闭眼/半闭眼：没有“睁眼”可以换回来，直接不眨眼
+    if (open && lipMatchAny(lipItemText(open), lipEyeShutPats)) { return null; }
+    if (open && lipMatchAny(lipItemText(open), lipEyeSquintPats)) { return null; }
 
+    // 调整页标记的闭眼元素优先；和睁眼是同一张就没办法换，直接不眨~
+    var shut = null;
+    var byMark = false;
+    if (useUserMark) {
+        var markedClosed = lipPickMarkedClosedEye(list);
+        if (markedClosed && markedClosed === open) { return null; }
+        if (markedClosed) { shut = markedClosed; byMark = true; }
+    }
+    var byPixel = false;
+    if (!shut) {
         // 先找真闭眼（「半闭」这类不算：眯一下不是眨眼，那几个在下面当中间帧）
-        var shut = lipPickEyeByPattern(list, open, lipEyeShutPats, lipEyeSquintPats);
-        var byPixel = false;
+        shut = lipPickEyeByPattern(list, open, lipEyeShutPats, lipEyeSquintPats);
         if (!shut) {
             // 素材没有语义命名（比如向日葵俊达萌的「眼睛1~25」）时，按像素特征兜底找一条闭合线
             shut = lipPickEyeByPixel(list, open);
             byPixel = !!shut;
-            if (!shut && lipEyePixelBusy(list)) { return null; }  // 还在统计像素，统计完会重新调一次
+            if (!shut && lipEyePixelBusy(list)) { lipEyeFindBusy = true; return null; }  // 还在统计像素，统计完会重新调一次
         }
-        if (!shut) { continue; }
-        // 中间那帧（合眼过程）：优先半闭/半睁，和闭眼是同一张就不要了
-        var half = lipPickEyeByPattern(list, open, [/半闭/, /半閉/, /half/i, /半睁/, /half.?open/i], lipEyeBadPats);
-        if (half === shut) { half = null; }
-        var cand = { list: list, open: open, half: half, closed: shut, approx: false, byPixel: byPixel };
-        if (String(list.id).indexOf("眼睛") === 0) { return cand; }  // 优先「眼睛」开头的列表
+    }
+    if (!shut) { return null; }
+    // 中间那帧（合眼过程）：优先半闭/半睁，和闭眼 / 睁眼是同一张就不要了
+    var half = lipPickEyeByPattern(list, open, [/半闭/, /半閉/, /half/i, /半睁/, /half.?open/i], lipEyeBadPats);
+    if (half === shut || half === open) { half = null; }
+    return { list: list, open: open, half: half, closed: shut, approx: false, byPixel: byPixel, byMark: byMark };
+}
+
+// 当前立绘能不能眨眼：返回所有可用的眼睛方案。优先认调整页标记的眼睛分组（可多组，左右眼各标各的），
+// 没标记过就延续原来的做法：只挑一组，优先「眼睛」开头的列表~
+var lipEyeFindBusy = false;
+function lipFindEyeSwaps() {
+    lipEyeFindBusy = false;
+    var mouthSet = lipGetMouthLists();
+    var eyeLists = lipGetEyeLists();
+    var hasMarkInfo = false;
+    for (var mi = 0; mi < allRowLists.length; mi++) {
+        var ml = allRowLists[mi];
+        if (ml && typeof ml.eyeMarked === "boolean") { hasMarkInfo = true; break; }
+    }
+    var swaps = [];
+    if (hasMarkInfo) {
+        // 明确标记：每个标记的眼睛分组都单独算一组，左右眼分开的立绘能同时眨~
+        for (var i = 0; i < eyeLists.length; i++) {
+            var markedList = eyeLists[i];
+            if (!markedList || !markedList.items || !markedList.items.length) { continue; }
+            if (mouthSet.indexOf(markedList) >= 0) { continue; }
+            var markedCand = lipFindEyeSwapInList(markedList, true);
+            if (markedCand) { swaps.push(markedCand); }
+        }
+        return swaps;
+    }
+    // 老逻辑兜底：没标记信息时按列表名找，优先「眼睛」开头的列表，其余取第一个能用的
+    var fallback = null;
+    for (var j = 0; j < eyeLists.length; j++) {
+        var list = eyeLists[j];
+        if (!list || !list.items || !list.items.length) { continue; }
+        if (mouthSet.indexOf(list) >= 0) { continue; }
+        if (!lipIsEyeList(list)) { continue; }
+        var cand = lipFindEyeSwapInList(list, false);
+        if (lipEyeFindBusy) { return []; }  // 还在统计像素，统计完会重新调一次
+        if (!cand) { continue; }
+        if (String(list.id).indexOf("眼睛") === 0) { return [cand]; }
         if (!fallback) { fallback = cand; }
     }
-    return fallback;
+    return fallback ? [fallback] : [];
 }
 
 // —— 像素兜底：素材名全是「眼睛1」「Eyes 12」这种，名字里没有任何可判断的语义时，
@@ -811,7 +888,7 @@ function lipBuildBlinkWindows() {
 
 // 当前时刻处于某次眨眼的第几段：返回 -1 表示睁眼，0~1 表示眨眼进度
 function lipBlinkPhaseAt(timeSec) {
-    if (!lipState.blinkEnabled || !lipState.eyeSwap) { return -1; }
+    if (!lipState.blinkEnabled || !lipState.eyeSwaps || !lipState.eyeSwaps.length) { return -1; }
     var ws = lipState.blinkWindows;
     if (!ws || !ws.length) {
         lipBuildBlinkWindows();
@@ -1135,8 +1212,8 @@ function lipFindRegionById(id) {
 // 嘴部不固化：只留一个“嘴部槽位”，区间内继续用当前勾选的口型跟音频自动切换。
 function lipCaptureRegionOps() {
     var mouthSet = lipGetMouthLists();
-    // 眨眼素材按“抓取这一刻的勾选”算，所以每个区间带着自己那套睁眼/半闭/闭眼
-    var eyeSwap = lipFindEyeSwap();
+    // 眨眼素材按“抓取这一刻的勾选”算，所以每个区间带着自己那几套睁眼/半闭/闭眼
+    var eyeSwaps = lipFindEyeSwaps();
     var ops = [];
     for (var li = allRowLists.length - 1; li >= 0; li--) {
         var list = allRowLists[li];
@@ -1145,8 +1222,12 @@ function lipCaptureRegionOps() {
             if (list === lipState.mouthList) { ops.push({ type: "mouth" }); }
             continue;
         }
-        if (eyeSwap && list === eyeSwap.list) {
-            var eyeOp = lipEyeSlotOp(eyeSwap);
+        var eyeSwapForList = null;
+        for (var es = 0; es < eyeSwaps.length; es++) {
+            if (eyeSwaps[es].list === list) { eyeSwapForList = eyeSwaps[es]; break; }
+        }
+        if (eyeSwapForList) {
+            var eyeOp = lipEyeSlotOp(eyeSwapForList);
             if (eyeOp) { ops.push(eyeOp); }
             continue;
         }
@@ -2339,16 +2420,30 @@ function lipDrawExportFrame(t) {
 // ============================================================
 
 // 下载 Blob：浏览器直接触发下载；HBuilder 打包环境额外写一份到 _downloads
+// onDone / onFail 是保存结果回调：真开始下载才报完成，触发失败要把原因带回去，
+// 免得调用方的完成 / 失败提示一直不亮的说~
 function lipDownloadBlob(blob, filename, onDone, onFail) {
     // 桌面浏览器下载拿不到真实写入进度，保存阶段先推到 20%，点下下载再补满
     lipShowSaveProgress("保存中");
     lipSetSaveProgress(20);
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
+    var url = "";
+    var a = null;
+    try {
+        url = URL.createObjectURL(blob);
+        a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+    } catch (e) {
+        // 连下载都没点起来就别装作成功，收拾干净后把原因交给调用方
+        if (url) { try { URL.revokeObjectURL(url); } catch (e2) { } }
+        if (a && a.remove) { try { a.remove(); } catch (e3) { } }
+        lipHideSaveProgress();
+        console.error("下载失败", e);
+        if (typeof onFail === "function") { onFail((e && e.message) ? e.message : String(e)); }
+        return;
+    }
     lipSetSaveProgress(100);
     lipSetExportStatus("下载已开始：" + filename);
     lipHideExportProgressLater(800);
@@ -2356,7 +2451,7 @@ function lipDownloadBlob(blob, filename, onDone, onFail) {
         URL.revokeObjectURL(url);
         a.remove();
     }, 10000);
-    if (onDone) { onDone(); }
+    if (typeof onDone === "function") { onDone(); }
 
     if (typeof plus !== "undefined" && plus.io) {
         try {
@@ -2951,10 +3046,16 @@ function lipExportGif() {
         if (frame >= total) {
             parts.push(new Uint8Array([0x3B])); // GIF 结束符
             var blob = new Blob(parts, { type: "image/gif" });
-            lipDownloadBlob(blob, lipSafeFileName() + "_对口型.gif");
-            lipSetExportStatus("GIF 导出完成（" + total + " 帧）");
-            tip("GIF 导出完成");
             lipState.exporting = false;
+            // 保存是异步的：先提示「正在保存」，真正存好 / 存失败再回调
+            lipSetExportStatus("GIF 已生成，正在保存...");
+            lipDownloadBlob(blob, lipSafeFileName() + "_对口型.gif", function () {
+                lipSetExportStatus("GIF 导出完成（" + total + " 帧）");
+                tip("GIF 导出完成");
+            }, function (msg) {
+                lipHideSaveProgress();
+                lipSetExportStatus("GIF 保存失败：" + msg);
+            });
             return;
         }
         var t = frame / fps;
@@ -3303,15 +3404,21 @@ function lipExportMp4ByRecording() {
         var blob = new Blob(chunks, { type: (rec.mimeType || mime || "video/webm").split(";")[0] });
         var isMp4 = blob.type.indexOf("mp4") >= 0;
         var ext = isMp4 ? ".mp4" : ".webm";
-        lipDownloadBlob(blob, lipSafeFileName() + "_蓝底对口型" + ext);
-        if (isMp4) {
-            lipSetExportStatus("MP4 导出完成");
-            tip("MP4 导出完成");
-        }
-        else {
-            lipSetExportStatus("当前环境不支持 MP4，已导出 WebM");
-            tip("当前环境不支持 MP4，已导出 WebM", 3000);
-        }
+        // 保存是异步的：先提示「正在保存」，真正存好 / 存失败再回调
+        lipSetExportStatus("视频已录制，正在保存...");
+        lipDownloadBlob(blob, lipSafeFileName() + "_蓝底对口型" + ext, function () {
+            if (isMp4) {
+                lipSetExportStatus("MP4 导出完成");
+                tip("MP4 导出完成");
+            }
+            else {
+                lipSetExportStatus("当前环境不支持 MP4，已导出 WebM");
+                tip("当前环境不支持 MP4，已导出 WebM", 3000);
+            }
+        }, function (msg) {
+            lipHideSaveProgress();
+            lipSetExportStatus("视频保存失败：" + msg);
+        });
     }).catch(function (err) {
         console.error("录制失败", err);
         lipState.recording = false;
@@ -3415,7 +3522,9 @@ function lipSyncBlinkUI() {
     var slider = document.getElementById("input_lipBlinkSpeed");
     var hint = document.getElementById("text_lipBlinkHint");
     if (!input) { return; }
-    var ok = !!lipState.eyeSwap;
+    var swaps = lipState.eyeSwaps || [];
+    if (!swaps.length && lipState.eyeSwap) { swaps = [lipState.eyeSwap]; }
+    var ok = swaps.length > 0;
     input.disabled = !ok;
     if (slider) { slider.disabled = !ok; }
     lipSyncSwitchStyle("lipBlink", ok && input.checked);
@@ -3423,12 +3532,18 @@ function lipSyncBlinkUI() {
         if (!ok) {
             hint.textContent = "当前立绘的眼睛里没有闭眼素材，自动眨眼暂时用不了";
         }
-        else if (lipState.eyeSwap.byPixel) {
-            // 素材名认不出闭眼，是按像素特征挑的：告诉用户用的是哪张，免得以为是乱挑
-            hint.textContent = "素材名里没有闭眼关键词，按画面特征挑了「" + lipState.eyeSwap.closed.name + "」当闭合帧";
-        }
         else {
-            hint.textContent = "";
+            // 素材名认不出闭眼，是按像素特征挑的：告诉用户用的是哪张，免得以为是乱挑
+            var pixelNames = [];
+            for (var i = 0; i < swaps.length; i++) {
+                if (swaps[i] && swaps[i].byPixel && swaps[i].closed) { pixelNames.push(swaps[i].closed.name); }
+            }
+            if (pixelNames.length) {
+                hint.textContent = "素材名里没有闭眼关键词，按画面特征挑了「" + pixelNames.join("」「") + "」当闭合帧";
+            }
+            else {
+                hint.textContent = "";
+            }
         }
     }
 }
