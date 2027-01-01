@@ -564,7 +564,7 @@
                 <p id="text_lipTransitionRebound" class="lipRegionPanelValue">50%</p>
             </div>
             <!-- 把当前分界的衔接参数套用到所有区间分界 -->
-            <div class="dialogView_region_buttons" style="margin-top: 2px;">
+            <div class="dialogView_region_buttons">
                 <button onclick="lipApplyJointTransToAll()">应用到全部区间分界</button>
             </div>
             <div class="dialogView_region_buttons">
@@ -794,7 +794,10 @@
 <script src="lipMp4.js"></script>
 <script src="splitter.js"></script>
 <script>
-    checkUpdate();
-    hideDialogViewMode();
+    // 预览页 iframe 模式只加载编辑区，不检测更新也不弹模式选择（直接看 hash，双保险）~
+    if (String(location.hash || "").indexOf("zsePreview=1") < 0) {
+        checkUpdate();
+        hideDialogViewMode();
+    }
 </script>
 </html>

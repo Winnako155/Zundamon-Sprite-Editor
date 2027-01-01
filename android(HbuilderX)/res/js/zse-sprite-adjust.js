@@ -24,11 +24,14 @@
         plus: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>',
         // 插入素材：图片相框 + 小太阳 + 山形
         image: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><circle cx="6" cy="6.5" r="1"/><path d="M3.5 11.5l3-3 2.5 2.5 1.5-1.5 2 2"/></svg>',
+        // 元素调节：三条滑杆，提示这个按钮是调位置参数的~
+        adjust: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/><circle cx="5.5" cy="4" r="1.4"/><circle cx="10.5" cy="8" r="1.4"/><circle cx="6.5" cy="12" r="1.4"/></svg>',
         trash: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 4.5h10"/><path d="M6 4.5V3h4v1.5"/><path d="M4.5 4.5l.6 8a1 1 0 0 0 1 .9h3.8a1 1 0 0 0 1-.9l.6-8"/><path d="M6.7 7v4M9.3 7v4"/></svg>'
     };
 
     var adjustState = null; // 当前调整页状态
-    var adjustActiveTab = "groups"; // 当前标签页：groups = 分组与图层，mutex = 互斥逻辑
+    var adjustActiveTab = "groups"; // 当前标签页：groups = 分组与图层，mutex = 互斥逻辑，preview = 预览
+    var adjustMutexDraftRule = null; // 离开互斥逻辑时暂存的未保存源码，供预览页签带进去执行
     var adjustHideTimer = 0;
     var adjustPreviewTimer = 0;
     var previewImages = {}; // 预览图缓存：source.key -> Image
@@ -355,6 +358,12 @@
                 callback(null, errText || "没有读到可用的分组");
                 return;
             }
+            // 没有自带 actorHooks 的内置立绘（例如向日葵俊达萌）不生成任何默认规则，
+            // 互斥逻辑页只放一行说明注释，点选行为交给分组自身的多选设置~
+            raw.hasBuiltinHook = !!capturedHook;
+            if (!raw.hasBuiltinHook) {
+                raw.hookSource = buildBuiltinNoHookComment();
+            }
             if (!(raw.canvasWidth > 0)) { raw.canvasWidth = 1082; }
             if (!(raw.canvasHeight > 0)) { raw.canvasHeight = 1650; }
             // 立绘脚本原本的 actorHooks 可能还依赖脚本里的其它小函数，
@@ -377,6 +386,11 @@
         script.onerror = function () { finish("结构脚本加载失败"); };
         timer = setTimeout(function () { finish("结构脚本加载超时"); }, 10000);
         (doc.body || doc.head || doc.documentElement).appendChild(script);
+    }
+
+    // 没有自带 actorHooks 的内置立绘：代码区只显示这一行中文注释，不自动生成规则~
+    function buildBuiltinNoHookComment() {
+        return "// 这个立绘本身没有写互斥规则，点选元素时按分组自身的多选设置处理~";
     }
 
     // 关掉调整页 / 换一个立绘时，把演练用的隐藏 iframe 一起收掉，别让它在后台占着内存~
@@ -477,6 +491,42 @@
     }
 
     // ---------- 调整页状态转换 ----------
+    // 老规则：分组 id 以「嘴巴 / 嘴 / 口」开头就当成嘴部分组，用于默认点亮嘴部标记~
+    function isDefaultMouthGroupId(id) {
+        var text = String(id == null ? "" : id);
+        return text.indexOf("嘴巴") === 0 || text.indexOf("嘴") === 0 || text.indexOf("口") === 0;
+    }
+
+    function getGroupMouthId(group) {
+        if (!group) { return ""; }
+        if (group.id != null && String(group.id) !== "") { return String(group.id); }
+        return String(group.name == null ? "" : group.name);
+    }
+
+    // 每个立绘最多一个嘴部分组：已保存过标记就按保存值（并只保留第一个 true），
+    // 没保存过（老记录 / 首次打开）就按老 id 前缀推断第一个匹配的分组~
+    function finalizeMouthMarks(groups, hasSavedMouth) {
+        var marked = null;
+        for (var i = 0; i < groups.length; i++) {
+            var g = groups[i];
+            if (!g) { continue; }
+            if (hasSavedMouth) {
+                if (g.mouth && !marked) { marked = g; g.mouth = true; }
+                else { g.mouth = false; }
+            } else {
+                g.mouth = false;
+            }
+        }
+        if (!hasSavedMouth) {
+            for (var j = 0; j < groups.length; j++) {
+                if (groups[j] && isDefaultMouthGroupId(getGroupMouthId(groups[j]))) {
+                    groups[j].mouth = true;
+                    break;
+                }
+            }
+        }
+    }
+
     function indexRawItems(raw) {
         var map = {};
         var groups = (raw && raw.groups) || [];
@@ -493,14 +543,20 @@
         var cfg = window.zseCustomSprite.getRecordConfig(record, true);
         var groups = [];
         var list = (cfg && cfg.groups) || [];
+        var hasSavedMouth = false;
+        for (var mi = 0; mi < list.length; mi++) {
+            if (list[mi] && typeof list[mi].mouth === "boolean") { hasSavedMouth = true; break; }
+        }
         for (var gi = 0; gi < list.length; gi++) {
             var src = list[gi] || {};
             var group = {
                 key: "custom:" + gi,
                 srcIndex: null,
+                id: src.name || "未命名分组",
                 name: src.name || "未命名分组",
                 //旧配置没有 multiSelect 字段时按可多选处理~
                 multiSelect: src.multiSelect !== false,
+                mouth: hasSavedMouth ? !!src.mouth : false,
                 items: []
             };
             var items = src.items || [];
@@ -525,6 +581,7 @@
             }
             groups.push(group);
         }
+        finalizeMouthMarks(groups, hasSavedMouth);
         return groups;
     }
 
@@ -547,6 +604,10 @@
                 removedRefs[String(saved.removedRefs[rr])] = true;
             }
         }
+        var hasSavedMouth = false;
+        for (var mg = 0; mg < savedGroups.length; mg++) {
+            if (savedGroups[mg] && typeof savedGroups[mg].mouth === "boolean") { hasSavedMouth = true; break; }
+        }
 
         function makeEntry(rawEntry, savedItem) {
             var rawItem = rawEntry.item;
@@ -557,10 +618,11 @@
                     ? String(savedItem.name) : rawItem.name,
                 dx: savedItem ? (Number(savedItem.dx) || 0) : 0,
                 dy: savedItem ? (Number(savedItem.dy) || 0) : 0,
-                scale: normalizeItemScale(savedItem && savedItem.scale),
-                opacity: normalizeItemOpacity(savedItem && savedItem.opacity),
-                flipX: normalizeItemFlipX(savedItem && savedItem.flipX),
-                rotation: normalizeItemRotation(savedItem && savedItem.rotation),
+                // 没有本机调整记录时要把 undefined 传给归一化函数，不能传 null（Number(null) 会变成 0，透明度就全透明了）~
+                scale: normalizeItemScale(savedItem ? savedItem.scale : undefined),
+                opacity: normalizeItemOpacity(savedItem ? savedItem.opacity : undefined),
+                flipX: normalizeItemFlipX(savedItem ? savedItem.flipX : undefined),
+                rotation: normalizeItemRotation(savedItem ? savedItem.rotation : undefined),
                 // 演练勾选：内置立绘按结构脚本里默认勾选的状态起步~
                 _simPicked: !!rawItem.selected
             };
@@ -573,8 +635,10 @@
             var group = {
                 key: sg.key ? String(sg.key) : (srcIndex != null ? ("src:" + srcIndex) : ("new:legacy:" + gi)),
                 srcIndex: srcIndex,
+                id: rawGroup ? String(rawGroup.id != null ? rawGroup.id : (rawGroup.title || "")) : "",
                 name: sg.name ? String(sg.name) : (rawGroup ? rawGroup.title : "未命名分组"),
                 multiSelect: sg.multiSelect !== undefined ? !!sg.multiSelect : (rawGroup ? rawGroup.multiSelect : true),
+                mouth: hasSavedMouth ? !!sg.mouth : false,
                 items: []
             };
             var savedItems = sg.items || [];
@@ -630,8 +694,10 @@
                     target = {
                         key: "src:" + rgi,
                         srcIndex: rgi,
+                        id: String(rg.id != null ? rg.id : (rg.title || "")),
                         name: rg.title || "未命名分组",
                         multiSelect: !!rg.multiSelect,
+                        mouth: false,
                         items: []
                     };
                     groups.push(target);
@@ -646,8 +712,10 @@
                 var fallback = {
                     key: "src:" + i,
                     srcIndex: i,
+                    id: String(rawG.id != null ? rawG.id : (rawG.title || "")),
                     name: rawG.title || "未命名分组",
                     multiSelect: !!rawG.multiSelect,
+                    mouth: false,
                     items: []
                 };
                 for (var j = 0; j < rawG.items.length; j++) {
@@ -657,6 +725,7 @@
                 groups.push(fallback);
             }
         }
+        finalizeMouthMarks(groups, hasSavedMouth);
         return groups;
     }
 
@@ -705,6 +774,7 @@
             '<div class="zseAdjustTabs" id="zseAdjustTabs" role="tablist">' +
                 '<button type="button" class="zseAdjustTab isActive" id="zseAdjustTabGroups" role="tab" aria-selected="true">分组与图层</button>' +
                 '<button type="button" class="zseAdjustTab" id="zseAdjustTabMutex" role="tab" aria-selected="false">互斥逻辑</button>' +
+                '<button type="button" class="zseAdjustTab" id="zseAdjustTabPreview" role="tab" aria-selected="false">预览</button>' +
             '</div>' +
             '<div class="zseAdjustMain">' +
                 '<div class="zseAdjustPreviewPane" id="zseAdjustPreviewPane">' +
@@ -729,6 +799,7 @@
                             '</div>' +
                             '<p class="zseAdjustSelectedName" id="zseAdjustSelectedName">未选择元素</p>' +
                             '<button type="button" class="zseAdjustBtn" id="zseAdjustOffsetReset">重置</button>' +
+                            '<button type="button" class="zseAdjustBtn" id="zseAdjustInspectorClose" aria-label="关闭元素调节">关闭</button>' +
                         '</div>' +
                         '<div class="zseAdjustOffsetRow">' +
                             '<span class="zseAdjustOffsetLabel">X</span>' +
@@ -764,11 +835,16 @@
                 '</div>' +
                 // 互斥逻辑面板：具体界面由 zse-mutex-editor.js 负责填进来，这里只留个容器~
                 '<div id="zseMutexPanel" style="display:none;"></div>' +
+                // 预览面板：直接嵌入主界面的立绘编辑页（独立 iframe 避免全局 id / 单例状态冲突）
+                '<div id="zsePreviewPanel" class="zsePreviewPanel" style="display:none;">' +
+                    '<iframe id="zsePreviewFrame" class="zsePreviewFrame" title="立绘预览"></iframe>' +
+                '</div>' +
             '</div>';
         document.body.appendChild(bg);
         document.body.appendChild(view);
 
         byId("zseAdjustTabGroups").addEventListener("click", function () { setAdjustTab("groups"); });
+        byId("zseAdjustTabPreview").addEventListener("click", function () { setAdjustTab("preview"); });
         byId("zseAdjustTabMutex").addEventListener("click", function () { setAdjustTab("mutex"); });
         byId("zseAdjustHelpMain").addEventListener("click", function () { showAdjustHelp("main"); });
         byId("zseAdjustHelpOffset").addEventListener("click", function () { showAdjustHelp("offset"); });
@@ -779,7 +855,7 @@
         byId("zseAdjustInsertAssets").addEventListener("click", function () { openInsertAssetPicker(); });
         var previewCanvasEl = byId("zseSpriteAdjustPreview");
         if (previewCanvasEl) {
-            previewCanvasEl.addEventListener("click", function (ev) { handlePreviewCanvasClick(ev); });
+            bindPreviewCanvasInteractions(previewCanvasEl);
         }
         ensureInsertAssetInput();
         byId("zseAdjustOffsetReset").addEventListener("click", function () {
@@ -794,17 +870,29 @@
             syncInspector();
             schedulePreviewDraw();
         });
+        // 关闭调节面板：和再点一次「调节」一样，收起面板并取消聚焦高亮~
+        byId("zseAdjustInspectorClose").addEventListener("click", function () {
+            if (!adjustState) { return; }
+            adjustState.selected = null;
+            adjustState.inspectorOpen = false;
+            syncInspector();
+            schedulePreviewDraw();
+        });
         byId("zseAdjustOffsetX").addEventListener("input", function () {
             var sel = adjustState && adjustState.selected;
             if (!sel || !sel.item) { return; }
-            sel.item.dx = Number(this.value) || 0;
+            var limits = getAdjustOffsetLimits();
+            sel.item.dx = clampOffsetValue(this.value, limits.x);
+            this.value = sel.item.dx;
             byId("zseAdjustOffsetXText").textContent = formatOffset(sel.item.dx);
             schedulePreviewDraw();
         });
         byId("zseAdjustOffsetY").addEventListener("input", function () {
             var sel = adjustState && adjustState.selected;
             if (!sel || !sel.item) { return; }
-            sel.item.dy = Number(this.value) || 0;
+            var limits = getAdjustOffsetLimits();
+            sel.item.dy = clampOffsetValue(this.value, limits.y);
+            this.value = sel.item.dy;
             byId("zseAdjustOffsetYText").textContent = formatOffset(sel.item.dy);
             schedulePreviewDraw();
         });
@@ -838,8 +926,56 @@
         });
     }
 
+    // X / Y 偏移上限按当前画布宽高动态放宽：各轴取对应边长的 3 倍，
+    // 同时至少保留原来 ±1000px 的余量，大分辨率立绘也能把元素拖出画板~
+    function getAdjustOffsetLimits() {
+        var size = getAdjustCanvasSize();
+        var width = Math.max(0, Number(size && size.width) || 0);
+        var height = Math.max(0, Number(size && size.height) || 0);
+        return {
+            x: Math.max(1000, Math.ceil(width * 3)),
+            y: Math.max(1000, Math.ceil(height * 3))
+        };
+    }
+
+    function clampOffsetValue(value, limit) {
+        var n = Number(value);
+        if (!isFinite(n)) { return 0; }
+        n = Math.round(n);
+        if (n < -limit) { return -limit; }
+        if (n > limit) { return limit; }
+        return n;
+    }
+
+    function applyOffsetLimitsToInputs(x, y) {
+        var limits = getAdjustOffsetLimits();
+        if (x) { x.min = String(-limits.x); x.max = String(limits.x); }
+        if (y) { y.min = String(-limits.y); y.max = String(limits.y); }
+        return limits;
+    }
+
     function formatOffset(value) {
-        return (Number(value) || 0) + "px";
+        var n = Number(value);
+        if (!isFinite(n)) { n = 0; }
+        n = Math.round(n);
+        if (n === 0) { n = 0; }
+        return n + "px";
+    }
+
+    // 拖动画板时只刷新 X / Y 两个控件的数值，不用整块面板都重排一遍~
+    function updateInspectorOffsetFields(item) {
+        var x = byId("zseAdjustOffsetX");
+        var y = byId("zseAdjustOffsetY");
+        var xText = byId("zseAdjustOffsetXText");
+        var yText = byId("zseAdjustOffsetYText");
+        if (!item) { return; }
+        var limits = applyOffsetLimitsToInputs(x, y);
+        item.dx = clampOffsetValue(item.dx, limits.x);
+        item.dy = clampOffsetValue(item.dy, limits.y);
+        if (x) { x.value = item.dx; }
+        if (y) { y.value = item.dy; }
+        if (xText) { xText.textContent = formatOffset(item.dx); }
+        if (yText) { yText.textContent = formatOffset(item.dy); }
     }
 
     function formatPercent(value) {
@@ -886,7 +1022,10 @@
     function showAdjustHelp(kind) {
         if (kind === "offset") {
             showDialog("元素调节",
-                "拖动 X / Y 滑条可以调整当前选中元素相对原始位置的偏移量，预览会同步更新~\n"
+                "点元素卡片是切换这个元素的显示 / 隐藏：开了「多选」的分组可以同时显示多个，没开多选的分组点另一个元素时会先关掉同组原来的显示，只留一个；画板上只绘制显示着的元素~\n"
+                + "点卡片上的「调节」按钮才会单选聚焦到该元素，下方显示它的位置调节面板，画板用主题色虚线框标出聚焦元素；调节一个当前未显示的元素时会顺手把它显示出来；再点一次同一个「调节」按钮或点面板右上角的「关闭」按钮会取消聚焦并收起面板~\n"
+                + "拖动 X / Y 滑条可以调整当前元素相对原始位置的偏移量，允许把元素移出画板，范围会按当前画布尺寸自动放宽；也可以直接在画板上按住显示着的元素拖动，X / Y 会实时同步到面板里，松手后修改照常跟着「应用」保存~\n"
+                + "点画板里显示着的元素只会聚焦它，不会把元素隐藏掉；显示 / 隐藏请在下面的元素卡片上切换~\n"
                 + "「缩放」滑条可以在 10% ~ 300% 之间放大缩小当前元素，「透明度」滑条可以控制元素的透明程度。\n"
                 + "「旋转」滑条可以在 -180° ~ 180° 之间旋转当前元素，点「水平翻转」可以把元素左右镜像过来。\n"
                 + "点「重置」可以把偏移、缩放、透明度、旋转和翻转都恢复成默认值。\n"
@@ -912,12 +1051,13 @@
             + "分组从上到下对应元素的上下层次，用分组右侧的 ↑ / ↓ 图标调整顺序。\n"
             + "分组里的元素用卡片上的 ← / → 图标调整顺序；点文件夹箭头图标可以把元素移动到别的分组里，卡片下方的垃圾桶图标可以删除元素（会先让你确认）。\n"
             + "分组名和元素名都可以直接输入修改；需要新分组时点「新建分组」，想加自己的图片就点旁边的「插入素材」，分组右侧的垃圾桶图标可以删除分组（至少保留一个分组，删除前会先让你确认，分组里还有元素时会再让你选择要移到哪个分组）。\n"
-            + "分组开了「多选」才能同时选中多个元素；没开多选的分组严格单选，点新元素时同组其它元素会自动取消，谁和谁不能共存仍然交给「互斥逻辑」里的规则来清~\n"
-            + "点击元素卡片除了选中它、在面板下方调整 X / Y 偏移、缩放、透明度、旋转和水平翻转，还会按当前生效的互斥规则和多选设置演练一遍勾选~\n"
-            + "直接点画板预览里的图层也能切换勾选，和点列表卡片走同一套多选设置和互斥规则，画板会跟着实时重绘~\n"
-            + "被规则取消 / 选中的元素会直接用主题色标在卡片上，方便在这里测试自己写的互斥逻辑；演练只是预览，不会改掉元素本身的设置~\n"
-            + builtinNote
-            + "点「应用」后配置会保存到本地，下次打开这个立绘仍然生效的说~");
+            + "「分组与图层」页只负责编辑草稿：点元素卡片是切换这个元素的显示 / 隐藏，初始显示状态和结构加载时的默认选中项一致；开了「多选」的分组可以同时显示多个，没开多选的分组点另一个元素时会先关掉同组原来的显示，只留一个；画板只绘制显示着的元素，显示 / 隐藏只在下面的卡片上切换~\n"
+            + "点卡片上的「调节」按钮或画板里显示着的元素是单选聚焦，聚焦元素用于下方面板，调节未显示的元素时会顺手把它显示出来；画板给聚焦元素加主题色虚线框，只有显示着的元素能被拖动改偏移，点画板不会把元素隐藏掉；在画板上点选元素时下面列表会平滑滚到它所在的卡片~\n"
+            + "分组上的「多选」开关同时管这页的显示 / 隐藏和保存到真实立绘的配置；「嘴部」开关用来指定对口型模式使用的嘴部分组，每个立绘最多标记一个，切换时会自动取消上一个；没标记过的老立绘会按「嘴巴 / 嘴 / 口」开头的分组自动推断并点亮~\n"
+            + "这页点击不会执行互斥规则，拖动、偏移、缩放等修改仍然写回当前显示状态下的草稿，点「应用」才保存~\n"
+            + "想试看多选和互斥效果请切到「预览」页：里面直接复用主界面的立绘编辑模式，操作的是当前草稿结构，点选元素会按真实互斥规则联动，只用于试看、不写入配置~\n"
+            + "「互斥逻辑」页用来编写和保存本机互斥规则；所有修改都要点「应用」才会保存，下次打开这个立绘仍然生效的说~\n"
+            + builtinNote);
     }
 
     // ---------- 标签切换：分组与图层 / 互斥逻辑 ----------
@@ -1000,13 +1140,15 @@
     }
 
     // 互斥逻辑编辑器需要知道当前立绘的本机规则默认值：
-    // · 内置 / 外部 PSD 立绘：结构读取时捕获的 actorHooks 源码（没有就是空）
+    // · 内置 / 外部 PSD 立绘：结构读取时捕获的 actorHooks 源码；没有自带 actorHooks 时只放一行说明注释
     // · 自定义 PSD 立绘：从空白开始
     function getMutexEditorContext() {
         if (!adjustState) { return null; }
         var isBuiltin = adjustState.kind === "builtin";
         var defaultSource = "";
+        var hasBuiltinHook = false;
         if (isBuiltin) {
+            hasBuiltinHook = !!(adjustState.raw && adjustState.raw.hasBuiltinHook);
             if (adjustState.raw && typeof adjustState.raw.hookSource === "string" && adjustState.raw.hookSource) {
                 defaultSource = adjustState.raw.hookSource;
             } else if (window.zseMutexRuntime && typeof window.zseMutexRuntime.getBuiltinSource === "function") {
@@ -1018,6 +1160,7 @@
             name: adjustState.name || "",
             kind: isBuiltin ? "builtin" : "custom",
             defaultSource: defaultSource,
+            hasBuiltinHook: hasBuiltinHook,
             reference: buildMutexReference()
         };
     }
@@ -1025,29 +1168,50 @@
     // 切换标签页：只改显隐，不碰调整页里的未保存分组编辑（点「应用」才保存分组）~
     function setAdjustTab(tab) {
         ensureAdjustPage();
-        var nextTab = (tab === "mutex") ? "mutex" : "groups";
+        var nextTab = tab === "mutex" ? "mutex" : (tab === "preview" ? "preview" : "groups");
         var wasTab = adjustActiveTab;
         adjustActiveTab = nextTab;
         var groupsPanel = byId("zseAdjustPanel");
         var mutexPanel = byId("zseMutexPanel");
+        var previewPanel = byId("zsePreviewPanel");
         var previewPane = byId("zseAdjustPreviewPane");
         var groupsTab = byId("zseAdjustTabGroups");
+        var previewTab = byId("zseAdjustTabPreview");
         var mutexTab = byId("zseAdjustTabMutex");
-        if (groupsPanel) { groupsPanel.style.display = adjustActiveTab === "mutex" ? "none" : ""; }
+        if (groupsPanel) { groupsPanel.style.display = adjustActiveTab === "groups" ? "" : "none"; }
         if (mutexPanel) { mutexPanel.style.display = adjustActiveTab === "mutex" ? "flex" : "none"; }
-        // 互斥逻辑标签只写代码，上面先不显示立绘预览，把空间都让给编辑区~
-        if (previewPane) { previewPane.style.display = adjustActiveTab === "mutex" ? "none" : ""; }
+        if (previewPanel) { previewPanel.style.display = adjustActiveTab === "preview" ? "flex" : "none"; }
+        // 互斥逻辑 / 预览标签用整块空间，上面的小画板先收起来~
+        if (previewPane) { previewPane.style.display = adjustActiveTab === "groups" ? "" : "none"; }
         if (groupsTab) {
             groupsTab.classList.toggle("isActive", adjustActiveTab === "groups");
             groupsTab.setAttribute("aria-selected", adjustActiveTab === "groups" ? "true" : "false");
+        }
+        if (previewTab) {
+            previewTab.classList.toggle("isActive", adjustActiveTab === "preview");
+            previewTab.setAttribute("aria-selected", adjustActiveTab === "preview" ? "true" : "false");
         }
         if (mutexTab) {
             mutexTab.classList.toggle("isActive", adjustActiveTab === "mutex");
             mutexTab.setAttribute("aria-selected", adjustActiveTab === "mutex" ? "true" : "false");
         }
-        if (adjustActiveTab !== "mutex") {
-            // 切回「分组与图层」时把预览重新画出来
-            if (previewPane) { schedulePreviewDraw(); }
+        // 离开互斥逻辑时先把还没保存的源码记下来（切到预览要带着这份源码去跑），再关编辑器~
+        if (adjustActiveTab !== "mutex" && wasTab === "mutex") {
+            captureMutexDraftRule();
+            if (window.zseMutexEditor && typeof window.zseMutexEditor.close === "function") {
+                window.zseMutexEditor.close();
+            }
+        }
+        // 预览还没加载完就切走了，先把父页面的预览加载弹窗收起来~
+        if (adjustActiveTab !== "preview" && wasTab === "preview") {
+            finishAdjustPreviewLoading();
+        }
+        if (adjustActiveTab === "groups") {
+            schedulePreviewDraw();
+            return;
+        }
+        if (adjustActiveTab === "preview") {
+            ensureAdjustPreviewFrame();
             return;
         }
         if (!mutexPanel) { return; }
@@ -1065,14 +1229,307 @@
         window.zseMutexEditor.open(mutexPanel, context);
     }
 
+    // ---------- 「预览」页：直接嵌入主界面的立绘编辑页 ----------
+    // 用独立 iframe 加载 index.html，主界面的全局 id / 单例状态都在 iframe 自己那份文档里，
+    // 不和调整页冲突；画板、图层列表、分组布局、缩放平移和互斥效果全部复用原版代码~
+    var adjustPreviewFrameReady = false;
+    var adjustPreviewSignature = "";
+    var adjustPreviewReloadToken = 0;
+    var adjustPreviewLoadTimer = 0;
+
+    // 预览 iframe 首次启动时页面还是空的，用统一加载弹窗盖住这段等待；
+    // 加载完或超时兜底都要收起，别让遮罩卡住调整页~
+    function startAdjustPreviewLoading() {
+        if (adjustPreviewLoadTimer) { clearTimeout(adjustPreviewLoadTimer); }
+        if (typeof showLoading === "function") { showLoading("正在加载预览…"); }
+        adjustPreviewLoadTimer = setTimeout(function () {
+            adjustPreviewLoadTimer = 0;
+            if (typeof hideLoading === "function") { hideLoading(); }
+        }, 15000);
+    }
+
+    function finishAdjustPreviewLoading() {
+        if (adjustPreviewLoadTimer) { clearTimeout(adjustPreviewLoadTimer); adjustPreviewLoadTimer = 0; }
+        if (typeof hideLoading === "function") { hideLoading(); }
+    }
+
+    // 离开互斥逻辑前把编辑器里正在编辑的源码记下来（没保存也算），切到预览时带进去执行~
+    function captureMutexDraftRule() {
+        if (!adjustState) { return; }
+        var ed = window.zseMutexEditor;
+        if (!ed || typeof ed.getActiveSource !== "function") { return; }
+        var actorKey = adjustState.actorKey;
+        var dirty = typeof ed.hasUnsavedChanges === "function" ? !!ed.hasUnsavedChanges() : false;
+        if (!dirty) {
+            if (adjustMutexDraftRule && adjustMutexDraftRule.actorKey === actorKey) { adjustMutexDraftRule = null; }
+            return;
+        }
+        var src = ed.getActiveSource(actorKey);
+        if (src == null) { return; }
+        adjustMutexDraftRule = { actorKey: actorKey, source: String(src) };
+    }
+
+    function getPreviewRuleOverride(actorKey) {
+        if (adjustMutexDraftRule && adjustMutexDraftRule.actorKey === actorKey) {
+            return String(adjustMutexDraftRule.source == null ? "" : adjustMutexDraftRule.source);
+        }
+        return null;
+    }
+
+    function applyPreviewMutexRule(win, actorKey) {
+        if (!win || typeof win.zseApplyMutexRule !== "function") { return; }
+        var options = { refresh: false };
+        var overrideSource = getPreviewRuleOverride(actorKey);
+        if (overrideSource !== null) {
+            options.source = overrideSource;
+        } else {
+            // 预览页 iframe 有自己独立的规则缓存，父窗口保存/删除互斥规则后它可能还留着旧值，
+            // 这里直接把父窗口当前生效的规则带进去，没保存过就明确要求用立绘自带规则~
+            var store = window.zseMutexStore;
+            var rule = (store && typeof store.getRule === "function") ? store.getRule(actorKey) : null;
+            if (rule && typeof rule.source === "string") {
+                options.source = rule.source;
+            } else {
+                options.useBuiltin = true;
+            }
+        }
+        win.zseApplyMutexRule(actorKey, options);
+    }
+
+    function injectAdjustPreviewFrameStyle(frame) {
+        var doc = frame && frame.contentDocument;
+        if (!doc || doc.getElementById("zsePreviewModeStyle")) { return; }
+        var style = doc.createElement("style");
+        style.id = "zsePreviewModeStyle";
+        style.textContent =
+            "html,body{height:100%;margin:0;overflow:hidden;background:#fff;}" +
+            "#mainView{margin-top:0 !important;height:100% !important;box-sizing:border-box;}" +
+            "#topBar,#panelNav,#bqbView,#lipView,#decideView,#decideView_backGround,#theStartView,#actorIntro,#dialogView_mode,#dialogView_update,#dialogView_update_backGround,#actorHookSettingRow{display:none !important;}" +
+            "/* 预览 iframe 内独立分层：整体比主页面同层 +10000（遮罩 20009 / 说明弹窗 20010 / 确认框 20013、20014 / tip 20020），保证压在 iframe 内全部编辑区上面~ */" +
+            "#dialogView_backGround{z-index:20009 !important;}" +
+            "#dialogView{z-index:20010 !important;}" +
+            "#dialogView_confirm_backGround{z-index:20013 !important;}" +
+            "#dialogView_confirm{z-index:20014 !important;}" +
+            ".tipList{z-index:20020 !important;}";
+        (doc.head || doc.documentElement).appendChild(style);
+    }
+
+    function ensureAdjustPreviewFrame() {
+        var frame = byId("zsePreviewFrame");
+        if (!frame) { return; }
+        if (!frame._zseBound) {
+            frame._zseBound = true;
+            frame.addEventListener("load", function () {
+                adjustPreviewFrameReady = true;
+                try { injectAdjustPreviewFrameStyle(frame); } catch (e) { }
+                adjustPreviewSignature = "";
+                try { loadAdjustPreviewDraft(); } catch (err) {
+                    console.error("预览页加载草稿失败", err);
+                }
+                finishAdjustPreviewLoading();
+            });
+            startAdjustPreviewLoading();
+            frame.src = "index.html#zsePreview=1";
+            return;
+        }
+        if (adjustPreviewFrameReady) {
+            loadAdjustPreviewDraft();
+        } else {
+            startAdjustPreviewLoading();
+        }
+    }
+
+    function getPreviewRuleSource(actorKey) {
+        var store = window.zseMutexStore;
+        var rule = (store && typeof store.getRule === "function") ? store.getRule(actorKey) : null;
+        return (rule && typeof rule.source === "string") ? rule.source : "";
+    }
+
+    function buildAdjustPreviewSignature(state) {
+        var hooksOn = (typeof actorHooksEnabled === "undefined") ? true : !!actorHooksEnabled;
+        var overrideSource = getPreviewRuleOverride(state.actorKey);
+        var ruleSig = overrideSource !== null
+            ? ("draft:" + overrideSource) : ("saved:" + getPreviewRuleSource(state.actorKey));
+        var sig = state.kind + "|" + state.actorKey + "|" + (hooksOn ? "1" : "0") + "|"
+            + ruleSig + "|" + (state.name || "") + "|";
+        sig += JSON.stringify(state.kind === "custom"
+            ? buildCustomDraftConfig(state) : buildBuiltinDraftConfig(state));
+        var flags = [];
+        var groups = state.groups || [];
+        for (var gi = 0; gi < groups.length; gi++) {
+            var items = groups[gi].items || [];
+            for (var ii = 0; ii < items.length; ii++) { flags.push(items[ii]._simPicked ? "1" : "0"); }
+        }
+        return sig + "|" + flags.join("");
+    }
+
+    function makeCustomPreviewRecord(state) {
+        var src = state.record || {};
+        var built = buildCustomDraftConfig(state);
+        var record = {};
+        for (var k in src) {
+            if (Object.prototype.hasOwnProperty.call(src, k)) { record[k] = src[k]; }
+        }
+        var layers = [];
+        var srcLayers = src.layers || [];
+        for (var i = 0; i < srcLayers.length; i++) {
+            var L = srcLayers[i] || {};
+            var copy = {};
+            for (var lk in L) {
+                if (Object.prototype.hasOwnProperty.call(L, lk)) { copy[lk] = L[lk]; }
+            }
+            layers.push(copy);
+        }
+        record.layers = layers;
+        record.config = { version: 1, groups: built.groups };
+        record.actorKey = state.actorKey;
+        record.name = state.name || record.name || "自定义立绘";
+        return record;
+    }
+
+    function getDraftRuntimeItemId(state, item) {
+        if (state.kind === "custom") {
+            return "zseCustomItem_" + (Number(item.layerIndex) + 1);
+        }
+        return String(item.itemId || item.ref || "");
+    }
+
+    function applyDraftPreviewSelection(win, state) {
+        var lists = (win && win.allRowLists) || [];
+        var groups = state.groups || [];
+        for (var gi = 0; gi < groups.length && gi < lists.length; gi++) {
+            var frameItems = lists[gi].items || [];
+            var draftItems = groups[gi].items || [];
+            for (var fi = 0; fi < frameItems.length; fi++) { frameItems[fi].isSelected = false; }
+            for (var di = 0; di < draftItems.length; di++) {
+                var id = getDraftRuntimeItemId(state, draftItems[di]);
+                var picked = !!draftItems[di]._simPicked;
+                for (var j = 0; j < frameItems.length; j++) {
+                    if (String(frameItems[j].id) === id) {
+                        frameItems[j].isSelected = picked;
+                        break;
+                    }
+                }
+            }
+        }
+        // 按草稿的多选设置重新同步一遍运行时列表，再刷新样式和画板~
+        if (typeof win.refreshRowListMultiSelect === "function") { win.refreshRowListMultiSelect(); }
+        if (typeof win.syncAllRowListStyles === "function") { win.syncAllRowListStyles(); }
+        if (typeof win.render === "function") { win.render(); }
+    }
+
+    function loadAdjustPreviewDraft() {
+        if (!adjustState) { return; }
+        var frame = byId("zsePreviewFrame");
+        if (!frame || !adjustPreviewFrameReady) { return; }
+        var win = frame.contentWindow;
+        if (!win) { return; }
+        var state = adjustState;
+        // 预览页签始终打开自动适配人物图层：草稿的多选设置和互斥规则都要按真实立绘执行~
+        if (typeof win.setActorHooksEnabled === "function") { win.setActorHooksEnabled(true); }
+        var sig = buildAdjustPreviewSignature(state);
+        if (sig === adjustPreviewSignature) { return; }
+        adjustPreviewSignature = sig;
+        var token = ++adjustPreviewReloadToken;
+        try {
+            injectAdjustPreviewFrameStyle(frame);
+            win.zsePreviewMode = true;
+            if (state.kind === "custom") {
+                if (typeof win.openExternalSpriteWithLayers !== "function") { return; }
+                frame._zsePreviewActorKey = "";
+                frame._zsePreviewKind = "";
+                var record = makeCustomPreviewRecord(state);
+                var cfg = {
+                    actorKey: state.actorKey,
+                    name: state.name || record.name || "自定义立绘",
+                    custom: true,
+                    structureScript: "res/js/zse-custom-structure.js"
+                };
+                win.openExternalSpriteWithLayers(cfg, record, function () {
+                    if (token !== adjustPreviewReloadToken || !adjustState) { return; }
+                    applyPreviewMutexRule(win, state.actorKey);
+                    applyDraftPreviewSelection(win, state);
+                });
+                return;
+            }
+            // 外部 PSD 立绘（平鱼绘等）的结构脚本是 structureScript，不能拿列表页的提示脚本当结构用~
+            var extCfg = state.actorConfig || null;
+            if (state.kind === "builtin" && extCfg && !extCfg.custom && extCfg.structureScript
+                && state.record && state.record.layers && state.record.layers.length
+                && typeof win.openExternalSpriteWithLayers === "function") {
+                if (frame._zsePreviewActorKey === state.actorKey && frame._zsePreviewKind === state.kind) {
+                    var extDraftCfg = buildBuiltinDraftConfig(state);
+                    if (typeof win.zseApplySpriteAdjustConfig === "function") {
+                        win.zseApplySpriteAdjustConfig(state.actorKey, extDraftCfg);
+                    }
+                    applyPreviewMutexRule(win, state.actorKey);
+                    applyDraftPreviewSelection(win, state);
+                    return;
+                }
+                frame._zsePreviewActorKey = state.actorKey;
+                frame._zsePreviewKind = state.kind;
+                var extPreviewCfg = {
+                    actorKey: state.actorKey,
+                    name: state.name || extCfg.name || "外部立绘",
+                    custom: false,
+                    structureScript: extCfg.structureScript
+                };
+                win.openExternalSpriteWithLayers(extPreviewCfg, state.record, function () {
+                    if (token !== adjustPreviewReloadToken || !adjustState) { return; }
+                    var cfg = buildBuiltinDraftConfig(state);
+                    if (typeof win.zseApplySpriteAdjustConfig === "function") {
+                        win.zseApplySpriteAdjustConfig(state.actorKey, cfg);
+                    }
+                    applyPreviewMutexRule(win, state.actorKey);
+                    applyDraftPreviewSelection(win, state);
+                });
+                return;
+            }
+            var info = (window.decideViewActorByKey && window.decideViewActorByKey[state.actorKey]) || {};
+            var jsPath = info.jsPath || (state.actorConfig && state.actorConfig.structureScript)
+                || ("res/js/" + state.actorKey + ".js");
+            var actorName = state.name || info.name || (state.raw && state.raw.actorName) || state.actorKey;
+            if (frame._zsePreviewActorKey === state.actorKey && frame._zsePreviewKind === state.kind) {
+                // 同一个立绘只是草稿变了：直接套新草稿配置，不用重复插入结构脚本~
+                var cfg = buildBuiltinDraftConfig(state);
+                if (typeof win.zseApplySpriteAdjustConfig === "function") {
+                    win.zseApplySpriteAdjustConfig(state.actorKey, cfg);
+                }
+                applyPreviewMutexRule(win, state.actorKey);
+                applyDraftPreviewSelection(win, state);
+                return;
+            }
+            if (typeof win.switchActor !== "function") { return; }
+            frame._zsePreviewActorKey = state.actorKey;
+            frame._zsePreviewKind = state.kind;
+            win.switchActor(actorName, jsPath, state.actorKey, function () {
+                if (token !== adjustPreviewReloadToken || !adjustState) { return; }
+                var cfg = buildBuiltinDraftConfig(state);
+                if (typeof win.zseApplySpriteAdjustConfig === "function") {
+                    win.zseApplySpriteAdjustConfig(state.actorKey, cfg);
+                }
+                applyPreviewMutexRule(win, state.actorKey);
+                applyDraftPreviewSelection(win, state);
+            });
+        } catch (err) {
+            console.error("预览页加载草稿失败", err);
+        }
+    }
+
     function showAdjustPage() {
         ensureAdjustPage();
+        finishAdjustPreviewLoading();
         if (adjustHideTimer) { clearTimeout(adjustHideTimer); adjustHideTimer = 0; }
         var nameEl = byId("zseAdjustSpriteName");
         if (nameEl) { nameEl.textContent = (adjustState && adjustState.name) || ""; }
         var groupsBox = byId("zseAdjustGroups");
         if (groupsBox) { groupsBox.scrollTop = 0; }
         previewImages = {};
+        previewDragState = null;
+        suppressPreviewClick = false;
+        // 重新打开调整页时预览 iframe 也要按最新草稿重新载入，旧编辑页签的临时源码清掉~
+        adjustPreviewSignature = "";
+        adjustMutexDraftRule = null;
         renderGroups();
         syncInspector();
         // 每次打开都从「分组与图层」开始，互斥逻辑编辑器按需加载
@@ -1096,6 +1553,7 @@
         var bg = byId("zseSpriteAdjust_backGround");
         var view = byId("zseSpriteAdjust");
         if (!bg || !view) { return; }
+        finishAdjustPreviewLoading();
         if (adjustHideTimer) { return; }
         // 收起时才清掉互斥编辑器的防抖定时器，不影响里面已经保存到本机的规则~
         if (window.zseMutexEditor && typeof window.zseMutexEditor.close === "function") {
@@ -1155,8 +1613,10 @@
             showDialog("提示", "找不到这个立绘的数据。");
             return;
         }
+        showLoading("正在读取立绘结构…");
         preloadAdjustMap(function () {
             var start = function (raw, errText, model) {
+                hideLoading();
                 if (!raw || !raw.groups || !raw.groups.length) {
                     showDialog("提示", "立绘结构读取失败：" + (errText || "没有读到可用的分组"));
                     return;
@@ -1189,7 +1649,7 @@
                 showAdjustPage();
             };
             var loadRaw = function (model) {
-                tip("正在读取立绘结构...");
+                setLoadingText("正在读取立绘结构…");
                 loadBuiltinStructure(cfg || null, actorKey, function (raw, errText) {
                     start(raw, errText, model);
                 });
@@ -1200,8 +1660,10 @@
                     loadRaw(cached);
                     return;
                 }
+                setLoadingText("正在读取立绘数据…");
                 loadExternalSpriteModel(actorKey, function (model) {
                     if (!model || !model.layers || !model.layers.length) {
+                        hideLoading();
                         showDialog("提示", "这个立绘还没有导入 PSD，请先在立绘列表里点它导入 PSD 的说~");
                         return;
                     }
@@ -1242,6 +1704,8 @@
                     // 记下打开时原本的图层数，取消时可以把插入素材多出来的图层收掉~
                     customBaseLayerCount: (model.layers || []).length,
                     selected: pickInitialSelection(groups),
+                // 元素调节面板默认收起，点卡片上的「调节」按钮或拖动画板元素时才展开~
+                inspectorOpen: false,
                     raw: null,
                     rawItemMap: null
                 };
@@ -1279,6 +1743,7 @@
                 var group = groups[gi];
                 var card = document.createElement("div");
                 card.className = "zseAdjustGroup";
+                card._adjustGroup = group;
                 var head = document.createElement("div");
                 head.className = "zseAdjustGroupHeader";
                 var indexEl = document.createElement("span");
@@ -1291,12 +1756,6 @@
                 nameInput.setAttribute("aria-label", "分组名称");
                 nameInput.addEventListener("input", function () {
                     group.name = this.value;
-                    // 演练里规则改过的标题跟着改名换一下，隐藏时留下的「（xxx后使用）」后缀尽量保留~
-                    if (group._simTitleText != null) {
-                        var suffixMatch = String(group._simTitleText).match(/（[^（）]*后使用）$/);
-                        group._simTitleText = (String(this.value).trim() || groupDisplayName(group))
-                            + (suffixMatch ? suffixMatch[0] : "");
-                    }
                     if (adjustState.selected && adjustState.selected.group === group) { syncInspector(); }
                 });
                 nameInput.addEventListener("click", function (e) { if (e.stopPropagation) { e.stopPropagation(); } });
@@ -1329,6 +1788,44 @@
                     switchBox.classList.toggle("isOn", !!this.checked);
                 });
                 head.appendChild(multiRow);
+                // 嘴部分组标记：每个立绘最多一个分组可标记，用于对口型模式找嘴部列表~
+                var mouthOn = !!group.mouth;
+                var mouthRow = document.createElement("div");
+                mouthRow.className = "switchRow";
+                var mouthLabel = document.createElement("label");
+                mouthLabel.className = "switchLabel";
+                var mouthBox = document.createElement("span");
+                mouthBox.className = "switchBox" + (mouthOn ? " isOn" : "");
+                var mouthInput = document.createElement("input");
+                mouthInput.type = "checkbox";
+                mouthInput.className = "zseAdjustMouthInput";
+                mouthInput.checked = mouthOn;
+                mouthInput.setAttribute("aria-label", "此分组是嘴部分组（用于对口型）");
+                var mouthTrack = document.createElement("span");
+                mouthTrack.className = "switchTrack";
+                mouthBox.appendChild(mouthInput);
+                mouthBox.appendChild(mouthTrack);
+                var mouthText = document.createElement("p");
+                mouthText.textContent = "嘴部";
+                mouthLabel.appendChild(mouthBox);
+                mouthLabel.appendChild(mouthText);
+                mouthRow.appendChild(mouthLabel);
+                mouthInput.addEventListener("change", function () {
+                    var checked = !!this.checked;
+                    for (var mgi = 0; mgi < adjustState.groups.length; mgi++) {
+                        adjustState.groups[mgi].mouth = (adjustState.groups[mgi] === group) ? checked : false;
+                    }
+                    // 同步所有分组的嘴部开关显示，保证同一时间最多只有一个点亮~
+                    var groupCards = byId("zseAdjustGroups").querySelectorAll(".zseAdjustGroup");
+                    for (var mgc = 0; mgc < groupCards.length; mgc++) {
+                        var cg = groupCards[mgc]._adjustGroup;
+                        var mInput = groupCards[mgc].querySelector(".zseAdjustMouthInput");
+                        if (!cg || !mInput) { continue; }
+                        mInput.checked = !!cg.mouth;
+                        if (mInput.parentNode) { mInput.parentNode.classList.toggle("isOn", !!cg.mouth); }
+                    }
+                });
+                head.appendChild(mouthRow);
                 head.appendChild(makeIconButton("up", "上移分组", gi === 0, function () { moveGroup(gi, -1); }));
                 head.appendChild(makeIconButton("down", "下移分组", gi === groups.length - 1, function () { moveGroup(gi, 1); }));
                 //至少保留一个分组，只剩一个时删除按钮置灰
@@ -1351,8 +1848,8 @@
         var item = group.items[index];
         var source = getItemSource(item);
         var card = document.createElement("div");
-        // 卡片外观只跟互斥演练的勾选状态走，取消勾选后完全恢复未选中样式~
-        card.className = "zseAdjustItem" + (item._simPicked ? " isPicked" : "");
+        // 「分组与图层」页只做编辑：卡片只标当前聚焦元素，不做互斥勾选态~
+        card.className = "zseAdjustItem";
         card._adjustItem = item;
         var thumb = document.createElement("img");
         thumb.className = "zseAdjustItemThumb";
@@ -1371,9 +1868,23 @@
         });
         nameInput.addEventListener("click", function (e) {
             if (e.stopPropagation) { e.stopPropagation(); }
-            selectAdjustItem(group, item);
         });
         card.appendChild(nameInput);
+        // 位置调节按钮：点它才聚焦这个元素并展开下方的元素调节面板，和卡片点击的互斥演练分开~
+        var adjustBtn = document.createElement("button");
+        adjustBtn.type = "button";
+        adjustBtn.className = "zseAdjustBtn zseAdjustItemAdjustBtn";
+        adjustBtn.innerHTML = ICO.adjust + "<span>调节</span>";
+        adjustBtn.title = "调节元素位置";
+        adjustBtn.setAttribute("aria-label", "调节元素位置");
+        adjustBtn.setAttribute("aria-pressed", "false");
+        adjustBtn.addEventListener("click", function (e) {
+            if (e && e.stopPropagation) { e.stopPropagation(); }
+            // 「调节」是开关：再点一次当前聚焦的元素就取消聚焦，点别的元素照常切过去~
+            toggleAdjustItemFocus(group, item);
+        });
+        card._adjustBtn = adjustBtn;
+        card.appendChild(adjustBtn);
         var moves = document.createElement("div");
         moves.className = "zseAdjustItemMoves";
         moves.appendChild(makeIconButton("left", "前移元素", index === 0, function () { moveItem(group, index, -1); }));
@@ -1386,15 +1897,138 @@
             confirmDeleteItem(group, item);
         }));
         card.appendChild(moves);
-        card.addEventListener("click", function () { clickAdjustItem(group, item); });
+        // 卡片点击 = 切换这个元素的显示 / 隐藏，和调节聚焦分开，多个元素可以同时显示~
+        card.addEventListener("click", function () { toggleAdjustItemVisibility(group, item); });
         return card;
     }
 
     function selectAdjustItem(group, item) {
         if (!adjustState) { return; }
+        // 调节一个当前没显示的元素时，顺手把它显示出来，画板和虚框才看得到~
+        if (item && !item._simPicked) { item._simPicked = true; }
         adjustState.selected = { group: group, item: item };
+        adjustState.inspectorOpen = true;
         syncInspector();
         schedulePreviewDraw();
+    }
+
+    // 单选聚焦开关：同一元素再点一次就取消聚焦并收起调节面板，点别的元素切过去~
+    function toggleAdjustItemFocus(group, item) {
+        if (!adjustState) { return; }
+        if (adjustState.inspectorOpen && adjustState.selected && adjustState.selected.item === item) {
+            adjustState.selected = null;
+            adjustState.inspectorOpen = false;
+            syncInspector();
+            schedulePreviewDraw();
+            return;
+        }
+        selectAdjustItem(group, item);
+    }
+
+    // 显示 / 隐藏开关：尊重分组「多选」设置——没开多选的分组点另一个元素时先关掉同组原来的显示，只留一个~
+    function toggleAdjustItemVisibility(group, item) {
+        if (!adjustState || !item) { return; }
+        var nextShown = !item._simPicked;
+        if (nextShown && group && group.multiSelect === false) {
+            var items = group.items || [];
+            for (var i = 0; i < items.length; i++) {
+                if (items[i] !== item) { items[i]._simPicked = false; }
+            }
+        }
+        item._simPicked = nextShown;
+        refreshAdjustFocusCards();
+        schedulePreviewDraw();
+    }
+
+    function smoothScrollAdjustBox(el, top, left) {
+        if (!el) { return; }
+        if (typeof el.scrollTo === "function") {
+            try {
+                var opts = { behavior: "smooth" };
+                if (typeof top === "number") { opts.top = top; }
+                if (typeof left === "number") { opts.left = left; }
+                el.scrollTo(opts);
+                return;
+            } catch (e) { }
+        }
+        if (typeof top === "number") { el.scrollTop = top; }
+        if (typeof left === "number") { el.scrollLeft = left; }
+    }
+
+    // 画板点了某个元素后，把下面列表平滑滚到它所在分组和卡片；只滚列表和横排容器，不动整页~
+    function scrollAdjustItemIntoView(group, item) {
+        if (!adjustState || !group || !item) { return; }
+        var box = byId("zseAdjustGroups");
+        if (!box) { return; }
+        var groupCards = box.children || [];
+        var groupCard = null;
+        var itemCard = null;
+        for (var gi = 0; gi < groupCards.length; gi++) {
+            var gc = groupCards[gi];
+            if (!gc || gc._adjustGroup !== group) { continue; }
+            groupCard = gc;
+            var cards = gc.querySelectorAll(".zseAdjustItem");
+            for (var ii = 0; ii < cards.length; ii++) {
+                if (cards[ii]._adjustItem === item) { itemCard = cards[ii]; break; }
+            }
+            break;
+        }
+        if (!groupCard || !itemCard) { return; }
+        var boxRect = box.getBoundingClientRect();
+        var gcRect = groupCard.getBoundingClientRect();
+        var groupTop = gcRect.top - boxRect.top + box.scrollTop;
+        var groupHeight = gcRect.height;
+        var pad = 10;
+        var viewH = box.clientHeight;
+        var targetTop = box.scrollTop;
+        var groupBottom = groupTop + groupHeight;
+        var fullyVisible = groupTop >= box.scrollTop + pad && groupBottom <= box.scrollTop + viewH - pad;
+        if (!fullyVisible) {
+            if (groupHeight <= viewH - pad * 2) {
+                // 分组能完整放下时尽量居中，省得只露个边角~
+                targetTop = groupTop - (viewH - groupHeight) / 2;
+            } else {
+                // 分组太高时优先把分组头和元素卡片露出来~
+                var itemRectNow = itemCard.getBoundingClientRect();
+                var itemTop = itemRectNow.top - boxRect.top + box.scrollTop;
+                targetTop = itemTop - pad;
+            }
+            if (targetTop < 0) { targetTop = 0; }
+            var maxTop = Math.max(0, box.scrollHeight - box.clientHeight);
+            if (targetTop > maxTop) { targetTop = maxTop; }
+            smoothScrollAdjustBox(box, targetTop, null);
+        }
+        // 组内横排太长时，把卡片本身也横向平滑滚到可视区中间~
+        var strip = groupCard.querySelector(".zseAdjustGroupItems");
+        if (strip) {
+            var stripRect = strip.getBoundingClientRect();
+            var itemRect = itemCard.getBoundingClientRect();
+            var targetLeft = strip.scrollLeft + (itemRect.left - stripRect.left)
+                - (strip.clientWidth - itemCard.offsetWidth) / 2;
+            var maxLeft = Math.max(0, strip.scrollWidth - strip.clientWidth);
+            if (targetLeft < 0) { targetLeft = 0; }
+            if (targetLeft > maxLeft) { targetLeft = maxLeft; }
+            if (Math.abs(targetLeft - strip.scrollLeft) > 1) {
+                smoothScrollAdjustBox(strip, null, targetLeft);
+            }
+        }
+    }
+
+    // 标记卡片显示态和当前聚焦项：显示态可以多个，聚焦一次只亮一个~
+    function refreshAdjustFocusCards() {
+        var cards = document.querySelectorAll("#zseAdjustGroups .zseAdjustItem");
+        var target = (adjustState && adjustState.inspectorOpen && adjustState.selected)
+            ? adjustState.selected.item : null;
+        for (var i = 0; i < cards.length; i++) {
+            var cardItem = cards[i]._adjustItem;
+            cards[i].classList.toggle("isShown", !!(cardItem && cardItem._simPicked));
+            var active = !!target && cardItem === target;
+            cards[i].classList.toggle("isFocused", active);
+            var btn = cards[i]._adjustBtn;
+            if (!btn) { continue; }
+            btn.classList.toggle("isPrimary", active);
+            btn.setAttribute("aria-pressed", active ? "true" : "false");
+        }
     }
 
     // ---------- 「分组与图层」里的互斥演练 ----------
@@ -1403,7 +2037,6 @@
     // 演练状态记在元素的 _simPicked 上，不参与「应用」保存；下次点击继续沿用，和真实面板累计勾选一个道理~
     function clickAdjustItem(group, item) {
         if (!adjustState) { return; }
-        selectAdjustItem(group, item);
         simulateAdjustItemPick(group, item);
     }
 
@@ -1680,10 +2313,12 @@
             return;
         }
         if (state.kind !== "builtin") { return; }
-        var sandbox = state.raw && state.raw._ruleSandbox;
+        // 没有自带 actorHooks 的内置立绘不跑任何自动规则，直接按分组多选设置处理~
+        if (!state.raw || !state.raw.hasBuiltinHook) { return; }
+        var sandbox = state.raw._ruleSandbox;
         if (sandbox && runAdjustBuiltinHook(sandbox, context, clickVItem)) { return; }
         // 沙盒不在时退回用引擎编译捕获到的源码，保证还能演一遍~
-        var fallbackSource = (state.raw && state.raw.hookSource) || "";
+        var fallbackSource = state.raw.hookSource || "";
         if (!fallbackSource && window.zseMutexRuntime && typeof window.zseMutexRuntime.getBuiltinSource === "function") {
             fallbackSource = window.zseMutexRuntime.getBuiltinSource(state.actorKey) || "";
         }
@@ -1784,6 +2419,7 @@
             srcIndex: null,
             name: name,
             multiSelect: true,
+            mouth: false,
             items: []
         });
         renderGroups();
@@ -1858,12 +2494,13 @@
 
     function startInsertAssets(files) {
         if (!adjustState || !files || !files.length) { return; }
-        tip("正在读取素材...");
+        showLoading("正在读取素材…");
         var results = [];
         var skipped = 0;
         var index = 0;
         function next() {
             if (index >= files.length) {
+                hideLoading();
                 if (!adjustState) { return; }
                 if (!results.length) {
                     showDialog("插入素材", "这些文件里没有读到可用的图片素材，换几张常见格式的图片再试试的说~");
@@ -2201,8 +2838,14 @@
         var rotationText = byId("zseAdjustRotationText");
         var flipText = byId("zseAdjustFlipXText");
         var resetBtn = byId("zseAdjustOffsetReset");
+        var inspector = byId("zseAdjustInspector");
         var sel = adjustState && adjustState.selected && adjustState.selected.item
             ? adjustState.selected : null;
+        // 元素调节面板只在点了卡片「调节」按钮（或直接拖画板元素）后显示，收起时给列表多留点空间~
+        if (inspector) { inspector.style.display = (sel && adjustState.inspectorOpen) ? "" : "none"; }
+        refreshAdjustFocusCards();
+        // 滑条边界每次同步面板时都按当前画布尺寸刷新，保证拖动和滑条用同一套上限~
+        var offsetLimits = applyOffsetLimitsToInputs(x, y);
         if (!sel) {
             if (x) { x.disabled = true; x.value = 0; }
             if (y) { y.disabled = true; y.value = 0; }
@@ -2224,8 +2867,10 @@
         var itemOpacity = normalizeItemOpacity(sel.item.opacity);
         var itemRotation = normalizeItemRotation(sel.item.rotation);
         var itemFlipX = normalizeItemFlipX(sel.item.flipX);
-        if (x) { x.disabled = false; x.value = sel.item.dx || 0; }
-        if (y) { y.disabled = false; y.value = sel.item.dy || 0; }
+        sel.item.dx = clampOffsetValue(sel.item.dx, offsetLimits.x);
+        sel.item.dy = clampOffsetValue(sel.item.dy, offsetLimits.y);
+        if (x) { x.disabled = false; x.value = sel.item.dx; }
+        if (y) { y.disabled = false; y.value = sel.item.dy; }
         if (scaleEl) { scaleEl.disabled = false; scaleEl.value = Math.round(itemScale * 100); }
         if (opacityEl) { opacityEl.disabled = false; opacityEl.value = Math.round(itemOpacity * 100); }
         if (rotationEl) { rotationEl.disabled = false; rotationEl.value = Math.round(itemRotation); }
@@ -2422,7 +3067,7 @@
         return true;
     }
 
-    // 找画布上点到的元素：从最上层往下找，只认当前已经勾选的可见图层~
+    // 找画布上点到的元素：从最上层往下找，只认当前处于「显示」状态、真画出来的元素~
     function findPreviewHitItem(x, y) {
         if (!adjustState) { return null; }
         var groups = adjustState.groups || [];
@@ -2437,15 +3082,162 @@
     // 点预览画板：命中的元素和点列表卡片走同一个入口，多选设置和互斥规则完全一致~
     function handlePreviewCanvasClick(ev) {
         if (!adjustState || adjustActiveTab === "mutex") { return; }
+        // 刚拖完元素时浏览器还会补发一次 click，这里吞掉，别把刚拖过的元素又切换掉~
+        if (suppressPreviewClick) {
+            suppressPreviewClick = false;
+            return;
+        }
         var canvasEl = byId("zseSpriteAdjustPreview");
         if (!canvasEl) { return; }
-        var rect = canvasEl.getBoundingClientRect();
-        if (!(rect.width > 0) || !(rect.height > 0)) { return; }
-        var x = (ev.clientX - rect.left) * (canvasEl.width / rect.width);
-        var y = (ev.clientY - rect.top) * (canvasEl.height / rect.height);
-        var hit = findPreviewHitItem(x, y);
+        var point = getPreviewCanvasClientPoint(canvasEl, ev.clientX, ev.clientY);
+        if (!point) { return; }
+        var hit = findPreviewHitItem(point.x, point.y);
         if (!hit) { return; }
-        clickAdjustItem(hit.group, hit.item);
+        // 画板里点击只做单选聚焦 / 取消聚焦，显示和隐藏交给下面列表卡片~
+        toggleAdjustItemFocus(hit.group, hit.item);
+        // 真正聚焦到这个元素时，把下面列表平滑滚过来，和激活的「调节」按钮对齐~
+        if (adjustState && adjustState.inspectorOpen && adjustState.selected
+            && adjustState.selected.item === hit.item) {
+            scrollAdjustItemIntoView(hit.group, hit.item);
+        }
+    }
+
+    // ---------- 画板拖动元素位置 ----------
+    // 拖动只认当前已勾选、画板上真实显示出来的元素；被规则取消勾选或隐藏的图层点不中也就拖不动~
+    // 手指 / 鼠标移动超过 4 个屏幕像素才算拖动，没超过就还是按普通点击走互斥勾选~
+    var PREVIEW_DRAG_THRESHOLD = 4;
+    var previewDragState = null;
+    var suppressPreviewClick = false;
+
+    function getPreviewCanvasClientPoint(canvasEl, clientX, clientY) {
+        if (!canvasEl) { return null; }
+        var rect = canvasEl.getBoundingClientRect();
+        if (!(rect.width > 0) || !(rect.height > 0)) { return null; }
+        return {
+            x: (clientX - rect.left) * (canvasEl.width / rect.width),
+            y: (clientY - rect.top) * (canvasEl.height / rect.height)
+        };
+    }
+
+    function startPreviewDrag(clientX, clientY, dragKey) {
+        if (!adjustState || adjustActiveTab === "mutex") { return; }
+        var canvasEl = byId("zseSpriteAdjustPreview");
+        if (!canvasEl) { return; }
+        var point = getPreviewCanvasClientPoint(canvasEl, clientX, clientY);
+        if (!point) { return; }
+        var hit = findPreviewHitItem(point.x, point.y);
+        if (!hit) { return; }
+        var metrics = getAdjustPreviewMetrics();
+        previewDragState = {
+            dragKey: dragKey,
+            group: hit.group,
+            item: hit.item,
+            startClientX: clientX,
+            startClientY: clientY,
+            startCanvasX: point.x,
+            startCanvasY: point.y,
+            startDx: Number(hit.item.dx) || 0,
+            startDy: Number(hit.item.dy) || 0,
+            // 画布内部像素换算成原始 PSD 像素，画布做过取整所以按实际宽度算比例~
+            imagePerCanvas: canvasEl.width > 0 ? metrics.width / canvasEl.width : 1,
+            dragging: false,
+            pointerId: typeof dragKey === "number" ? dragKey : null
+        };
+        if (typeof dragKey === "number" && canvasEl.setPointerCapture) {
+            try { canvasEl.setPointerCapture(dragKey); } catch (e) { }
+        }
+    }
+
+    function movePreviewDrag(clientX, clientY, dragKey, ev) {
+        var st = previewDragState;
+        if (!st || st.dragKey !== dragKey) { return; }
+        var moveX = clientX - st.startClientX;
+        var moveY = clientY - st.startClientY;
+        if (!st.dragging) {
+            if (Math.sqrt(moveX * moveX + moveY * moveY) < PREVIEW_DRAG_THRESHOLD) { return; }
+            st.dragging = true;
+            // 开始拖动时先聚焦这个元素，下方元素调节面板和列表位置跟着切过来~
+            selectAdjustItem(st.group, st.item);
+            scrollAdjustItemIntoView(st.group, st.item);
+            var canvasEl = byId("zseSpriteAdjustPreview");
+            if (canvasEl) { canvasEl.classList.add("isDragging"); }
+        }
+        if (ev && ev.cancelable) { ev.preventDefault(); }
+        var canvasElNow = byId("zseSpriteAdjustPreview");
+        if (!canvasElNow) { return; }
+        var point = getPreviewCanvasClientPoint(canvasElNow, clientX, clientY);
+        if (!point) { return; }
+        var deltaX = (point.x - st.startCanvasX) * st.imagePerCanvas;
+        var deltaY = (point.y - st.startCanvasY) * st.imagePerCanvas;
+        // 拖动范围和滑条共用按画布尺寸算出来的动态上限，避免滑块和拖动数值对不上~
+        var offsetLimits = getAdjustOffsetLimits();
+        st.item.dx = clampOffsetValue(st.startDx + deltaX, offsetLimits.x);
+        st.item.dy = clampOffsetValue(st.startDy + deltaY, offsetLimits.y);
+        updateInspectorOffsetFields(st.item);
+        schedulePreviewDraw();
+    }
+
+    function endPreviewDrag(dragKey, ev) {
+        var st = previewDragState;
+        if (!st || st.dragKey !== dragKey) { return; }
+        previewDragState = null;
+        var canvasEl = byId("zseSpriteAdjustPreview");
+        if (canvasEl) {
+            canvasEl.classList.remove("isDragging");
+            if (st.pointerId !== null && canvasEl.releasePointerCapture) {
+                try { canvasEl.releasePointerCapture(st.pointerId); } catch (e) { }
+            }
+        }
+        if (!st.dragging) { return; }
+        // 拖动松手后修改已经写进 item.dx / item.dy，后面照常走「应用」保存流程~
+        suppressPreviewClick = true;
+        setTimeout(function () { suppressPreviewClick = false; }, 0);
+        if (ev && ev.cancelable && ev.type === "touchend") { ev.preventDefault(); }
+        syncInspector();
+        schedulePreviewDraw();
+    }
+
+    function bindPreviewCanvasInteractions(canvasEl) {
+        canvasEl.addEventListener("click", function (ev) { handlePreviewCanvasClick(ev); });
+        if (window.PointerEvent) {
+            canvasEl.addEventListener("pointerdown", function (ev) {
+                if (ev.pointerType === "mouse" && ev.button !== 0) { return; }
+                startPreviewDrag(ev.clientX, ev.clientY, ev.pointerId);
+            });
+            window.addEventListener("pointermove", function (ev) {
+                if (!previewDragState || previewDragState.dragKey !== ev.pointerId) { return; }
+                movePreviewDrag(ev.clientX, ev.clientY, ev.pointerId, ev);
+            });
+            window.addEventListener("pointerup", function (ev) {
+                if (!previewDragState || previewDragState.dragKey !== ev.pointerId) { return; }
+                endPreviewDrag(ev.pointerId, ev);
+            });
+            window.addEventListener("pointercancel", function (ev) {
+                if (!previewDragState || previewDragState.dragKey !== ev.pointerId) { return; }
+                endPreviewDrag(ev.pointerId, ev);
+            });
+            return;
+        }
+        // 老 WebView 没有 PointerEvent 时退回鼠标 + 触摸~
+        canvasEl.addEventListener("mousedown", function (ev) {
+            if (ev.button !== 0) { return; }
+            startPreviewDrag(ev.clientX, ev.clientY, "mouse");
+        });
+        window.addEventListener("mousemove", function (ev) { movePreviewDrag(ev.clientX, ev.clientY, "mouse", ev); });
+        window.addEventListener("mouseup", function (ev) { endPreviewDrag("mouse", ev); });
+        canvasEl.addEventListener("touchstart", function (ev) {
+            if (ev.touches.length !== 1) { return; }
+            var t = ev.touches[0];
+            startPreviewDrag(t.clientX, t.clientY, "touch");
+        }, { passive: true });
+        window.addEventListener("touchmove", function (ev) {
+            if (!previewDragState || previewDragState.dragKey !== "touch") { return; }
+            var t = ev.touches[0];
+            if (!t) { return; }
+            movePreviewDrag(t.clientX, t.clientY, "touch", ev);
+        }, { passive: false });
+        window.addEventListener("touchend", function (ev) { endPreviewDrag("touch", ev); });
+        window.addEventListener("touchcancel", function (ev) { endPreviewDrag("touch", ev); });
     }
 
     function drawAdjustPreview() {
@@ -2497,6 +3289,38 @@
         for (var i = 0; i < order.length; i++) {
             drawEntry(order[i].item);
         }
+        // 给当前聚焦且显示着的元素描一圈主题色虚线框，一眼看出现在调的是哪个~
+        var sel = adjustState.selected && adjustState.selected.item ? adjustState.selected.item : null;
+        if (sel && isAdjustItemPicked(sel)) {
+            var selSource = getItemSource(sel);
+            if (selSource) {
+                var selScale = normalizeItemScale(sel.scale);
+                var drawW = selSource.width * selScale;
+                var drawH = selSource.height * selScale;
+                var centerX = selSource.x + (Number(sel.dx) || 0) + selSource.width / 2;
+                var centerY = selSource.y + (Number(sel.dy) || 0) + selSource.height / 2;
+                var rot = normalizeItemRotation(sel.rotation);
+                var flipX = normalizeItemFlipX(sel.flipX);
+                ctx.save();
+                ctx.globalAlpha = 1;
+                ctx.translate(centerX * scale, centerY * scale);
+                if (rot) { ctx.rotate(rot * Math.PI / 180); }
+                if (flipX) { ctx.scale(-1, 1); }
+                ctx.strokeStyle = getAdjustThemePrimaryColor();
+                ctx.lineWidth = 3;
+                ctx.setLineDash([8, 5]);
+                ctx.strokeRect(-drawW * scale / 2, -drawH * scale / 2, drawW * scale, drawH * scale);
+                ctx.restore();
+            }
+        }
+    }
+
+    function getAdjustThemePrimaryColor() {
+        try {
+            var color = getComputedStyle(document.documentElement).getPropertyValue("--color-primary");
+            if (color && color.trim()) { return color.trim(); }
+        } catch (e) { }
+        return "#4caf50";
     }
 
     // ---------- 把内置立绘的本机调整套到当前已经加载的列表上 ----------
@@ -2552,6 +3376,11 @@
             }
             var orderedLists = [];
             var cfgGroups = config.groups || [];
+            // 新版本机记录 / 自定义配置会带 mouth 标记；旧记录没有这个字段时保持列表原样，交给老的前缀匹配兜底~
+            var hasMouthInfo = false;
+            for (var mhi = 0; mhi < cfgGroups.length; mhi++) {
+                if (cfgGroups[mhi] && typeof cfgGroups[mhi].mouth === "boolean") { hasMouthInfo = true; break; }
+            }
             for (var gi = 0; gi < cfgGroups.length; gi++) {
                 var group = cfgGroups[gi];
                 var key = group.key ? String(group.key) : "";
@@ -2594,10 +3423,22 @@
                     }
                 }
                 // 多选设置同步到运行时列表：自动适配人物图层关闭时仍强制多选，和 rowList.js 的逻辑保持一致~
-                var multi = group.multiSelect !== false;
+                // 旧版本本机调整记录里的分组可能没存 multiSelect 字段，这时保留脚本 rowList_init 读到的原始设置，不能默认成可多选把脚本的单选盖掉~
+                var multi;
+                if (group.multiSelect === undefined || group.multiSelect === null) {
+                    multi = (typeof list.multiSelectDefault === "boolean") ? list.multiSelectDefault : true;
+                } else {
+                    multi = !!group.multiSelect;
+                }
                 list.multiSelectDefault = multi;
                 list.isAbleToSelectMulti = multi
                     || (typeof actorHooksEnabled === "undefined" || !actorHooksEnabled);
+                // 把调整页标记的嘴部分组写进运行时结构，重启 / 预览 / 主界面都认这份标记~
+                if (hasMouthInfo) {
+                    list.mouthMarked = !!group.mouth;
+                } else if (list.mouthMarked !== undefined) {
+                    delete list.mouthMarked;
+                }
                 var newItems = [];
                 var entries = group.items || [];
                 for (var ei = 0; ei < entries.length; ei++) {
@@ -2715,65 +3556,42 @@
         return applyLocalAdjustToActive(actorKey, adjustCache[actorKey]);
     };
 
-    // ---------- 应用 / 取消 ----------
-    function applyAdjustPage() {
-        if (!adjustState) { return; }
-        // 互斥逻辑有没保存的修改时先拦一下，别让点「应用」把代码悄悄弄丢了~
-        if (window.zseMutexEditor && typeof window.zseMutexEditor.hasUnsavedChanges === "function"
-            && window.zseMutexEditor.hasUnsavedChanges()) {
-            showDialog("提示", "「互斥逻辑」里还有没保存的修改，请先切到「互斥逻辑」标签点「保存并生效」，改好或清空后再点「应用」的说~");
-            setAdjustTab("mutex");
-            return;
-        }
-        var state = adjustState;
-        if (state.kind === "custom") {
-            var record = state.record;
-            var layers = record.layers || [];
-            var cGroups = [];
-            var totalItems = 0;
-            for (var gi = 0; gi < state.groups.length; gi++) {
-                var g = state.groups[gi];
-                var items = [];
-                for (var ii = 0; ii < g.items.length; ii++) {
-                    var it = g.items[ii];
-                    var L = layers[it.layerIndex];
-                    if (!L) { continue; }
-                    items.push({
-                        layerIndex: it.layerIndex,
-                        name: String(it.name == null ? "" : it.name).trim() || L.name || ("元素" + (it.layerIndex + 1)),
-                        dx: Math.round(Number(it.dx) || 0),
-                        dy: Math.round(Number(it.dy) || 0),
-                        scale: Math.round(normalizeItemScale(it.scale) * 1000) / 1000,
-                        opacity: Math.round(normalizeItemOpacity(it.opacity) * 1000) / 1000,
-                        flipX: normalizeItemFlipX(it.flipX),
-                        rotation: normalizeItemRotation(it.rotation)
-                    });
-                    totalItems++;
-                }
-                cGroups.push({
-                    name: String(g.name == null ? "" : g.name).trim() || "未命名分组",
-                    multiSelect: g.multiSelect !== false,
-                    items: items
+    // 给「预览」页和「应用」共用的草稿配置生成：保证两边用的是同一份草稿结构~
+    function buildCustomDraftConfig(state) {
+        var record = state.record || {};
+        var layers = record.layers || [];
+        var cGroups = [];
+        var totalItems = 0;
+        for (var gi = 0; gi < state.groups.length; gi++) {
+            var g = state.groups[gi];
+            var items = [];
+            for (var ii = 0; ii < g.items.length; ii++) {
+                var it = g.items[ii];
+                var L = layers[it.layerIndex];
+                if (!L) { continue; }
+                items.push({
+                    layerIndex: it.layerIndex,
+                    name: String(it.name == null ? "" : it.name).trim() || L.name || ("元素" + (it.layerIndex + 1)),
+                    dx: Math.round(Number(it.dx) || 0),
+                    dy: Math.round(Number(it.dy) || 0),
+                    scale: Math.round(normalizeItemScale(it.scale) * 1000) / 1000,
+                    opacity: Math.round(normalizeItemOpacity(it.opacity) * 1000) / 1000,
+                    flipX: normalizeItemFlipX(it.flipX),
+                    rotation: normalizeItemRotation(it.rotation)
                 });
+                totalItems++;
             }
-            if (totalItems <= 0 || cGroups.length <= 0) {
-                showDialog("提示", "至少需要保留一个分组和元素。");
-                return;
-            }
-            record.config = { version: 1, groups: cGroups };
-            record.savedAt = Date.now();
-            releaseRuleSandbox(adjustState);
-            closeAdjustPage();
-            adjustState = null;
-            if (state.mode === "new") {
-                window.zseCustomSprite.commitNew(record);
-            } else {
-                window.zseCustomSprite.commitEdited(record, state.actorKey, state.actorConfig);
-            }
-            return;
+            cGroups.push({
+                name: String(g.name == null ? "" : g.name).trim() || "未命名分组",
+                multiSelect: g.multiSelect !== false,
+                mouth: !!g.mouth,
+                items: items
+            });
         }
+        return { groups: cGroups, totalItems: totalItems };
+    }
 
-        // 内置 / 外部立绘：只写本机的调整记录，不动仓库里的立绘 js
+    function buildBuiltinDraftConfig(state) {
         var bGroups = [];
         for (var bgi = 0; bgi < state.groups.length; bgi++) {
             var bg = state.groups[bgi];
@@ -2820,6 +3638,7 @@
                 srcIndex: typeof bg.srcIndex === "number" ? bg.srcIndex : null,
                 name: String(bg.name == null ? "" : bg.name).trim() || "未命名分组",
                 multiSelect: bg.multiSelect !== false,
+                mouth: !!bg.mouth,
                 items: bItems
             });
         }
@@ -2834,6 +3653,47 @@
             }
             if (removedList.length) { saved.removedRefs = removedList; }
         }
+        return saved;
+    }
+
+    // 供「预览」页的编辑界面二次套草稿结构用（只改预览 iframe 里的列表，不写配置）~
+    window.zseApplySpriteAdjustConfig = function (actorKey, config) {
+        return applyLocalAdjustToActive(actorKey, config);
+    };
+
+    // ---------- 应用 / 取消 ----------
+    function applyAdjustPage() {
+        if (!adjustState) { return; }
+        // 互斥逻辑有没保存的修改时先拦一下，别让点「应用」把代码悄悄弄丢了~
+        if (window.zseMutexEditor && typeof window.zseMutexEditor.hasUnsavedChanges === "function"
+            && window.zseMutexEditor.hasUnsavedChanges()) {
+            showDialog("提示", "「互斥逻辑」里还有没保存的修改，请先切到「互斥逻辑」标签点「保存并生效」，改好或清空后再点「应用」的说~");
+            setAdjustTab("mutex");
+            return;
+        }
+        var state = adjustState;
+        if (state.kind === "custom") {
+            var record = state.record;
+            var built = buildCustomDraftConfig(state);
+            if (built.totalItems <= 0 || built.groups.length <= 0) {
+                showDialog("提示", "至少需要保留一个分组和元素。");
+                return;
+            }
+            record.config = { version: 1, groups: built.groups };
+            record.savedAt = Date.now();
+            releaseRuleSandbox(adjustState);
+            closeAdjustPage();
+            adjustState = null;
+            if (state.mode === "new") {
+                window.zseCustomSprite.commitNew(record);
+            } else {
+                window.zseCustomSprite.commitEdited(record, state.actorKey, state.actorConfig);
+            }
+            return;
+        }
+
+        // 内置 / 外部立绘：只写本机的调整记录，不动仓库里的立绘 js
+        var saved = buildBuiltinDraftConfig(state);
         adjustCache[state.actorKey] = saved;
         preloadAdjustMap(function () {
             adjustCache[state.actorKey] = saved;

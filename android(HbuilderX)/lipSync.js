@@ -263,18 +263,25 @@ function lipOnSpriteChanged() {
 // 二、嘴部素材收集
 // ============================================================
 
-// 找出所有“嘴部”rowList。不同立绘的命名不完全一样：嘴巴 / 嘴巴(抬头) / 嘴 / 口
+// 找出所有“嘴部”rowList：优先认调整页标记的嘴部分组，
+// 老立绘 / 旧记录没有标记信息时再退回原来的 id 前缀匹配（嘴巴 / 嘴巴(抬头) / 嘴 / 口）~
 function lipGetMouthLists() {
-    var lists = [];
+    var marked = [];
+    var fallback = [];
+    var hasMarkInfo = false;
     for (var i = 0; i < allRowLists.length; i++) {
         var list = allRowLists[i];
         if (!list || !list.id) { continue; }
-        var id = String(list.id);
-        if (id.indexOf("嘴巴") === 0 || id === "嘴" || id === "口") {
-            lists.push(list);
+        if (list.mouthMarked === true) { marked.push(list); }
+        if (typeof list.mouthMarked === "boolean") { hasMarkInfo = true; }
+        if (typeof rowList_isMouthId === "function" ? rowList_isMouthId(list.id) : false) {
+            fallback.push(list);
         }
     }
-    return lists;
+    if (marked.length) { return marked; }
+    // 结构里已经有明确标记（全部为 false）说明用户在调整页取消了嘴部标记，不再按名字硬认~
+    if (hasMarkInfo) { return []; }
+    return fallback;
 }
 
 // 把嘴巴 rowList 切成可多选；第一次进入时记下原来的多选状态和勾选项，离开时还原，
@@ -1409,8 +1416,8 @@ function lipRenderRegions() {
     }
 
     lipMarkActiveRegion(lipCurrentTime());
-    lipApplySelection(); // 顺带刷新选中态与区间面板
-    lipSyncEdgeTransUi(); // 首尾衔接开关/滑条跟随第一个、最后一个区间
+    lipApplySelection(); // 顺带刷新选中态
+    lipSyncEdgeTransUi(); // 首尾衔接控件跟着第一个 / 最后一个区间走
 }
 
 // 重置区间：清空后重新建立一个铺满轨道的默认区间。
@@ -1898,252 +1905,41 @@ function lipDrawExportFrame(t) {
 // 六、导出 GIF（GIF89a + LZW，透明背景）
 // ============================================================
 
-// 生成不重名的文件名：加时间戳，避免覆盖上一次导出
-function lipUniqueFileName(filename) {
-    var dot = filename.lastIndexOf(".");
-    var base = dot > 0 ? filename.slice(0, dot) : filename;
-    var ext = dot > 0 ? filename.slice(dot) : "";
-    var d = new Date();
-    function pad(n, len) {
-        var s = String(n);
-        while (s.length < (len || 2)) { s = "0" + s; }
-        return s;
-    }
-    var stamp = d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate())
-        + "_" + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds())
-        + pad(d.getMilliseconds(), 3);
-    return base + "_" + stamp + ext;
-}
-
-// 统一的错误文字，方便控制台和提示里看清原因
-function lipErrText(err) {
-    if (!err) { return "未知错误"; }
-    if (typeof err === "string") { return err; }
-    return err.message || err.msg || (err.code != null ? "code=" + err.code : "未知错误");
-}
-
-// Blob 转 base64（去掉 data:xxx;base64, 前缀和所有空白字符）
-function lipBlobToBase64(blob) {
-    return new Promise(function (resolve, reject) {
-        var reader = new FileReader();
-        reader.onload = function () {
-            var s = String(reader.result || "");
-            var comma = s.indexOf(",");
-            if (comma >= 0) { s = s.slice(comma + 1); }
-            s = s.replace(/\s+/g, "");
-            resolve(s);
-        };
-        reader.onerror = function () {
-            reject(reader.error || new Error("FileReader 读取失败"));
-        };
-        reader.readAsDataURL(blob);
-    });
-}
-
-// 下载 Blob：HBuilder 打包环境走和立绘 PNG 一样的通道（写入文件后存相册）；
-// 普通浏览器才用 <a download>，因为安卓 WebView 里它是无效的。
-function lipDownloadBlob(blob, filename, onDone, onFail) {
-    var hasPlus = typeof plus !== "undefined" && !!plus.io;
-    console.log("[lipExport] 保存入口：filename=" + filename
-        + "，大小=" + (blob ? blob.size : "?") + " 字节"
-        + "，type=" + (blob ? blob.type : "?")
-        + "，plus.io=" + hasPlus
-        + "，plus.android=" + (typeof plus !== "undefined" && !!plus.android)
-        + "，plus.gallery=" + (typeof plus !== "undefined" && !!plus.gallery));
-    if (hasPlus) {
-        lipSaveBlobToAlbum(blob, filename, onDone, onFail);
-        return;
-    }
-
+// 下载 Blob：浏览器直接触发下载；HBuilder 打包环境额外写一份到 _downloads
+function lipDownloadBlob(blob, filename) {
+    // 桌面浏览器下载拿不到真实写入进度，这里按“开始下载 → 下载已开始”两段推进
+    lipShowSaveProgress();
+    lipSetSaveProgress(20);
+    lipSetExportStatus("正在准备下载：" + filename);
     var url = URL.createObjectURL(blob);
     var a = document.createElement("a");
     a.href = url;
     a.download = filename;
     document.body.appendChild(a);
     a.click();
+    lipSetSaveProgress(100);
+    lipSetExportStatus("下载已开始：" + filename);
+    setTimeout(lipHideSaveProgress, 800);
     setTimeout(function () {
         URL.revokeObjectURL(url);
         a.remove();
     }, 10000);
-    if (onDone) { onDone(); }
-}
 
-// 用指定的解码函数按 chunkSize 分段写入（按 4 字符对齐），返回 { ok, len, chunks, chunkSize, reason }
-// 这正是 2026-11-24 15:47 真机导出成功时的实现（android.util.Base64 / 分段 2048 / 523 段），
-// 不要改回“先探测再只写一个分段”的做法：探测只写一小段，探测通过不能代表整份写入正确。
-function lipWriteChunksWithDecoder(base64, absPath, chunkSize, decodeFn, expectedSize) {
-    var out = null;
-    try {
-        var FileOutputStream = plus.android.importClass("java.io.FileOutputStream");
-        out = new FileOutputStream(absPath); // 覆盖写：上一次失败留下的内容会被清掉
-        var pos = 0;
-        var chunks = 0;
-        // 同一个 FileOutputStream 连续 write，不 seek：流自身游标会一直向后，等于追加
-        while (pos < base64.length) {
-            var take = Math.min(chunkSize - (chunkSize % 4), base64.length - pos);
-            take -= take % 4; // 保证每段都是完整的 base64 4 字符组
-            if (take <= 0) { take = base64.length - pos; } // 兜底：最后不足 4 字符
-            var chunk = base64.substring(pos, pos + take);
-            var bytes = decodeFn(chunk);
-            if (!bytes) {
-                try { out.close(); } catch (e1) { }
-                return { ok: false, reason: "第 " + (chunks + 1) + " 段 decode 返回 null（分段 " + chunkSize + "）" };
-            }
-            out.write(bytes);
-            chunks++;
-            pos += take;
-        }
-        out.flush();
-        out.close();
-        out = null;
-
-        var len = -1;
+    if (typeof plus !== "undefined" && plus.io) {
         try {
-            var File = plus.android.importClass("java.io.File");
-            len = new File(absPath).length();
-            if (len !== -1) { len = Number(len); }
-        } catch (e2) {
-            console.warn("[lipExport] 读取写入后文件大小失败：" + lipErrText(e2));
-        }
-        if (len <= 0) {
-            return { ok: false, reason: "写入后文件大小为 " + len + " 字节" };
-        }
-        if (expectedSize > 0 && len !== expectedSize) {
-            return { ok: false, reason: "文件长度不符：写入 " + len + "，预期 " + expectedSize };
-        }
-        return { ok: true, len: len, chunks: chunks, chunkSize: chunkSize };
-    } catch (e) {
-        if (out) { try { out.close(); } catch (e3) { } }
-        return { ok: false, reason: lipErrText(e) };
-    }
-}
-
-// 策略 1：android.util.Base64.decode(String, int)，分段大小自适应（32768 → 8192 → 2048 → 256）
-// 每个分段都做整份写入并按最终文件长度校验，校验不过才换下一个分段。
-function lipWriteWithAndroidBase64(base64, absPath, expectedSize) {
-    var errors = [];
-    var B64 = plus.android.importClass("android.util.Base64");
-    var sizes = [32768, 8192, 2048, 256];
-    for (var i = 0; i < sizes.length; i++) {
-        var size = sizes[i];
-        var res = lipWriteChunksWithDecoder(base64, absPath, size, function (chunk) {
-            return B64.decode(chunk, 0);
-        }, expectedSize);
-        if (res.ok) {
-            res.method = "android.util.Base64";
-            return res;
-        }
-        var line = "android.util.Base64 分段 " + size + " 失败：" + res.reason;
-        console.warn("[lipExport] " + line);
-        errors.push(line);
-    }
-    return { ok: false, errors: errors };
-}
-
-// 策略 2：java.util.Base64.getDecoder().decode(String)（API 26+，不依赖 android.util.Base64）
-function lipWriteWithJavaBase64(base64, absPath, expectedSize) {
-    var errors = [];
-    var JB64 = plus.android.importClass("java.util.Base64");
-    var decoder = JB64.getDecoder();
-    var sizes = [8192, 2048, 256];
-    for (var i = 0; i < sizes.length; i++) {
-        var size = sizes[i];
-        var res = lipWriteChunksWithDecoder(base64, absPath, size, function (chunk) {
-            return decoder.decode(chunk);
-        }, expectedSize);
-        if (res.ok) {
-            res.method = "java.util.Base64";
-            return res;
-        }
-        var line = "java.util.Base64 分段 " + size + " 失败：" + res.reason;
-        console.warn("[lipExport] " + line);
-        errors.push(line);
-    }
-    return { ok: false, errors: errors };
-}
-
-// 把 base64 以二进制写入文件：依次尝试多种分段和两种解码器，全部失败时返回每一步的原因
-function lipWriteBase64ToFile(base64, absPath, expectedSize) {
-    if (typeof plus === "undefined" || !plus.android) {
-        return { ok: false, errors: ["当前环境没有 plus.android"] };
-    }
-    if (!base64) {
-        return { ok: false, errors: ["base64 内容为空"] };
-    }
-
-    var errors = [];
-    try {
-        var r1 = lipWriteWithAndroidBase64(base64, absPath, expectedSize);
-        if (r1.ok) {
-            console.log("[lipExport] 写入成功：" + r1.method + "，分段 " + r1.chunkSize
-                + " 字符，共 " + r1.chunks + " 段，文件 " + r1.len + " 字节");
-            return r1;
-        }
-        errors = errors.concat(r1.errors || []);
-    } catch (e1) {
-        var l1 = "android.util.Base64 异常：" + lipErrText(e1);
-        console.error("[lipExport] " + l1);
-        errors.push(l1);
-    }
-
-    try {
-        var r2 = lipWriteWithJavaBase64(base64, absPath, expectedSize);
-        if (r2.ok) {
-            console.log("[lipExport] 写入成功：" + r2.method + "，分段 " + r2.chunkSize
-                + " 字符，共 " + r2.chunks + " 段，文件 " + r2.len + " 字节");
-            return r2;
-        }
-        errors = errors.concat(r2.errors || []);
-    } catch (e2) {
-        var l2 = "java.util.Base64 异常：" + lipErrText(e2);
-        console.error("[lipExport] " + l2);
-        errors.push(l2);
-    }
-
-    return { ok: false, errors: errors };
-}
-
-// 兜底写入：仅用于没有 Native.js 的平台（如 iOS）。
-// 安卓上 plus.io 的 FileWriter.write 只接受 DOMString，写 Blob 会抛异常，所以安卓不再走这里。
-function lipWriteBlobByWriter(blob, entry, callback) {
-    entry.createWriter(function (writer) {
-        writer.onwrite = function () {
-            // 写回调成功不代表真的写进了内容，再查一次文件大小，0 字节按失败处理
-            entry.file(function (file) {
-                console.log("[lipExport] FileWriter 兜底写入后文件大小：" + file.size + " 字节");
-                callback(file.size > 0);
-            }, function (err) {
-                console.warn("[lipExport] 兜底写入后读取文件大小失败：" + lipErrText(err));
-                callback(true);
-            });
-        };
-        writer.onerror = function (err) {
-            console.error("[lipExport] FileWriter 兜底写入失败：" + lipErrText(err));
-            callback(false);
-        };
-        try {
-            writer.write(blob);
+            plus.io.requestFileSystem(plus.io.PRIVATE_DOC, function (fs) {
+                fs.root.getDirectory("_downloads", { create: true }, function (dir) {
+                    dir.getFile(filename, { create: true }, function (entry) {
+                        entry.createWriter(function (writer) {
+                            writer.onwrite = function () { tip("已保存到 _downloads/" + filename, 3000); };
+                            writer.onerror = function (err) { console.error("写入失败", err); };
+                            writer.write(blob);
+                        }, function (err) { console.error("createWriter 失败", err); });
+                    }, function (err) { console.error("getFile 失败", err); });
+                }, function (err) { console.error("getDirectory 失败", err); });
+            }, function (err) { console.error("requestFileSystem 失败", err); });
         } catch (e) {
-            console.error("[lipExport] FileWriter.write 异常：" + lipErrText(e));
-            callback(false);
-        }
-    }, function (err) {
-        console.error("[lipExport] createWriter 失败：" + lipErrText(err));
-        callback(false);
-    });
-}
-
-// 创建 Java byte[] 缓冲区（数组始终留在 Java 侧，不回流到 JS）
-function lipMakeJavaByteBuffer(size) {
-    try {
-        var ArrayCls = plus.android.importClass("java.lang.reflect.Array");
-        var ByteCls = plus.android.importClass("java.lang.Byte");
-        return ArrayCls.newInstance(ByteCls.TYPE, size);
-    } catch (e1) {
-        try {
-            return plus.android.newObject("[B", size);
-        } catch (e2) {
-            return null;
+            console.warn("plus 保存失败", e);
         }
     }
 }
@@ -2770,6 +2566,7 @@ function lipSaveMp4PartsFast(parts, filename, onDone, onFail, nameReady) {
     return true;
 }
 
+// 找调色板里最接近的颜色
 function lipNearestColor(palette, r, g, b) {
     var best = 0;
     var bestD = Infinity;
@@ -3352,14 +3149,10 @@ function lipExportGif() {
         if (frame >= total) {
             parts.push(new Uint8Array([0x3B])); // GIF 结束符
             var blob = new Blob(parts, { type: "image/gif" });
+            lipDownloadBlob(blob, lipSafeFileName() + "_对口型.gif");
+            lipSetExportStatus("GIF 导出完成（" + total + " 帧）");
+            tip("GIF 导出完成");
             lipState.exporting = false;
-            // 保存是异步的：先提示“正在保存”，真正写入并进相册后再提示完成
-            lipSetExportStatus("GIF 已生成，正在保存...");
-            lipDownloadBlob(blob, lipSafeFileName() + "_对口型.gif", function () {
-                lipSetExportStatus("GIF 导出完成（" + total + " 帧）");
-            }, function (msg) {
-                lipSetExportStatus("GIF 保存失败：" + msg);
-            });
             return;
         }
         var t = frame / fps;
@@ -3700,18 +3493,15 @@ function lipExportMp4ByRecording() {
         var blob = new Blob(chunks, { type: (rec.mimeType || mime || "video/webm").split(";")[0] });
         var isMp4 = blob.type.indexOf("mp4") >= 0;
         var ext = isMp4 ? ".mp4" : ".webm";
-        // 保存是异步的：先提示“正在保存”，真正写入并进相册后再提示完成
-        lipSetExportStatus("视频已录制，正在保存...");
-        lipDownloadBlob(blob, lipSafeFileName() + "_蓝底对口型" + ext, function () {
-            if (isMp4) {
-                lipSetExportStatus("MP4 导出完成");
-            }
-            else {
-                lipSetExportStatus("当前环境不支持 MP4，已导出 WebM");
-            }
-        }, function (msg) {
-            lipSetExportStatus("视频保存失败：" + msg);
-        });
+        lipDownloadBlob(blob, lipSafeFileName() + "_蓝底对口型" + ext);
+        if (isMp4) {
+            lipSetExportStatus("MP4 导出完成");
+            tip("MP4 导出完成");
+        }
+        else {
+            lipSetExportStatus("当前环境不支持 MP4，已导出 WebM");
+            tip("当前环境不支持 MP4，已导出 WebM", 3000);
+        }
     }).catch(function (err) {
         console.error("录制失败", err);
         lipState.recording = false;

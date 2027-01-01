@@ -7,6 +7,8 @@ const REPO = 'Zundamon-Sprite-Editor'; //仓库名称
 var nowActor = ""; //当前选中的立绘
 var nowActorKey = ""; //当前立绘的预设 id（与 res/js 文件名对应，用于预设码导入/导出）
 var nowMode = "sprite"; //当前模式：sprite/actor
+// 预览页 iframe 专用标记：index.html#zsePreview=1 时只渲染立绘编辑区，不跑启动流程~
+var zsePreviewMode = String(location.hash || "").indexOf("zsePreview=1") >= 0;
 
 
 document.getElementById("nowBuildText").innerHTML = nowBuild;
@@ -46,6 +48,10 @@ let ctx = canvas.getContext("2d");
 let ctx_bqb = bqbCanvas.getContext("2d");
 var allRowLists = [];
 hideDialogView();
+if (zsePreviewMode) {
+    var previewStartView = document.getElementById("theStartView");
+    if (previewStartView) { previewStartView.style.display = "none"; }
+}
 
 
 
@@ -545,6 +551,8 @@ function presetImportOk(){
 
 
 function checkUpdate(){
+    // 预览 iframe 只用来试看立绘，完全跳过更新检测，不弹任何更新提示~
+    if (typeof zsePreviewMode !== "undefined" && zsePreviewMode) { return; }
     tip("检测更新中...");
     checkGitHubVersion(OWNER, REPO, nowBuild).then(result => {
         console.log(result.message);
