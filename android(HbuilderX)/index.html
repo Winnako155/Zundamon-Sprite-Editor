@@ -366,6 +366,22 @@
                 <p id="text_lipBobFreq" style="min-width: 3.5em; text-align: right; font-size: 13px;">3.0Hz</p>
             </div>
 
+            <div class="switchRow">
+                <label class="switchLabel">
+                    <span class="switchBox" id="switchBox_lipBlink">
+                        <input type="checkbox" id="input_lipBlink" />
+                        <span class="switchTrack"></span>
+                    </span>
+                    <p>自动眨眼<span class="lipBetaTag">BETA</span></p>
+                </label>
+            </div>
+            <div style="display: flex; flex-direction: row; align-items: center; gap: 5px; margin-top: 5px;">
+                <p>速度:</p>
+                <input type="range" min="50" max="200" step="10" value="100" style="flex: 1;" id="input_lipBlinkSpeed" />
+                <p id="text_lipBlinkSpeed" style="min-width: 3.5em; text-align: right; font-size: 13px;">1.0×</p>
+            </div>
+            <p id="text_lipBlinkHint" style="margin-top: 5px; font-size: 13px; color: var(--color-primary-dark);"></p>
+
             <div class="lipSectionTitle">
                 <p>片段衔接</p>
                 <button class="lipHelpButton" type="button" onclick="lipShowHelp('transition')" aria-label="片段衔接说明">?</button>

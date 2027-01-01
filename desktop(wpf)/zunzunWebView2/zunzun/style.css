@@ -968,6 +968,21 @@ body.panelNavCompact #setView{
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+/* 朗读对口型：功能名后面的小标签（目前只有「自动眨眼」用，标一下 BETA） */
+.lipBetaTag{
+    display: inline-block;
+    margin-left: 6px;
+    padding: 0 5px;
+    border-radius: 6px;
+    background-color: var(--color-primary-light);
+    color: var(--color-primary-dark);
+    font-size: 10px;
+    line-height: 15px;
+    letter-spacing: 0.5px;
+    vertical-align: 1px;
+    user-select: none;
+}
+
 /* 圆形问号按钮：全项目共用一套外观（同一个 class，只写一份声明）。
    选择器带 id 前缀只是为了压过 #bqbView button / #lipView button 这类整片按钮规则；
    不要给整片规则加 :not(.lipHelpButton)，那会把特异性抬到 111，
