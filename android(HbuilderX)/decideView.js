@@ -18,7 +18,12 @@ function hideDecideView(){
     }, 500);
 }
 
-showDecideView();
+if (typeof zsePreviewMode !== "undefined" && zsePreviewMode) {
+    decideView.style.display = "none";
+    if (window.decideView_backGround) { decideView_backGround.style.display = "none"; }
+} else {
+    showDecideView();
+}
 
 //人物 id 索引：预设码里用这些 id 标识立绘，和 res/js 文件名对应
 var decideViewActorByKey = {};
@@ -629,7 +634,9 @@ function openExternalSpriteWithLayers(config, record, onLoaded){
         showExternalSpriteView(config.actorKey);
         return;
     }
-    tip("正在载入" + config.name + "...");
+    // 预览页和主界面共用结构加载流程，加载期间统一用项目加载弹窗提示当前步骤~
+    var isLoadingPreview = (typeof zsePreviewMode !== "undefined" && zsePreviewMode);
+    showLoading(isLoadingPreview ? "正在加载预览…" : "正在读取立绘结构…");
     hideDecideView();
     clearAllLists();
     nowActorKey = config.actorKey;
@@ -648,6 +655,13 @@ function openExternalSpriteWithLayers(config, record, onLoaded){
             window.zseApplyMutexRule(config.actorKey);
         }
         render();
+        //预览页只负责试看：不保存导入记录、不弹介绍界面~
+        if (isLoadingPreview) {
+            if (typeof onLoaded === "function") { onLoaded(); }
+            hideLoading();
+            return;
+        }
+        hideLoading();
         //记录分组和图层数量，立绘管理面板要显示
         var itemCount = 0;
         for(var i = 0; i < allRowLists.length; i++){ itemCount += allRowLists[i].items.length; }
@@ -680,6 +694,7 @@ function openExternalSpriteWithLayers(config, record, onLoaded){
         }
     };
     script.onerror = function(){
+        hideLoading();
         showDialog("导入失败", config.name + "结构脚本加载失败，请检查 " + config.structureScript + " 是否存在。");
     };
     document.body.appendChild(script);
@@ -868,7 +883,9 @@ function importPresetFromDecideView(){
 //真正执行切换：加载新立绘的 js，并清掉旧片段的绘制状态
 //加载完统一用全屏介绍界面展示这个立绘；onLoaded 里的预设码应用会在截图之前执行
 function switchActor(name,jsPath,actorKey,onLoaded){
-    tip("切换中...");
+    // 预览页里切换立绘统一显示预览加载文案，主界面切换则显示切换立绘文案~
+    var isLoadingPreview = (typeof zsePreviewMode !== "undefined" && zsePreviewMode);
+    showLoading(isLoadingPreview ? "正在加载预览…" : "正在切换立绘…");
     hideDecideView();
     clearAllLists();
     nowActorKey = actorKey || ""; //记录人物 id，导出预设码时使用
@@ -901,11 +918,19 @@ function switchActor(name,jsPath,actorKey,onLoaded){
         if(typeof window.zseApplyMutexRule === "function"){
             window.zseApplyMutexRule(actorKey);
         }
+        //预览页只负责试看：直接回调让调整页套草稿，不弹介绍界面~
+        if (isLoadingPreview) {
+            actorIntroSuppressDialog = false;
+            if (typeof onLoaded === "function") { onLoaded(); }
+            hideLoading();
+            return;
+        }
         //人物 js 里的画师名是权威值，载入后同步到分组数据，保证按画师排列时一致
         if(typeof painter === "string" && painter && actorInfo.painter !== painter){
             actorInfo.painter = painter;
             if(decideViewSortMode === "painter"){ renderDecideViewItemList(); }
         }
+        hideLoading();
         //说明文本和画师名来自人物 js 里定义的 readMe / painter
         showActorIntro({
             name: name,
@@ -922,6 +947,7 @@ function switchActor(name,jsPath,actorKey,onLoaded){
     script.onerror = function(){
         //立绘脚本加载失败时收起拦截，避免影响后续操作
         actorIntroSuppressDialog = false;
+        hideLoading();
     };
     // 将script元素添加到body中以加载js文件
     document.body.appendChild(script);

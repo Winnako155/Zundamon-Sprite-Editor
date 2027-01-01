@@ -974,7 +974,8 @@
             if (typeof original === "function") {
                 hooks[actorName] = original;
             } else if (isInstalledHook(hooks[actorName])) {
-                // 这个立绘原本没有 actorHooks，就把我们装上去的钩子摘掉
+                // 没有自带 actorHooks 的内置立绘不安装任何默认规则，
+                // 直接清掉用户规则钩子，点选行为交给分组自身的多选设置~
                 delete hooks[actorName];
             }
             delete installedHooks[actorKey];
@@ -1031,9 +1032,23 @@
             var hooks = root.actorHooks;
             if (!actorName || !hooks) { return false; }
 
+            // 预览页签从父窗口拿到了权威规则状态：没有保存过本机规则时明确要求用立绘自带规则，
+            // 避免预览 iframe 里自己那份还没刷新到的本机规则缓存把新保存 / 删除结果盖掉~
+            if (!Object.prototype.hasOwnProperty.call(options, "source") && options.useBuiltin) {
+                restoreBuiltin(actorKey, actorName);
+                lastErrors[actorKey] = null;
+                if (options.refresh) { neutralRefresh(); }
+                return true;
+            }
+
             var rule = (store && typeof store.getRule === "function") ? store.getRule(actorKey) : null;
-            if (rule && typeof rule.source === "string") {
-                var program = compileSource(rule.source);
+            // options.source 由「预览」页签传入，用来临时执行互斥编辑器里还没保存的源码（不写入本机规则）~
+            var hasSourceOverride = Object.prototype.hasOwnProperty.call(options, "source");
+            var ruleSource = hasSourceOverride
+                ? String(options.source == null ? "" : options.source)
+                : ((rule && typeof rule.source === "string") ? rule.source : null);
+            if (ruleSource !== null) {
+                var program = compileSource(ruleSource);
                 if (program.ok) {
                     var hook = createHook(program, getAppHost(), {
                         onError: (function (key) {
@@ -1050,14 +1065,14 @@
                         return true;
                     }
                 }
-                // 本机规则存坏了（理论上保存前都检查过）：先退回内置规则，别让立绘完全不能点
+                // 规则存坏了（理论上保存前都检查过）或预览里的临时源码语法有错：先退回内置规则，别让立绘完全不能点
                 var bad = (program.errors && program.errors[0]) || {};
                 lastErrors[actorKey] = {
-                    message: bad.message || "本机保存的互斥规则无法编译",
+                    message: bad.message || "互斥规则无法编译",
                     line: bad.line || 0,
                     column: bad.column || 0,
                     compile: true,
-                    source: rule.source
+                    source: ruleSource
                 };
                 restoreBuiltin(actorKey, actorName);
                 if (options.refresh) { neutralRefresh(); }
@@ -1073,7 +1088,7 @@
 
         return {
             applyForActor: applyForActor,
-            // 给编辑器拿“内置默认规则”做兜底（正常从结构读取里也能拿到）
+            // 给编辑器拿内置立绘原本 actorHooks 的源码（没有自带 actorHooks 时为空）
             getBuiltinSource: function (actorKey) {
                 return builtinSources[actorKey] || "";
             },

@@ -2,7 +2,7 @@
 PSD Layer Extraction - Name Mapping (Japanese -> English)
 Source: 6115ee10-36c3-41fc-8cb3-7dd25fc1d37b_c3c3cee6-9496-4118-a23e-2dd4e2736deb_zun2.3.psd
 Canvas size: 1082 x 1650 px
-Output: C:\Users\Ywang\AppData\Roaming\TRAE SOLO CN\ModularData\ai-agent\work-mode-projects\6a817e2dcfa276dd9af7d2d1\zun2.3_layers
+Output: zun2.3_layers
 Position values are absolute coordinates relative to the canvas origin (0,0 = top-left).
 ==========================================================================================
 
