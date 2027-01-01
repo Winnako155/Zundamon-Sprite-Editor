@@ -57,16 +57,28 @@ function rowList_addItem(imgSrc,nameText,id,x,y,width,height,addTarget) {
     });
 }
 var tempRes = [];
-//判断是不是嘴部分组：只有这部分在「对口型」模式外保留原来的单选行为~
+//老规则：分组 id 以「嘴巴 / 嘴 / 口」开头就当成嘴部分组~
+function rowList_isMouthId(id){
+    var text = String(id == null ? "" : id);
+    return text.indexOf("嘴巴") === 0 || text.indexOf("嘴") === 0 || text.indexOf("口") === 0;
+}
+//判断是不是嘴部分组：优先认调整页标记的结果，没有标记时退回老的 id 前缀匹配~
 function rowList_isMouthList(addTarget){
-    var id = String((addTarget && addTarget.id) || "");
-    return id.indexOf("嘴巴") === 0 || id === "嘴" || id === "口";
+    if (!addTarget) { return false; }
+    if (typeof addTarget.mouthMarked === "boolean") { return addTarget.mouthMarked; }
+    return rowList_isMouthId(addTarget.id);
 }
 function rowList_update(thisItem,addTarget){
-    //不再用分组的「多选 / 单选」设置硬限制选中：
-    //同一分组也能同时选多个，谁和谁不能共存交给立绘自带的 actorHooks / 用户写的互斥规则去清~
-    //（嘴部分组在对口型模式外仍按原设置保持单选，避免口型叠在一起）
-    var allowMulti = !!addTarget.isAbleToSelectMulti || !rowList_isMouthList(addTarget);
+    var allowMulti;
+    if (typeof zsePreviewMode !== "undefined" && zsePreviewMode) {
+        //「预览」页签按草稿里的分组多选设置严格单选 / 多选，没开多选的分组只留一个~
+        allowMulti = !!addTarget.multiSelectDefault;
+    }
+    else{
+        //主编辑区按分组自己的多选设置来：rowList_init 里没开多选的分组只留一个，
+        //开了「自动适配人物图层」才按脚本设置限制，关掉后 refreshRowListMultiSelect 会把所有分组放开多选~
+        allowMulti = !!addTarget.isAbleToSelectMulti;
+    }
     if(allowMulti){
         if(!thisItem.isSelected){
             thisItem.isSelected = true; //设置为选中

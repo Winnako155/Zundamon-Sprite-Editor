@@ -367,12 +367,15 @@
                 });
             }
             if (items.length || keepEmpty) {
-                groups.push({
+                var outGroup = {
                     name: String(rg.name == null ? "" : rg.name).trim() || "未命名分组",
                     //旧配置没有 multiSelect 字段时按可多选处理，和以前的行为保持一致~
                     multiSelect: rg.multiSelect !== false,
                     items: items
-                });
+                };
+                //调整页标记的嘴部分组随配置保存；旧配置没有这个字段就留空，交给调整页默认推断 / 运行时老前缀匹配~
+                if (typeof rg.mouth === "boolean") { outGroup.mouth = rg.mouth; }
+                groups.push(outGroup);
             }
         }
         return { version: 1, groups: groups };
@@ -447,6 +450,9 @@
             rowList_init(group.name || "未命名分组", group.multiSelect !== false, bin);
             var list = allRowLists[allRowLists.length - 1];
             if (list) {
+                // 嘴部分组标记：调整页标记过就按标记写入结构，旧配置没有标记字段就交给老的前缀匹配兜底~
+                if (typeof group.mouth === "boolean") { list.mouthMarked = !!group.mouth; }
+                else { delete list.mouthMarked; }
                 // 默认勾选与 PSD 里实际可见的图层一致（父文件夹隐藏时子图层也视为隐藏）
                 for (var k = 0; k < list.items.length; k++) {
                     if (flags[k]) { list.items[k].isSelected = true; }
@@ -546,8 +552,11 @@
             callback(externalSpriteModels[actorKey]);
             return;
         }
-        tip("正在读取立绘数据...");
-        loadExternalSpriteModel(actorKey, function (model) { callback(model); });
+        showLoading("正在读取立绘数据…");
+        loadExternalSpriteModel(actorKey, function (model) {
+            hideLoading();
+            callback(model);
+        });
     }
 
     // ---------- 提交保存后的自定义立绘 ----------

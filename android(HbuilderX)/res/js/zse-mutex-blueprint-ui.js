@@ -12,6 +12,9 @@
     var state = null;
     var globalListener = null;
     var propPicker = null; // 当前打开的元素选择弹窗（同一时间只留一个）
+    // 百分比按钮、滚轮缩放和双指捏合共用同一套缩放范围~
+    var ZOOM_MIN = 0.4;
+    var ZOOM_MAX = 1.8;
     var PROP_PICKER_HIDE_DURATION = 300; // 和项目通用弹窗的收回动画时长保持一致
 
     function safeTip(message) {
@@ -109,7 +112,12 @@
             wireDrag: null,
             nodeDrag: null,
             zoom: 1,
-            panDrag: null
+            panDrag: null,
+            // 手机端双指捏合：记录按在画布上的触点
+            touchPoints: {},
+            pinch: null,
+            pinchCancelled: false,
+            pinchClickBlockUntil: 0
         };
 
         bindEvents(ui);
@@ -167,6 +175,9 @@
         ui.editingCommentId = "";
         ui.wireDrag = null;
         ui.nodeDrag = null;
+        ui.touchPoints = {};
+        ui.pinch = null;
+        ui.pinchCancelled = false;
         if (typeof ui.zoom !== "number" || !isFinite(ui.zoom)) { ui.zoom = 1; }
         renderPalette(ui);
         updateZoomLabel(ui);
@@ -176,6 +187,11 @@
 
     function close() {
         closePropPicker(true);
+        if (state) {
+            state.touchPoints = {};
+            state.pinch = null;
+            state.pinchCancelled = false;
+        }
         if (globalListener) {
             try { document.removeEventListener("keydown", globalListener); } catch (e) { /* 忽略 */ }
             globalListener = null;
@@ -234,7 +250,7 @@
     // 缩放画布：围绕指定屏幕位置缩放（不传就围绕画布可见区域中心）
     function applyZoom(ui, nextZoom, anchorClientX, anchorClientY) {
         var oldZoom = ui.zoom || 1;
-        var next = Math.max(0.4, Math.min(1.8, nextZoom));
+        var next = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, nextZoom));
         if (Math.abs(next - oldZoom) < 0.001) { return; }
         var wrap = ui.canvasWrap;
         var wrapRect = wrap.getBoundingClientRect();
@@ -445,6 +461,7 @@
         });
         card.addEventListener("click", function (ev) {
             if (ui.nodeDrag && ui.nodeDrag.moved) { return; }
+            if (ui.pinchClickBlockUntil && Date.now() < ui.pinchClickBlockUntil) { return; }
             var t = ev.target;
             if (t && t.closest && t.closest("button, select, input, textarea")) { return; }
             selectNode(ui, node.id);
@@ -852,6 +869,7 @@
 
     // ---------- 节点拖动 ----------
     function startNodeDrag(ui, node, card, ev) {
+        if (ui.pinch) { return; }
         if (ev.button !== undefined && ev.button !== 0 && ev.pointerType === "mouse") { return; }
         if (ev && ev.preventDefault) { ev.preventDefault(); }
         selectNode(ui, node.id);
@@ -861,9 +879,10 @@
         var originY = node.y;
         var moved = false;
         var zoom = ui.zoom || 1;
-        ui.nodeDrag = { node: node, card: card, moved: false };
+        ui.nodeDrag = { node: node, card: card, moved: false, originX: originX, originY: originY };
 
         function onMove(e) {
+            if (ui.pinch || ui.pinchCancelled) { return; }
             var dx = (e.clientX - startX) / zoom;
             var dy = (e.clientY - startY) / zoom;
             if (!moved && (Math.abs(dx) > 3 || Math.abs(dy) > 3)) { moved = true; ui.nodeDrag.moved = true; }
@@ -879,6 +898,10 @@
             window.removeEventListener("pointermove", onMove);
             window.removeEventListener("pointerup", onUp);
             window.removeEventListener("pointercancel", onUp);
+            if (ui.pinchCancelled) {
+                ui.nodeDrag = null;
+                return;
+            }
             if (moved) {
                 commit(ui, { semantic: false, reason: "move" });
                 // 拖动结束后保留“刚才拖过”的标记一小会儿，避免触发 click 取消选中
@@ -896,6 +919,7 @@
 
     // ---------- 连线拖动 ----------
     function startWireDrag(ui, node, port, dir, ev) {
+        if (ui.pinch) { return; }
         var target = ui.wireDrag;
         if (target) { endWireDrag(ui, false); }
         var svgNS = "http://www.w3.org/2000/svg";
@@ -928,6 +952,11 @@
             window.removeEventListener("pointermove", onMove);
             window.removeEventListener("pointerup", onUp);
             window.removeEventListener("pointercancel", onUp);
+            // 连线途中如果开始了双指捏合，这次连线直接作废，不要误连~
+            if (ui.pinchCancelled) {
+                endWireDrag(ui, false);
+                return;
+            }
             var el = null;
             try { el = document.elementFromPoint(e.clientX, e.clientY); } catch (err) { el = null; }
             var dot = (el && el.closest) ? el.closest(".zseMutexPortDot") : null;
@@ -1125,6 +1154,7 @@
 
     // 按住空白处拖动整个画布场景（滚动画布容器）
     function startCanvasPan(ui, ev) {
+        if (ui.pinch) { return; }
         if (ev.button !== undefined && ev.button !== 0 && ev.pointerType === "mouse") { return; }
         if (ev && ev.preventDefault) { ev.preventDefault(); }
         var wrap = ui.canvasWrap;
@@ -1137,6 +1167,7 @@
         wrap.classList.add("isPanning");
 
         function onMove(e) {
+            if (ui.pinch || ui.pinchCancelled) { return; }
             var dx = e.clientX - startX;
             var dy = e.clientY - startY;
             if (!moved && (Math.abs(dx) > 3 || Math.abs(dy) > 3)) {
@@ -1153,7 +1184,7 @@
             window.removeEventListener("pointercancel", onUp);
             wrap.classList.remove("isPanning");
             ui.panDrag = null;
-            if (!moved) {
+            if (!moved && !ui.pinchCancelled) {
                 // 没拖动就当成点了空白处：取消选中节点
                 ui.selectedNodeId = "";
                 var cards = ui.nodesLayer.querySelectorAll(".zseMutexNode");
@@ -1163,6 +1194,90 @@
         window.addEventListener("pointermove", onMove);
         window.addEventListener("pointerup", onUp);
         window.addEventListener("pointercancel", onUp);
+    }
+
+    // ---------- 手机端双指捏合缩放 ----------
+    function touchList(ui) {
+        var pts = [];
+        for (var id in ui.touchPoints) {
+            if (Object.prototype.hasOwnProperty.call(ui.touchPoints, id)) {
+                pts.push(ui.touchPoints[id]);
+            }
+        }
+        return pts;
+    }
+
+    function startPinch(ui) {
+        var pts = touchList(ui);
+        if (pts.length < 2) { return; }
+        var p1 = pts[0];
+        var p2 = pts[1];
+        var dx = p2.x - p1.x;
+        var dy = p2.y - p1.y;
+        var startDist = Math.sqrt(dx * dx + dy * dy);
+        var centerX = (p1.x + p2.x) / 2;
+        var centerY = (p1.y + p2.y) / 2;
+        var zoom = ui.zoom || 1;
+        var canvasRect = ui.canvas.getBoundingClientRect();
+        // 捏合开始时双指中心下面是画布里的哪个逻辑坐标
+        var logicalX = (centerX - canvasRect.left) / zoom;
+        var logicalY = (centerY - canvasRect.top) / zoom;
+        ui.pinchCancelled = true;
+        ui.pinchClickBlockUntil = Date.now() + 400;
+        ui.pinch = {
+            startDist: Math.max(1, startDist),
+            startZoom: zoom,
+            logicalX: logicalX,
+            logicalY: logicalY
+        };
+        // 双指落下就取消单指正在做的事，避免边拖节点边缩放~
+        ui.canvasWrap.classList.remove("isPanning");
+        if (ui.wireDrag) { endWireDrag(ui, false); }
+        if (ui.nodeDrag && ui.nodeDrag.node && typeof ui.nodeDrag.originX === "number") {
+            var nd = ui.nodeDrag;
+            nd.node.x = nd.originX;
+            nd.node.y = nd.originY;
+            if (nd.card) {
+                nd.card.style.left = Math.round(nd.node.x) + "px";
+                nd.card.style.top = Math.round(nd.node.y) + "px";
+            }
+            updateCanvasSize(ui);
+            renderWires(ui);
+        }
+    }
+
+    function updatePinch(ui) {
+        if (!ui.pinch) { return; }
+        var pts = touchList(ui);
+        if (pts.length < 2) { return; }
+        var p1 = pts[0];
+        var p2 = pts[1];
+        var dx = p2.x - p1.x;
+        var dy = p2.y - p1.y;
+        var dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < 1) { return; }
+        var centerX = (p1.x + p2.x) / 2;
+        var centerY = (p1.y + p2.y) / 2;
+        var nextZoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, ui.pinch.startZoom * (dist / ui.pinch.startDist)));
+        if (Math.abs(nextZoom - (ui.zoom || 1)) > 0.0005) {
+            ui.zoom = nextZoom;
+            updateCanvasSize(ui);
+            updateZoomLabel(ui);
+            renderWires(ui);
+        }
+        // 围绕双指中心缩放：开始捏合时中心下的内容，缩放后仍然跟着双指中心走~
+        var wrap = ui.canvasWrap;
+        var wrapRect = wrap.getBoundingClientRect();
+        wrap.scrollLeft = Math.max(0, ui.pinch.logicalX * ui.zoom - (centerX - wrapRect.left));
+        wrap.scrollTop = Math.max(0, ui.pinch.logicalY * ui.zoom - (centerY - wrapRect.top));
+    }
+
+    function endTouchPoint(ui, pointerId) {
+        if (!Object.prototype.hasOwnProperty.call(ui.touchPoints, pointerId)) { return; }
+        delete ui.touchPoints[pointerId];
+        var remaining = touchList(ui).length;
+        if (remaining < 2 && ui.pinch) { ui.pinch = null; }
+        if (remaining === 0) { ui.pinchCancelled = false; }
     }
 
     function bindEvents(ui) {
@@ -1183,10 +1298,14 @@
         ui.zoomLabel.addEventListener("click", function () {
             applyZoom(ui, 1);
         });
-        // Ctrl + 滚轮（或触控板捏合）缩放画布
+        // 鼠标滚轮直接缩放画布：围绕鼠标位置缩放，范围和百分比按钮保持一致~
         ui.canvasWrap.addEventListener("wheel", function (ev) {
-            if (!ev || (!ev.ctrlKey && !ev.metaKey)) { return; }
+            if (!ev) { return; }
+            // 节点注释输入框里滚轮还是留给文字滚动，别误缩放画布~
+            var wt = ev.target;
+            if (wt && wt.closest && wt.closest("textarea, input, select")) { return; }
             if (ev.preventDefault) { ev.preventDefault(); }
+            if (!ev.deltaY) { return; }
             var factor = ev.deltaY < 0 ? 1.12 : (1 / 1.12);
             applyZoom(ui, (ui.zoom || 1) * factor, ev.clientX, ev.clientY);
         }, { passive: false });
@@ -1197,6 +1316,30 @@
                 startCanvasPan(ui, ev);
             }
         });
+        // 手机端双指捏合缩放：捕获阶段先收集画布上的触点，凑够两指就围绕双指中心缩放~
+        ui.canvasWrap.addEventListener("pointerdown", function (ev) {
+            if (!ev || ev.pointerType !== "touch") { return; }
+            var t = ev.target;
+            if (t && t.closest && t.closest("input, textarea, select, button, .zseMutexPickBackdrop")) { return; }
+            ui.touchPoints[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
+            if (touchList(ui).length >= 2) { startPinch(ui); }
+        }, true);
+        window.addEventListener("pointermove", function (ev) {
+            if (!ev || ev.pointerType !== "touch") { return; }
+            var point = ui.touchPoints[ev.pointerId];
+            if (!point) { return; }
+            point.x = ev.clientX;
+            point.y = ev.clientY;
+            if (ui.pinch) { updatePinch(ui); }
+        }, true);
+        window.addEventListener("pointerup", function (ev) {
+            if (!ev || ev.pointerType !== "touch") { return; }
+            endTouchPoint(ui, ev.pointerId);
+        }, true);
+        window.addEventListener("pointercancel", function (ev) {
+            if (!ev || ev.pointerType !== "touch") { return; }
+            endTouchPoint(ui, ev.pointerId);
+        }, true);
         // 画布聚焦时按 Delete / Backspace 删除选中的节点
         ui.canvasWrap.addEventListener("keydown", function (ev) {
             if (!ev || (ev.key !== "Delete" && ev.key !== "Backspace")) { return; }

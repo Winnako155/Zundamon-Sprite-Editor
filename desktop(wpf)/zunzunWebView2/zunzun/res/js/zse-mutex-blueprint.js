@@ -61,6 +61,18 @@
             boolOuts: [{ id: "value", label: "是 / 否" }],
             props: [{ key: "itemId", label: "元素", kind: "item" }]
         },
+        condClickedItemSelected: {
+            type: "condClickedItemSelected",
+            category: "条件",
+            title: "当前点击的元素已被勾选",
+            subtitle: "条件 · clickItem && clickItem.isSelected",
+            help: "判断这次点选之后，被点的元素是不是处于勾选状态；手写规则里常见的 clickItem && clickItem.isSelected 会转成这个节点~",
+            execIn: false,
+            execOuts: [],
+            boolIns: [],
+            boolOuts: [{ id: "value", label: "是 / 否" }],
+            props: []
+        },
         condGroupSelected: {
             type: "condGroupSelected",
             category: "条件",
@@ -156,6 +168,18 @@
             boolIns: [],
             boolOuts: [],
             props: [{ key: "itemId", label: "元素", kind: "item" }]
+        },
+        selectClickedItem: {
+            type: "selectClickedItem",
+            category: "动作",
+            title: "重新勾选这次点击的元素",
+            subtitle: "选中项(clickItem.id, true)",
+            help: "把这次点击的元素重新勾上；通常跟在「清空整组」后面，清空后把刚点的元素留下来~",
+            execIn: true,
+            execOuts: [{ id: "exec", label: "然后" }],
+            boolIns: [],
+            boolOuts: [],
+            props: []
         },
         unselectItem: {
             type: "unselectItem",
@@ -641,6 +665,8 @@
             expr = "已选中(" + jsString(props.itemId) + ")";
         } else if (node.type === "condClickedItem") {
             expr = "clickItem.id === " + jsString(props.itemId);
+        } else if (node.type === "condClickedItemSelected") {
+            expr = "(clickItem && clickItem.isSelected)";
         } else if (node.type === "condGroupSelected") {
             expr = "列表中已选(" + jsString(props.groupId) + ")";
         } else if (node.type === "condCurrentGroup") {
@@ -670,6 +696,8 @@
         var lines = [];
         if (node.type === "selectItem") {
             lines.push("选中项(" + jsString(props.itemId) + ", true);");
+        } else if (node.type === "selectClickedItem") {
+            lines.push("选中项(clickItem.id, true);");
         } else if (node.type === "unselectItem") {
             lines.push("选中项(" + jsString(props.itemId) + ", false);");
         } else if (node.type === "clearGroup") {
@@ -1243,6 +1271,34 @@
         return hit ? { groupId: hit.value, negate: hit.negate } : null;
     }
 
+    // 手写 / 旧版默认规则里常见的 clickItem && clickItem.isSelected：
+    // 拆成「有点击对象 + 被点元素已勾选」两个片段，整理 && 条件时合并成一个蓝图条件节点~
+    function unwrapParenExpr(expr) {
+        while (expr && expr.type === "Paren") { expr = expr.expr; }
+        return expr;
+    }
+
+    function isClickItemIdent(expr) {
+        var e = unwrapParenExpr(expr);
+        return !!(e && e.type === "Ident" && e.name === "clickItem");
+    }
+
+    function isClickedItemSelectedExpr(expr) {
+        var e = unwrapParenExpr(expr);
+        if (!e) { return false; }
+        if (e.type === "Member" && memberPath(e) === "clickItem.isSelected") { return true; }
+        if (e.type === "Binary" && e.op === "&&") {
+            return (isClickItemIdent(e.left) && isClickedItemSelectedExpr(e.right))
+                || (isClickItemIdent(e.right) && isClickedItemSelectedExpr(e.left));
+        }
+        return false;
+    }
+
+    function isClickedItemIdExpr(expr) {
+        var e = unwrapParenExpr(expr);
+        return !!(e && e.type === "Member" && memberPath(e) === "clickItem.id");
+    }
+
     // 识别"列表选中项 / getListSelectStateByID 是否为空"的比较
     function matchGroupSelectedNullCheck(expr) {
         // 返回 { groupId, negate } 或 null
@@ -1378,6 +1434,9 @@
         function buildCondition(expr) {
             if (!expr) { fail(null, "条件分支缺少条件表达式"); }
             if (expr.type === "Paren") { return buildCondition(expr.expr); }
+            if (isClickedItemSelectedExpr(expr)) {
+                return addNode("condClickedItemSelected");
+            }
             if (expr.type === "Unary" && expr.op === "!") {
                 var notNode = addNode("logicNot");
                 var inner = buildCondition(expr.arg);
@@ -1385,13 +1444,51 @@
                 return notNode;
             }
             if (expr.type === "Binary") {
-                if (expr.op === "&&" || expr.op === "||") {
-                    var logic = addNode(expr.op === "&&" ? "logicAnd" : "logicOr");
-                    var a = buildCondition(expr.left);
-                    var b = buildCondition(expr.right);
-                    connect(a.id, "value", logic.id, "a");
-                    connect(b.id, "value", logic.id, "b");
-                    return logic;
+                if (expr.op === "||") {
+                    var orLogic = addNode("logicOr");
+                    var oa = buildCondition(expr.left);
+                    var ob = buildCondition(expr.right);
+                    connect(oa.id, "value", orLogic.id, "a");
+                    connect(ob.id, "value", orLogic.id, "b");
+                    return orLogic;
+                }
+                if (expr.op === "&&") {
+                    // 把连续的 && 拆开，顺手把 clickItem && clickItem.isSelected 合并成一个条件节点~
+                    var operands = [];
+                    (function collectAnd(e) {
+                        var u = unwrapParenExpr(e);
+                        if (u && u.type === "Binary" && u.op === "&&") {
+                            collectAnd(u.left);
+                            collectAnd(u.right);
+                        } else {
+                            operands.push(e);
+                        }
+                    })(expr);
+                    var hasClickedSelected = false;
+                    for (var oi = 0; oi < operands.length; oi++) {
+                        if (isClickedItemSelectedExpr(operands[oi])) { hasClickedSelected = true; break; }
+                    }
+                    var builtParts = [];
+                    for (var pi = 0; pi < operands.length; pi++) {
+                        var part = operands[pi];
+                        if (hasClickedSelected && isClickItemIdent(part)) { continue; }
+                        if (isClickedItemSelectedExpr(part)) {
+                            builtParts.push(addNode("condClickedItemSelected"));
+                        } else {
+                            builtParts.push(buildCondition(part));
+                        }
+                    }
+                    if (!builtParts.length) {
+                        fail(expr, "蓝图模式暂时认不出这个条件写法（第 " + (expr.line || 1) + " 行）");
+                    }
+                    var combined = builtParts[0];
+                    for (var bi = 1; bi < builtParts.length; bi++) {
+                        var andLogic = addNode("logicAnd");
+                        connect(combined.id, "value", andLogic.id, "a");
+                        connect(builtParts[bi].id, "value", andLogic.id, "b");
+                        combined = andLogic;
+                    }
+                    return combined;
                 }
                 // a === "x" / 当前列表() === "x"
                 var cur = matchCurrentGroupEquality(expr, false);
@@ -1490,11 +1587,27 @@
         }
 
         function actionFromCall(call, loc) {
+            var name = call.name;
+            // 手写 / 旧版默认规则里的 选中项(clickItem.id, true)：不是固定 id，单独映射成「重新勾选这次点击的元素」节点~
+            if ((name === "选中项" || name === "selectItemByID")
+                && call.args && call.args.length >= 1 && isClickedItemIdExpr(call.args[0])) {
+                var wantSelect = true;
+                if (call.args.length > 1) {
+                    var flagLit = literalArg(call.args[1]);
+                    if (!flagLit.ok || (flagLit.value !== undefined && typeof flagLit.value !== "boolean")) {
+                        fail(call, "「" + name + "」的参数要写成字符串 / 数字 / 布尔值这类固定值（第 " + (call.line || 1) + " 行）");
+                    }
+                    if (flagLit.value !== undefined) { wantSelect = !!flagLit.value; }
+                }
+                if (wantSelect) {
+                    return addNode("selectClickedItem", {}, loc);
+                }
+                fail(call, "蓝图模式暂时只认重新勾选这次点击的元素（第二个参数写 true 的说~）");
+            }
             var args = callArgStrings(call);
             if (!args) {
                 fail(call, "「" + call.name + "」的参数要写成字符串 / 数字 / 布尔值这类固定值（第 " + (call.line || 1) + " 行）");
             }
-            var name = call.name;
             var node;
             if (name === "选中项" || name === "selectItemByID") {
                 if (typeof args[0] !== "string") {

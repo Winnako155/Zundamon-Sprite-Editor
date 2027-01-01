@@ -18,6 +18,9 @@
 }
 .zseAdjustTab{
     box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     padding: 5px 14px;
     border: 1px solid var(--color-primary-border);
     border-radius: 6px;
@@ -25,6 +28,7 @@
     color: var(--color-primary-dark);
     font-family: inherit;
     font-size: 13px;
+    line-height: 1.35;
     cursor: pointer;
     transition: all 0.1s ease;
     white-space: nowrap;
@@ -78,6 +82,7 @@
     margin: 0;
     font-size: 16px;
     font-weight: bold;
+    line-height: 1.3;
     color: var(--color-primary-dark);
     white-space: nowrap;
 }
@@ -93,7 +98,7 @@
     flex-shrink: 0;
     box-sizing: border-box;
     width: 100%;
-    padding: 6px 10px 0;
+    padding: 4px 10px 6px;
     font-size: 12px;
     line-height: 1.45;
     color: var(--color-primary-dark);
@@ -236,7 +241,7 @@
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
 }
 .zseMutexSideSection{
     box-sizing: border-box;
@@ -251,6 +256,7 @@
     padding: 6px 8px;
     font-size: 12.5px;
     font-weight: bold;
+    line-height: 1.35;
     color: var(--color-primary-dark);
     background-color: var(--color-primary-light);
     user-select: none;
@@ -282,14 +288,15 @@
 }
 .zseMutexIdGroup > summary{
     cursor: pointer;
-    padding: 4px 6px;
+    padding: 5px 6px;
     display: flex;
     flex-direction: row;
     align-items: center;
     justify-content: space-between;
-    gap: 4px;
+    gap: 6px;
     list-style-position: inside;
     font-size: 12px;
+    line-height: 1.35;
     color: var(--color-primary-dark);
 }
 .zseMutexIdName{
@@ -310,8 +317,8 @@
     flex-direction: row;
     align-items: center;
     justify-content: space-between;
-    gap: 4px;
-    padding: 2px 2px 2px 8px;
+    gap: 6px;
+    padding: 3px 2px 3px 8px;
     border-radius: 4px;
 }
 .zseMutexIdItem:hover{
@@ -321,6 +328,7 @@
     min-width: 0;
     flex: 1;
     font-size: 11.5px;
+    line-height: 1.4;
     color: #2f3a2c;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -389,6 +397,7 @@
 }
 .zseMutexCodeBarLabel{
     font-size: 12px;
+    line-height: 1.4;
     color: var(--color-primary-dark);
     opacity: 0.85;
     white-space: nowrap;
@@ -406,8 +415,11 @@
 }
 .zseMutexLangBtn{
     box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     margin: 0;
-    padding: 2px 10px;
+    padding: 3px 10px;
     border: 0;
     border-radius: 0;
     background-color: #ffffff;
@@ -438,18 +450,19 @@
     margin: 2px 0 0;
     font-size: 11.5px;
     font-weight: bold;
+    line-height: 1.35;
     color: var(--color-primary-dark);
     opacity: 0.8;
 }
 .zseMutexApiEntry{
     box-sizing: border-box;
-    padding: 5px 6px;
+    padding: 6px;
     border-radius: 4px;
     background-color: #ffffff;
     border: 1px solid var(--color-primary-border);
 }
 .zseMutexApiHead{
-    margin-bottom: 2px;
+    margin-bottom: 3px;
 }
 .zseMutexApiSignature{
     display: inline-flex;
@@ -459,7 +472,7 @@
     gap: 3px 5px;
     max-width: 100%;
     box-sizing: border-box;
-    padding: 1px 4px;
+    padding: 2px 5px;
     border-radius: 3px;
     background-color: var(--color-primary-light);
     color: var(--color-primary-dark);
@@ -486,7 +499,7 @@
     transform: scale(0.95);
 }
 .zseMutexApiLine{
-    margin: 1px 0;
+    margin: 2px 0 0;
     font-size: 11px;
     line-height: 1.45;
     color: #2f3a2c;
@@ -572,8 +585,11 @@
 }
 .zseMutexModeBtn{
     box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     margin: 0;
-    padding: 4px 12px;
+    padding: 6px 12px;
     border: 0;
     border-radius: 0;
     background-color: #ffffff;
@@ -633,9 +649,10 @@
     overflow-y: auto;
 }
 .zseMutexPaletteTitle{
-    margin: 0 2px 4px;
+    margin: 0 2px 6px;
     font-size: 12.5px;
     font-weight: bold;
+    line-height: 1.35;
     color: var(--color-primary-dark);
 }
 .zseMutexPaletteList{
@@ -645,9 +662,10 @@
     min-width: 0;
 }
 .zseMutexPaletteCat{
-    margin: 6px 2px 3px;
+    margin: 6px 2px 4px;
     font-size: 11px;
     font-weight: bold;
+    line-height: 1.3;
     color: var(--color-primary-dark);
     opacity: 0.72;
 }
@@ -655,11 +673,11 @@
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 1px;
+    gap: 2px;
     width: 100%;
     box-sizing: border-box;
-    margin: 0 0 3px;
-    padding: 5px 6px;
+    margin: 0 0 4px;
+    padding: 6px 7px;
     border: 1px solid var(--color-primary-border);
     border-radius: 6px;
     background-color: #ffffff;
@@ -712,6 +730,7 @@
 .zseMutexCanvasBtn{
     padding: 4px 10px;
     font-size: 12px;
+    line-height: 1.35;
 }
 .zseMutexZoomBtn{
     min-width: 30px;
@@ -805,7 +824,7 @@
     flex-direction: row;
     align-items: flex-start;
     gap: 4px;
-    padding: 6px 6px 5px 8px;
+    padding: 6px 6px 6px 8px;
     border-radius: 7px 7px 0 0;
     border-bottom: 1px solid var(--color-primary-border);
     background-color: var(--color-primary-light);
@@ -873,19 +892,21 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    padding: 5px 8px 3px;
+    padding: 6px 8px 4px;
 }
 .zseMutexPropRow{
     display: flex;
     flex-direction: row;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
     min-width: 0;
+    min-height: 24px;
 }
 .zseMutexPropLabel{
     flex: 0 0 auto;
     min-width: 34px;
     font-size: 11px;
+    line-height: 1.35;
     color: var(--color-primary-dark);
     white-space: nowrap;
 }
@@ -896,7 +917,7 @@
     width: 100%;
     box-sizing: border-box;
     margin: 0;
-    padding: 2px 4px;
+    padding: 3px 5px;
     height: 24px;
     border: 1px solid var(--color-primary-border);
     border-radius: 4px;
@@ -924,7 +945,7 @@
     min-width: 0;
     box-sizing: border-box;
     margin: 0;
-    padding: 2px 5px;
+    padding: 0 5px;
     height: 24px;
     display: inline-flex;
     flex-direction: row;
@@ -997,12 +1018,13 @@
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 8px;
+    gap: 10px;
 }
 .zseMutexPickTitle{
     margin: 0;
     font-size: 20px;
     font-weight: bold;
+    line-height: 1.3;
     text-align: center;
     color: #23301f;
 }
@@ -1042,10 +1064,12 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
+    line-height: 1.4;
 }
 .zseMutexPickGroupName{
     font-size: 13px;
     font-weight: bold;
+    line-height: 1.4;
     color: var(--color-primary-dark);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1054,6 +1078,7 @@
 .zseMutexPickGroupId{
     font-family: Consolas, 'Courier New', 'Microsoft YaHei', monospace;
     font-size: 11px;
+    line-height: 1.4;
     color: var(--color-primary-dark);
     opacity: 0.7;
     overflow: hidden;
@@ -1160,11 +1185,14 @@
     flex-shrink: 0;
     display: flex;
     justify-content: center;
-    padding-top: 2px;
+    padding: 4px 0 0;
 }
 /* 弹窗按钮和项目通用弹窗按钮一个风格：主题浅色打底、主题深色文字，悬停铺满主题色 */
 .zseMutexPickBtn{
     box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     margin: 0;
     padding: 8px 22px;
     border: 0;
@@ -1173,6 +1201,7 @@
     color: var(--color-primary-dark);
     font-family: inherit;
     font-size: 14px;
+    line-height: 1.4;
     cursor: pointer;
     transition: all 0.1s ease;
 }
@@ -1362,7 +1391,7 @@
     overflow-y: auto;
     box-sizing: border-box;
     width: 100%;
-    padding: 6px 8px 8px;
+    padding: 6px 10px 8px;
     display: flex;
     flex-direction: column;
     gap: 4px;

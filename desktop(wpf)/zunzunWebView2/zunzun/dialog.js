@@ -38,9 +38,8 @@ function showDialog(title, content, onClose, okText) {
     document.getElementById("dialogView_content").innerHTML = content.replace(/\n/g, "<br>");
     //按钮文字默认“确定”；个别提示（例如对口型的嘴部提示）可以传自定义文案
     document.getElementById("dialogView_ok").textContent = okText || "确定";
-    //说明弹窗可能从导出/预设/选立绘等更高层的界面打开，临时提到最上层
-    document.getElementById("dialogView").style.zIndex = "10010";
-    document.getElementById("dialogView_backGround").style.zIndex = "10009";
+    //层级统一交给 dialog.css（说明弹窗 10010 已高于导出/预设/选立绘等界面），
+    //不再写内联 z-index，避免残留值盖住复用同一遮罩的模式选择弹窗~
     document.getElementById("dialogView").style.display = "flex";
     document.getElementById("dialogView_backGround").style.display = "flex";
     document.getElementById("dialogView").style.animation = "showDialog 0.3s forwards ease";
@@ -56,9 +55,6 @@ function hideDialogView() {
         dialogViewHideTimer = 0;
         document.getElementById("dialogView").style.display = "none";
         updateDialogBackdrop(); // 还有别的弹框在用这块遮罩时保持显示
-        //还原层级，避免影响复用同一遮罩的模式选择弹窗
-        document.getElementById("dialogView").style.zIndex = "";
-        document.getElementById("dialogView_backGround").style.zIndex = "";
         //收起动画结束后再执行关闭回调：下一个弹框复用同一个遮罩，提前弹会被动画收掉
         var cb = dialogViewOnClose;
         dialogViewOnClose = null;
@@ -135,6 +131,8 @@ var updateDownloadUrls = {
 var lanzouPassword = "zunzun"; //蓝奏云提取码
 //info: checkGitHubVersion 的返回结果，用于展示版本号与 Release 介绍
 function showDialogUpdate(info) {
+    // 预览 iframe 模式不显示更新弹窗，免得盖在立绘编辑区上~
+    if (typeof zsePreviewMode !== "undefined" && zsePreviewMode) { return; }
     info = info || {};
     var title = "发现新版本";
     if (info.latestVersion) {

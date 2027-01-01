@@ -262,18 +262,25 @@ function lipOnSpriteChanged() {
 // 二、嘴部素材收集
 // ============================================================
 
-// 找出所有“嘴部”rowList。不同立绘的命名不完全一样：嘴巴 / 嘴巴(抬头) / 嘴 / 口
+// 找出所有“嘴部”rowList：优先认调整页标记的嘴部分组，
+// 老立绘 / 旧记录没有标记信息时再退回原来的 id 前缀匹配（嘴巴 / 嘴巴(抬头) / 嘴 / 口）~
 function lipGetMouthLists() {
-    var lists = [];
+    var marked = [];
+    var fallback = [];
+    var hasMarkInfo = false;
     for (var i = 0; i < allRowLists.length; i++) {
         var list = allRowLists[i];
         if (!list || !list.id) { continue; }
-        var id = String(list.id);
-        if (id.indexOf("嘴巴") === 0 || id === "嘴" || id === "口") {
-            lists.push(list);
+        if (list.mouthMarked === true) { marked.push(list); }
+        if (typeof list.mouthMarked === "boolean") { hasMarkInfo = true; }
+        if (typeof rowList_isMouthId === "function" ? rowList_isMouthId(list.id) : false) {
+            fallback.push(list);
         }
     }
-    return lists;
+    if (marked.length) { return marked; }
+    // 结构里已经有明确标记（全部为 false）说明用户在调整页取消了嘴部标记，不再按名字硬认~
+    if (hasMarkInfo) { return []; }
+    return fallback;
 }
 
 // 把嘴巴 rowList 切成可多选；第一次进入时记下原来的多选状态和勾选项，离开时还原，

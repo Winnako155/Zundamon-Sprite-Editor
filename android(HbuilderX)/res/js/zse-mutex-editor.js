@@ -19,6 +19,144 @@
         return document.getElementById(id);
     }
 
+    // ---------- 手机端蓝图页允许横屏 / 退出恢复原方向 ----------
+    // 只在蓝图模式期间放开方向；切回代码、离开调整页、切换标签页都会恢复进入前的方向，
+    // 不会把其它页面的方向锁带跑的说~
+    var blueprintOrientationGuard = null;
+
+    function isMobileClient() {
+        try {
+            if (root.plus && root.plus.os && root.plus.os.name) {
+                return root.plus.os.name !== "PC";
+            }
+            if (root.plus) { return true; }
+        } catch (e) { /* 继续看 UA */ }
+        var ua = (root.navigator && root.navigator.userAgent) ? String(root.navigator.userAgent) : "";
+        return /Android|iPhone|iPad|iPod|Mobile|HBuilder|Html5Plus|Windows Phone/i.test(ua);
+    }
+
+    function getScreenOrientationName() {
+        try {
+            if (root.screen && root.screen.orientation && root.screen.orientation.type) {
+                return String(root.screen.orientation.type);
+            }
+            var angle = (typeof root.orientation === "number") ? root.orientation : 0;
+            if (angle === 90) { return "landscape-primary"; }
+            if (angle === -90 || angle === 270) { return "landscape-secondary"; }
+            if (angle === 180) { return "portrait-secondary"; }
+        } catch (e) { /* 忽略 */ }
+        return "portrait-primary";
+    }
+
+    // Android 上直接用 Native.js 设当前 Activity 的 requestedOrientation：
+    // free = SCREEN_ORIENTATION_FULL_SENSOR（允许重力感应转到横屏），
+    // 退出时按进入前记下的方向锁回去，别影响别的页面~
+    function setAndroidOrientation(mode) {
+        try {
+            var p = root.plus;
+            if (!p || !p.android || typeof p.android.runtimeMainActivity !== "function") { return false; }
+            var activity = p.android.runtimeMainActivity();
+            if (!activity) { return false; }
+            try { p.android.importClass(activity); } catch (e1) { /* 忽略 */ }
+            if (typeof activity.setRequestedOrientation !== "function") { return false; }
+            var info = null;
+            try { info = p.android.importClass("android.content.pm.ActivityInfo"); } catch (e2) { /* 用数字兜底 */ }
+            var value;
+            if (mode === "free") {
+                value = info && info.SCREEN_ORIENTATION_FULL_SENSOR;
+                if (value === undefined || value === null) { value = info && info.SCREEN_ORIENTATION_SENSOR; }
+                if (value === undefined || value === null) { value = 10; }
+            } else {
+                var map = {
+                    "portrait-primary": [info && info.SCREEN_ORIENTATION_PORTRAIT, 1],
+                    "portrait-secondary": [info && info.SCREEN_ORIENTATION_REVERSE_PORTRAIT, 9],
+                    "landscape-primary": [info && info.SCREEN_ORIENTATION_LANDSCAPE, 0],
+                    "landscape-secondary": [info && info.SCREEN_ORIENTATION_REVERSE_LANDSCAPE, 8]
+                };
+                var pair = map[mode] || map["portrait-primary"];
+                value = (pair && pair[0] !== undefined && pair[0] !== null) ? pair[0] : pair[1];
+            }
+            activity.setRequestedOrientation(value);
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function enterBlueprintScreenOrientation() {
+        if (blueprintOrientationGuard) { return; }
+        if (!isMobileClient()) { return; }
+        var previous = getScreenOrientationName();
+        var guard = { previous: previous, channel: "" };
+        blueprintOrientationGuard = guard;
+        if (setAndroidOrientation("free")) {
+            guard.channel = "android";
+            return;
+        }
+        try {
+            var p = root.plus;
+            if (p && p.screen && typeof p.screen.lockOrientation === "function") {
+                p.screen.lockOrientation("all");
+                guard.channel = "plus";
+                return;
+            }
+        } catch (e1) { /* 继续试标准 API */ }
+        try {
+            var so = root.screen && root.screen.orientation;
+            if (so) {
+                if (typeof so.lock === "function") {
+                    var res = so.lock("any");
+                    if (res && typeof res.then === "function") {
+                        res.then(null, function () {
+                            try { if (typeof so.unlock === "function") { so.unlock(); } } catch (e2) { /* 忽略 */ }
+                        });
+                    }
+                    guard.channel = "web";
+                } else if (typeof so.unlock === "function") {
+                    so.unlock();
+                    guard.channel = "web";
+                }
+            }
+        } catch (e3) { /* 不支持就保持原样，不影响编辑 */ }
+    }
+
+    function restoreBlueprintScreenOrientation() {
+        var guard = blueprintOrientationGuard;
+        if (!guard) { return; }
+        blueprintOrientationGuard = null;
+        if (guard.channel === "android") {
+            if (!setAndroidOrientation(guard.previous)) {
+                try {
+                    var p = root.plus;
+                    if (p && p.screen && typeof p.screen.lockOrientation === "function") {
+                        p.screen.lockOrientation(guard.previous || "portrait-primary");
+                    }
+                } catch (e1) { /* 忽略 */ }
+            }
+            return;
+        }
+        if (guard.channel === "plus") {
+            try { root.plus.screen.lockOrientation(guard.previous || "portrait-primary"); } catch (e2) { /* 忽略 */ }
+            return;
+        }
+        if (guard.channel === "web") {
+            try {
+                var so = root.screen && root.screen.orientation;
+                if (!so) { return; }
+                if (typeof so.lock === "function") {
+                    var res = so.lock(guard.previous || "portrait-primary");
+                    if (res && typeof res.then === "function") {
+                        res.then(null, function () {
+                            try { if (typeof so.unlock === "function") { so.unlock(); } } catch (e3) { /* 忽略 */ }
+                        });
+                    }
+                } else if (typeof so.unlock === "function") {
+                    so.unlock();
+                }
+            } catch (e4) { /* 忽略 */ }
+        }
+    }
+
     // ---------- 建立编辑区 DOM（只在第一次打开时建一次） ----------
     function ensureUi(container) {
         if (container._zseMutexUi) {
@@ -153,6 +291,7 @@
     // context = { actorKey, name, kind: "builtin" | "custom", defaultSource }
     function open(container, context) {
         if (!container || !context) { return; }
+        restoreBlueprintScreenOrientation();
         clearTimeout(checkTimer);
         checkTimer = 0;
         ensureUi(container);
@@ -256,6 +395,7 @@
 
     // 调整页收起时调用：清掉防抖定时器，避免关掉以后还动界面
     function close() {
+        restoreBlueprintScreenOrientation();
         clearTimeout(checkTimer);
         checkTimer = 0;
         if (root.zseMutexBlueprintUi && typeof root.zseMutexBlueprintUi.close === "function") {
@@ -400,9 +540,11 @@
                     ? "本机规则为空：这个立绘不执行互斥规则"
                     : "使用本机保存的规则（立即生效）";
             } else {
-                mainText = defaultSource()
+                var hasBuiltinRule = active.context.hasBuiltinHook !== undefined
+                    ? !!active.context.hasBuiltinHook : !!defaultSource();
+                mainText = hasBuiltinRule
                     ? "当前使用内置立绘自带的互斥规则"
-                    : "这个立绘原本没有互斥规则";
+                    : "这个立绘本身没有写互斥规则，按分组自身的多选设置执行";
             }
         } else {
             mainText = active.savedEntry ? "使用本机保存的规则（立即生效）" : "自定义立绘默认没有互斥规则";
@@ -494,6 +636,8 @@
         active.blueprintEntrySource = src;
         active.graphHasSemanticChange = false;
         active.runtimeError = null;
+        // 手机端蓝图页允许横屏：退出时会恢复进入前的方向~
+        enterBlueprintScreenOrientation();
         // 先把蓝图工作区显示出来再建画布，否则端口尺寸全是 0，第一次进来连线会画不出来~
         updateModeUi();
         root.zseMutexBlueprintUi.open(ui.blueprintWorkspace, {
@@ -520,6 +664,7 @@
         if (root.zseMutexBlueprintUi && typeof root.zseMutexBlueprintUi.close === "function") {
             root.zseMutexBlueprintUi.close();
         }
+        restoreBlueprintScreenOrientation();
         active.mode = "code";
         active.graphHasSemanticChange = false;
         active.runtimeError = null;
@@ -744,6 +889,7 @@
             }
             // 内置规则写法太花、拆不成节点：切回代码模式把它填进去，别让用户丢了内容~
             ui.code.value = target;
+            restoreBlueprintScreenOrientation();
             active.graphHasSemanticChange = false;
             active.mode = "code";
             active.statusNote = note;
@@ -1096,7 +1242,7 @@
         var engine = root.zseMutexEngine || {};
         var lines = [
             "这里写的是当前立绘的互斥逻辑：每次点选素材时执行一次，应用预设码时也会执行一次；写好点「保存并生效」马上生效的说~",
-            "内置立绘会把原本 actorHooks 里的规则预填进来，可以照着改；自定义 PSD 立绘从空白开始，点「载入示例」能看到一份可以直接参考的示例。",
+            "内置立绘会把原本 actorHooks 里的规则预填进来，可以照着改；没有自带 actorHooks 的内置立绘不会自动生成规则，代码区只保留一行说明注释，蓝图也保持空白，点选元素时直接按分组自身的「多选」设置执行；自定义 PSD 立绘从空白开始，点「载入示例」能看到一份可以直接参考的示例。",
             "规则只保存在本机 IndexedDB，不会改仓库里的立绘 js；切换立绘、重开软件后仍然按你保存的规则执行。想恢复原样就点「恢复内置规则」（自定义立绘是「清空规则」）再保存~",
             "内置立绘把编辑器清空后保存，表示这个立绘不执行互斥规则；想回到内置规则，点「恢复内置规则」再保存就好。",
             "规则只有在「立绘设置」里的「自动适配人物图层」开关开着时才会执行；关掉以后所有素材都可以自由多选。",
@@ -1106,8 +1252,10 @@
             "",
             "【蓝图模式】顶部可以切换「代码 / 蓝图」两种模式：它们说的是同一条规则，随时可以互相切换的说~",
             "· 点左边节点栏里的可用节点，节点就会摆到画布上；按住节点卡片拖动位置，点「整理布局」可以按连线层级自动排好。",
+            "· 画布交互：按住画布空白处拖动可以平移整个场景；鼠标滚轮直接缩放画布（围绕鼠标位置），手机端用双指捏合也能围绕双指中心缩放；缩放范围和工具栏百分比按钮一致，点百分比可以回到 100%。",
+            "· 手机端进入蓝图模式时会允许屏幕旋转到横向（按现有横屏布局显示），切回代码模式或离开蓝图页时会恢复进入前的屏幕方向，不影响其它页面的说~",
             "· 从节点边缘的圆形端口按住拖到另一个节点的端口就能连线：绿灰色的执行线只能连执行口，主题色的条件线只能连条件口；点连线可以断开。",
-            "· 每个节点的属性区可以直接选当前立绘的分组 / 元素（选的还是第一阶段引擎认的 id）；节点下方的注释区点一下就能写注释，注释会直接显示在节点卡片上。",
+            "· 每个节点的属性区可以直接选当前立绘的分组；要选元素的节点点一下属性按钮会弹出分组卡片，按分组横向排好，点一下带图片、名称和 id 的元素卡片就行；节点下方的注释区点一下就能写注释，注释会直接显示在节点卡片上。",
             "· 条件分支的「成立」「否则」分别走条件成立 / 不成立的路线，两条路线跑完后会继续走「然后」线。蓝图检查没通过的节点会标红，下面的错误点一下就定位过去~",
             "· 蓝图生成的代码同样交给原来的互斥逻辑引擎检查和执行，不会另跑一套逻辑；保存时节点图会跟着规则一起存在本机，下次切回来位置和注释都还在。",
             "· 手写的复杂代码如果蓝图暂时认不出来，会留在代码模式里继续编辑，不会改坏原来的代码；蓝图能认常见的手写写法，比如 已选中 / 列表中已选 / 当前列表 / 清空列表 / 选中项 / 显示列表 / 隐藏列表 / 提示 以及 if / else。",
@@ -1165,6 +1313,12 @@
         // 立绘调整页点「应用」前会问一下，有没保存的互斥逻辑修改就先拦下来
         hasUnsavedChanges: function () {
             return isDirty();
+        },
+        // 给「预览」页签取当前编辑器里正在编辑的源码（代码模式 / 蓝图模式都算，没保存也能拿去试跑）
+        getActiveSource: function (actorKey) {
+            if (!active || !active.context) { return null; }
+            if (actorKey && active.context.actorKey !== actorKey) { return null; }
+            return currentSource();
         }
     };
 })(typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : this));
