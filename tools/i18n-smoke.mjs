@@ -40,11 +40,11 @@ function serve() {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
 
-// 每种语言的期望值：顶栏语言按钮短标记、地标按钮、<title>、以及「不该被翻」的数据词
+// 每种语言的期望值：设置页语言项的当前值 / 测试版标注、地标按钮、<title>、以及「不该被翻」的数据词
 const CASES = [
-  { lang: "zh-CN", short: "中文", row: "简体中文", mark: "导出", title: "俊达萌立绘编辑器" },
-  { lang: "en", short: "EN", row: "English", mark: "Export", title: "Zundamon Sprite Editor" },
-  { lang: "ja", short: "日", row: "日本語", mark: "書き出し", title: "ずんだもん立ち絵エディタ" },
+  { lang: "zh-CN", row: "简体中文", beta: "测试版", mark: "导出", title: "俊达萌立绘编辑器" },
+  { lang: "en", row: "English", beta: "Beta", mark: "Export", title: "Zundamon Sprite Editor" },
+  { lang: "ja", row: "日本語", beta: "ベータ版", mark: "書き出し", title: "ずんだもん立ち絵エディタ" },
 ];
 
 const server = await serve();
@@ -64,9 +64,16 @@ for (const c of CASES) {
   await page.goto(base + c.lang, { waitUntil: "load" });
   await page.waitForTimeout(600);
 
-  // 1) 顶栏语言按钮显示短标记（不是全称，不然挤掉「导出」）
-  const short = (await page.textContent("#button_Lang").catch(() => "")) || "";
-  short.trim() === c.short ? ok("语言按钮 = " + c.short) : bad("语言按钮应为「" + c.short + "」，实际「" + short.trim() + "」");
+  // 1) 语言入口已经统一收进设置页：顶栏不再重复放按钮，设置项上的语言值和「测试版」都要跟着翻
+  const hasTopLang = await page.evaluate(() => !!document.getElementById("button_Lang"));
+  !hasTopLang ? ok("顶栏不再重复放语言按钮") : bad("顶栏还留着 #button_Lang");
+  const langEntry = (await page.evaluate(() => {
+    const row = document.getElementById("button_settingsLanguage");
+    return row ? row.textContent : "";
+  })) || "";
+  langEntry.indexOf(c.row) >= 0 && langEntry.indexOf(c.beta) >= 0
+    ? ok("设置页语言项 = " + c.row + " / " + c.beta)
+    : bad("设置页语言项内容不对：" + langEntry.replace(/\n+/g, " "));
 
   // 2) 顶栏主按钮已翻译
   const mark = (await page.textContent("#button_Download").catch(() => "")) || "";
@@ -76,34 +83,41 @@ for (const c of CASES) {
   const title = await page.title();
   title === c.title ? ok("<title> = " + c.title) : bad("<title> 应为「" + c.title + "」，实际「" + title + "」");
 
-  // 4) 语言面板：类名 + 当前项 + 问号按钮，不再有内联写死的绿色
+  // 4) 语言弹窗：统一走 dialog.css 的 #dialogView_lang，带遮罩、问号说明和「测试版」标注
   const panel = await page.evaluate(() => {
     window.lipShowLanguagePicker();
-    const mask = document.getElementById("lipLangPicker");
-    if (!mask) { return null; }
-    const rows = [...mask.querySelectorAll(".lipLangRow")];
-    const current = mask.querySelector(".lipLangRow.isCurrent");
-    const help = mask.querySelector(".lipHelpButton");
-    const box = mask.querySelector(".lipLangBox");
-    const cs = box ? getComputedStyle(box) : null;
+    const mask = document.getElementById("dialogView_lang_backGround");
+    const box = document.getElementById("dialogView_lang");
+    if (!mask || !box) { return null; }
+    const rows = [...box.querySelectorAll("#dialogView_lang_list button")];
+    const current = box.querySelector("#dialogView_lang_list button.isCurrent");
+    const help = box.querySelector(".lipHelpButton");
+    const head = box.querySelector("h2");
+    const cs = getComputedStyle(box);
     return {
       rows: rows.map((r) => r.textContent.trim()),
       current: current ? current.textContent.trim() : "",
       help: help ? help.textContent.trim() : "",
       hasInline: rows.some((r) => r.getAttribute("style")),
-      zIndex: getComputedStyle(mask).zIndex,
-      bg: cs ? cs.backgroundColor : "",
+      zIndex: cs.zIndex,
+      maskZIndex: getComputedStyle(mask).zIndex,
+      animation: box.style.animation,
+      title: head ? head.textContent.trim() : "",
+      bg: cs.backgroundColor,
     };
   });
-  if (!panel) { bad("语言面板没打开"); }
+  if (!panel) { bad("语言弹窗没打开"); }
   else {
-    panel.rows.length === 4 ? ok("语言面板 4 项：" + panel.rows.join(" / ")) : bad("语言面板项数=" + panel.rows.length);
+    panel.rows.length === 4 ? ok("语言弹窗 4 项：" + panel.rows.join(" / ")) : bad("语言弹窗项数=" + panel.rows.length);
     panel.current && panel.current.indexOf(c.row) >= 0 ? ok("当前项高亮 = " + panel.current) : bad("当前项高亮不对：" + panel.current);
     panel.help === "?" ? ok("说明收进问号按钮") : bad("问号按钮缺失");
-    !panel.hasInline ? ok("面板无内联样式（走 style.css + 主题变量）") : bad("面板仍有内联样式");
-    panel.zIndex === "10060" ? ok("层级 10060（高于 dialog 的 10001~10014）") : bad("层级异常：" + panel.zIndex);
+    !panel.hasInline ? ok("面板无内联样式（走 dialog.css + 主题变量）") : bad("面板仍有内联样式");
+    panel.zIndex === "10006" && panel.maskZIndex === "10005" ? ok("层级 10005 / 10006（压在设置页之上、说明弹窗之下）") : bad("层级异常：" + panel.zIndex + " / " + panel.maskZIndex);
+    panel.animation.indexOf("showDialog") === 0 ? ok("入场动效走通用 showDialog") : bad("入场动效不对：" + panel.animation);
+    panel.title.indexOf(c.beta) >= 0 ? ok("标题带测试版标注：" + panel.title) : bad("标题缺少测试版标注：" + panel.title);
   }
-  await page.evaluate(() => { const m = document.getElementById("lipLangPicker"); if (m) m.remove(); });
+  await page.evaluate(() => { window.lipHideLanguagePicker(); });
+  await page.waitForTimeout(350);
 
   // 5) 关键：立绘数据（分组名 / 元素名）不能被翻译，否则互斥规则和预设码会坏
   const data = await page.evaluate(() => {

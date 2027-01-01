@@ -38,6 +38,9 @@
    弹窗层级（数字越大越靠上）
    1000          立绘选择页遮罩
    10000         立绘选择页
+   10001 / 10002 设置页（从下往上滑出，复用 decideView 的遮罩和面板）
+   10003 / 10004 立绘管理面板 / 更新下载弹窗（在设置页之上）
+   10005 / 10006 导出 / 区间分界 / 界面语言弹窗（从设置页点出的子弹窗，低于说明弹窗）
    10007 / 10008 立绘调整页（zse-custom-sprite.css）
    10009         共享遮罩（说明弹窗与模式选择弹窗共用，压住调整页、托住弹窗本体）
    10010         说明弹窗 #dialogView
@@ -173,6 +176,11 @@
 #dialogView_choices button{
     margin-top: 0;
 }
+/* 多选一弹窗里的主按钮：和确认框「确定」一样用主题色打底，最显眼 */
+#dialogView_choices button.isPrimary{
+    background-color: var(--color-primary);
+    color: #ffffff;
+}
 #dialogView_confirm button{
     box-sizing: border-box;
     display: inline-flex;
@@ -215,7 +223,8 @@
     width: 100%;
     height: 100%;
     background-color: rgba(0, 0, 0, 0.5);
-    z-index: 10001;
+    /* 要压在设置页（10001 / 10002）上面，不然从设置页点检测更新看不到弹窗~ */
+    z-index: 10003;
     display: none;
 }
 #dialogView_update{
@@ -229,7 +238,7 @@
     background-color: var(--ui-surface);
     border-radius: 10px;
     padding: 20px;
-    z-index: 10002;
+    z-index: 10004;
 
     display: flex;
     flex-direction: column;
@@ -249,13 +258,6 @@
     white-space: pre-wrap;
     word-break: break-word;
     color: var(--ui-text);
-}
-#dialogView_update_tip{
-    font-size: 14px;
-    line-height: 1.6;
-    text-align: center;
-    margin-bottom: 16px;
-    width: 100%;
 }
 .dialogView_update_buttons{
     display: flex;
@@ -308,7 +310,6 @@
     transform: translate(-50%,-50%);
     width: 80%;
     max-width: 420px;
-    max-height: 80%;
     box-sizing: border-box;
     background-color: var(--ui-surface);
     border-radius: 10px;
@@ -333,11 +334,13 @@
     margin-bottom: 12px;
 }
 #dialogView_export .dialogTitleWithHelp h2,
-#dialogView_preset .dialogTitleWithHelp h2{
+#dialogView_preset .dialogTitleWithHelp h2,
+#dialogView_lang .dialogTitleWithHelp h2{
     /* 标题行内的 h2 去掉浏览器默认上下外边距，顶部留白与左右一致 */
     margin: 0;
 }
-#dialogView_preset .dialogTitleWithHelp{
+#dialogView_preset .dialogTitleWithHelp,
+#dialogView_lang .dialogTitleWithHelp{
     margin-bottom: 10px;
 }
 #dialogView_export .exportPresetLabel{
@@ -363,11 +366,9 @@
 #dialogView_export button:active{
     transform: scale(0.95);
 }
-/* 内容区：竖屏/手机上高度不够时在内部滚动，不把面板顶出屏幕 */
+/* 内容区：高度随内容自然撑开，不设固定高度也不做内部滚动 */
 #dialogView_export .lipExportContent{
     width: 100%;
-    max-height: 50vh;
-    overflow-y: auto;
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
@@ -479,43 +480,95 @@
     word-break: break-all;
     margin: 0;
 }
-/* 保存进度：用主题浅色底和描边，跟随当前人物主题 */
-#dialogView_export .lipSaveProgress{
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 10px 12px;
-    border-radius: 8px;
-    border: 1px solid var(--color-primary-border);
-    background-color: var(--color-primary-light);
-    box-sizing: border-box;
+/* 导出/保存进度：外框和槽都不铺底色，只保留填充条；grid 0fr→1fr 平滑展开/收起，弹窗高度跟着顺滑变化 */
+#dialogView_export .lipExportProgress{
+    display: grid;
+    grid-template-rows: 0fr;
+    width: 100%;
+    margin-top: 0;
+    opacity: 0;
+    pointer-events: none;
+    transition: grid-template-rows 0.25s ease, margin-top 0.25s ease, opacity 0.18s ease;
 }
-#dialogView_export .lipSaveProgressHead{
+#dialogView_export .lipExportProgress.lipExportProgressOpen{
+    grid-template-rows: 1fr;
+    margin-top: 10px;
+    opacity: 1;
+    pointer-events: auto;
+}
+#dialogView_export .lipExportProgressInner{
+    min-height: 0;
+    width: 100%;
+    overflow: hidden;
+}
+#dialogView_export .lipExportProgressPanel{
     display: flex;
     flex-direction: row;
     align-items: center;
-    justify-content: space-between;
-    gap: 10px;
+    gap: 12px;
+    width: 100%;
+    padding: 10px 12px;
+    box-sizing: border-box;
+}
+#dialogView_export .lipExportProgressBody{
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+#dialogView_export .lipExportProgressLabel{
     font-size: 13px;
+    line-height: 1.4;
     color: var(--color-primary-dark);
 }
-#dialogView_export #text_lipSaveProgressPct{
-    flex: none;
-    font-variant-numeric: tabular-nums;
+#dialogView_export .lipExportProgressRow{
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
 }
-#dialogView_export .lipSaveProgressTrack{
-    width: 100%;
+#dialogView_export .lipExportProgressTrack{
+    flex: 1;
+    min-width: 0;
     height: 8px;
     border-radius: 4px;
-    background-color: #E0E0E0;
+    /* 槽不铺底色，直接透出面板底色，只靠填充条表现进度 */
     overflow: hidden;
 }
-#dialogView_export .lipSaveProgressBar{
+#dialogView_export .lipExportProgressBar{
     width: 0%;
     height: 100%;
     border-radius: 4px;
     background-color: var(--color-primary);
     transition: width 0.2s ease;
+}
+#dialogView_export .lipExportProgressPct{
+    flex: none;
+    min-width: 34px;
+    text-align: right;
+    font-size: 12px;
+    line-height: 1.4;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-primary-dark);
+}
+#dialogView_export .lipExportProgressStage{
+    margin: 2px 0 4px;
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--color-primary-dark);
+    word-break: break-all;
+}
+/* 动图本身是透明底，直接摆在面板底色上，不要加背景或内边距垫成黑底 */
+#dialogView_export .lipExportProgressGif{
+    flex: none;
+    display: block;
+    width: 48px;
+    height: auto;
+    background: transparent;
+    pointer-events: none;
+    -webkit-user-drag: none;
+    user-select: none;
 }
 #dialogView_export .dialogView_export_buttons{
     display: flex;
@@ -1001,8 +1054,8 @@
     width: 100%;
     height: 100%;
     background-color: rgba(0, 0, 0, 0.5);
-    /* 在选立绘界面之上、确认框之下，卸载确认框能盖在管理面板上面 */
-    z-index: 10001;
+    /* 在设置页之上、立绘调整页与确认框之下，卸载确认框能盖在管理面板上面 */
+    z-index: 10003;
     display: none;
 }
 #localSpriteView{
@@ -1017,7 +1070,7 @@
     padding: 20px;
     border-radius: 10px;
     background-color: var(--ui-surface);
-    z-index: 10002;
+    z-index: 10004;
     display: none;
     flex-direction: column;
     align-items: center;
@@ -1206,4 +1259,687 @@
     .localSpriteRow_uninstall{
         flex: 1;
     }
+}
+/* 设置页：遮罩、面板和上下滑动画沿用 .decideViewBackdrop / .decideViewSheet，
+   这里只补层级、铺满高度和内容区排版；标题栏与关闭按钮直接复用立绘调整页的 .zseAdjust* 样式~ */
+#settingsView_backGround{
+    z-index: 10001;
+}
+#settingsView{
+    z-index: 10002;
+    height: 100%;
+    max-height: 100%;
+    padding: 0;
+    overflow: hidden;
+    align-items: stretch;
+    border-radius: 0;
+    background-color: var(--ui-surface);
+    background-image: linear-gradient(180deg, var(--color-bg-gradient-top) 0%, rgba(255, 255, 255, 0.01) 100%);
+}
+html[data-theme="dark"] #settingsView{
+    /* 深色下底部直接用面板底色，避免渐变最下面透出一层发白的边 */
+    background-image: linear-gradient(180deg, var(--color-bg-gradient-top) 0%, var(--ui-surface) 100%);
+}
+.settingsBody{
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 14px 12px 24px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+}
+.settingsSection{
+    width: 100%;
+    max-width: 560px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+/* 分区标题：左边一条主题色短竖条，和立绘管理、排列方式的分区标题同一套手感 */
+.settingsSectionTitle{
+    margin: 0 2px;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: bold;
+    line-height: 1.4;
+    color: var(--color-primary-dark);
+}
+.settingsSectionTitle::before{
+    content: "";
+    width: 4px;
+    height: 13px;
+    border-radius: 2px;
+    background-color: var(--color-primary);
+}
+.settingsCard{
+    width: 100%;
+    box-sizing: border-box;
+    padding: 2px 8px;
+    border: 1px solid var(--color-primary-border);
+    border-radius: 8px;
+    background-color: var(--ui-surface);
+}
+.settingsRow{
+    width: 100%;
+    min-height: 48px;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 8px 4px;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    border: 0;
+    border-radius: 6px;
+    background-color: transparent;
+    color: var(--ui-text);
+    font-family: inherit;
+    font-size: 15px;
+    line-height: 1.4;
+    text-align: left;
+    cursor: default;
+    transition: background-color 0.1s ease, transform 0.1s ease;
+}
+.settingsRow + .settingsRow{
+    border-top: 1px solid var(--color-primary-border);
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+}
+.settingsRow:first-child{
+    border-top-left-radius: 6px;
+    border-top-right-radius: 6px;
+}
+.settingsRow:last-child{
+    border-bottom-left-radius: 6px;
+    border-bottom-right-radius: 6px;
+}
+button.settingsRow,
+label.settingsRowSwitch{
+    cursor: pointer;
+}
+button.settingsRow:active{
+    transform: scale(0.98);
+}
+button.settingsRow:hover{
+    background-color: var(--color-primary-light);
+}
+/* 行首图标：统一 28px 圆角小方块，颜色走主题变量 */
+.settingsRowIcon{
+    width: 28px;
+    height: 28px;
+    flex: 0 0 28px;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 7px;
+    background-color: var(--color-primary-light);
+    color: var(--color-primary-dark);
+}
+.settingsRowIcon svg{
+    width: 17px;
+    height: 17px;
+    display: block;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+.settingsRowLabel{
+    flex: 1;
+    min-width: 0;
+    font-size: 15px;
+    color: var(--ui-text);
+}
+.settingsRowValue{
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    color: var(--ui-text-dim);
+}
+.settingsRowArrow{
+    width: 16px;
+    height: 16px;
+    flex: 0 0 16px;
+    display: block;
+    fill: none;
+    stroke: var(--ui-text-dim);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+/* 开关行：复用通用 .switchBox / .switchTrack，拉到行尾对齐 */
+.settingsRowSwitch .switchBox{
+    margin-left: auto;
+    flex-shrink: 0;
+}
+.settingsFooter{
+    width: 100%;
+    max-width: 560px;
+    display: flex;
+    justify-content: center;
+    padding-top: 2px;
+}
+.settingsFooterLink{
+    padding: 6px 12px;
+    border: 0;
+    border-radius: 6px;
+    background-color: transparent;
+    color: var(--ui-text-dim);
+    font-family: inherit;
+    font-size: 13px;
+    line-height: 1.4;
+    text-decoration: underline;
+    cursor: pointer;
+    transition: all 0.1s ease;
+}
+.settingsFooterLink:hover{
+    color: var(--color-primary-dark);
+    background-color: var(--color-primary-light);
+}
+.settingsFooterLink:active{
+    transform: scale(0.95);
+}
+@media screen and (max-width: 600px){
+    .settingsBody{
+        padding: 10px 10px 20px;
+        gap: 12px;
+    }
+    .settingsRow{
+        min-height: 46px;
+        gap: 8px;
+    }
+    .settingsRowLabel{
+        font-size: 14px;
+    }
+    .settingsRowArrow{
+        width: 14px;
+        height: 14px;
+        flex-basis: 14px;
+    }
+}
+/* 界面语言弹窗：遮罩、居中面板和出入动效都跟其它弹窗一个模子，
+   层级用 10005 / 10006：压在设置页（10001 / 10002）上面，又低于说明弹窗（10009 / 10010）和确认框（10013 / 10014）~ */
+#dialogView_lang_backGround{
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.5);
+    z-index: 10005;
+    display: none;
+}
+#dialogView_lang{
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 80%;
+    max-width: 420px;
+    box-sizing: border-box;
+    background-color: var(--ui-surface);
+    border-radius: 10px;
+    padding: 20px;
+    z-index: 10006;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+}
+#dialogView_lang .dialogView_lang_list{
+    width: 100%;
+    max-height: 46vh;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+#dialogView_lang .dialogView_lang_list button{
+    box-sizing: border-box;
+    width: 100%;
+    padding: 10px 16px;
+    border: 1px solid var(--color-primary-border);
+    border-radius: 5px;
+    background-color: var(--color-primary-light);
+    color: var(--color-primary-dark);
+    font-family: inherit;
+    font-size: 15px;
+    line-height: 1.4;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.1s ease;
+}
+#dialogView_lang .dialogView_lang_list button:hover{
+    background-color: var(--color-primary);
+    border-color: var(--color-primary);
+    color: #ffffff;
+}
+#dialogView_lang .dialogView_lang_list button:active{
+    transform: scale(0.97);
+}
+/* 当前语言：主题色铺底 + 白字，和导出页签的选中态同一套手感 */
+#dialogView_lang .dialogView_lang_list button.isCurrent{
+    background-color: var(--color-primary);
+    border-color: var(--color-primary);
+    color: #ffffff;
+    font-weight: 600;
+}
+#dialogView_lang .dialogView_lang_cancel{
+    box-sizing: border-box;
+    width: 100%;
+    margin-top: 12px;
+    padding: 10px 20px;
+    border: 0;
+    border-radius: 5px;
+    background-color: var(--ui-surface-3);
+    color: var(--ui-text-dim);
+    font-family: inherit;
+    font-size: 15px;
+    line-height: 1.4;
+    cursor: pointer;
+    transition: all 0.1s ease;
+}
+#dialogView_lang .dialogView_lang_cancel:hover{
+    background-color: var(--btn-weak-hover);
+    color: #ffffff;
+}
+#dialogView_lang .dialogView_lang_cancel:active{
+    transform: scale(0.95);
+}
+/* 鸣谢板块：沿用设置页的分区标题、卡片和行间距，只补开发者卡片、Star 名单和技术清单~
+   颜色全部走主题变量，深浅色不用各写一套；控件尽量复用 .settingsRow / .settingsRowIcon / .zseAdjustBtn */
+.settingsSectionHeading{
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    margin: 0 2px;
+}
+.settingsSectionHeading .settingsSectionTitle{
+    margin: 0;
+}
+.creditsBlock{
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 2px;
+}
+.creditsBlockTitle{
+    margin: 4px 2px 0;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: bold;
+    line-height: 1.4;
+    color: var(--color-primary-dark);
+}
+.creditsBlockTitle::before{
+    content: "";
+    width: 4px;
+    height: 13px;
+    flex: 0 0 auto;
+    border-radius: 2px;
+    background-color: var(--color-primary);
+}
+.creditsBlockIcon{
+    width: 15px;
+    height: 15px;
+    flex: 0 0 15px;
+    display: block;
+    pointer-events: none;
+    -webkit-user-drag: none;
+}
+/* 开发者卡片：左边本地头像、右边名字，整行可点去 GitHub 主页 */
+.creditsPersonRow{
+    min-height: 64px;
+    padding: 10px 4px;
+    gap: 12px;
+}
+.creditsDevAvatar{
+    width: 48px;
+    height: 48px;
+    flex: 0 0 48px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    border: 1px solid var(--color-primary-border);
+    background-color: var(--ui-surface-2);
+    object-fit: cover;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-drag: none;
+}
+.creditsDevInfo{
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.creditsDevRole{
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--ui-text-dim);
+}
+.creditsDevName{
+    font-size: 16px;
+    font-weight: bold;
+    line-height: 1.35;
+    color: var(--ui-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.creditsDevAltName{
+    font-size: 0.82em;
+    font-weight: normal;
+    color: var(--ui-text-dim);
+}
+/* Star 名单：头像 + 用户名的圆角小胶囊，自动换行；失败态图标和重试按钮都走主题色 */
+.creditsStarsCard{
+    padding: 8px;
+}
+.creditsStarsList{
+    width: 100%;
+    min-height: 40px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.creditsStarsState{
+    width: 100%;
+    min-height: 40px;
+    box-sizing: border-box;
+    margin: 0;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--ui-text-dim);
+}
+.creditsStarsStateIcon{
+    width: 18px;
+    height: 18px;
+    flex: 0 0 18px;
+    display: block;
+    pointer-events: none;
+    -webkit-user-drag: none;
+}
+.creditsStarsState.isError .creditsStarsStateText{
+    color: var(--ui-text);
+}
+.creditsRetryButton{
+    padding: 4px 12px;
+    font-size: 13px;
+}
+.creditsStarItem{
+    max-width: 100%;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 4px 10px 4px 4px;
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--color-primary-border);
+    border-radius: 999px;
+    background-color: var(--color-primary-light);
+    color: var(--color-primary-dark);
+    font-family: inherit;
+    font-size: 13px;
+    line-height: 1.4;
+    cursor: pointer;
+    transition: background-color 0.1s ease, color 0.1s ease, transform 0.1s ease;
+}
+@media (hover: hover){
+    .creditsStarItem:hover{
+        background-color: var(--color-primary);
+        border-color: var(--color-primary);
+        color: #ffffff;
+    }
+}
+.creditsStarItem:active{
+    transform: scale(0.96);
+}
+.creditsStarAvatar{
+    width: 24px;
+    height: 24px;
+    flex: 0 0 24px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    border: 1px solid var(--color-primary-border);
+    background-color: var(--ui-surface-2);
+    object-fit: cover;
+    pointer-events: none;
+    -webkit-user-drag: none;
+}
+.creditsStarName{
+    min-width: 0;
+    max-width: 160px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    color: inherit;
+}
+/* 技术协议默认收起成一行入口：灰色图标 + 文字 + 箭头，点开才展开下面整块清单 */
+.creditsTechToggleArrow{
+    transition: transform 0.15s ease;
+}
+.creditsTechCard.isOpen .creditsTechToggleArrow{
+    transform: rotate(90deg);
+}
+@media (hover: hover){
+    .creditsTechCard button.creditsTechToggle:hover{
+        background-color: var(--ui-surface-2);
+    }
+}
+.creditsTechList[hidden]{
+    display: none;
+}
+.creditsTechList .creditsTechRow:first-child{
+    border-top: 1px solid var(--color-primary-border);
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+}
+/* 技术清单：行首图标复用 .settingsRowIcon 尺寸，但不做彩色块；
+   用本地 SVG 的 alpha 当蒙版，直接染成当前主题的次要文字灰 */
+.creditsTechRow{
+    min-height: 52px;
+    padding: 9px 4px;
+    gap: 10px;
+    cursor: default;
+}
+.creditsTechIcon{
+    background-color: transparent;
+    color: var(--ui-text-dim);
+    border-radius: 0;
+}
+.creditsTechIcon::before{
+    content: "";
+    width: 19px;
+    height: 19px;
+    display: block;
+    background-color: currentColor;
+    -webkit-mask: var(--credits-icon) center / contain no-repeat;
+    mask: var(--credits-icon) center / contain no-repeat;
+}
+.creditsTechInfo{
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.creditsTechName{
+    font-size: 15px;
+    line-height: 1.35;
+    color: var(--ui-text);
+    word-break: break-word;
+}
+.creditsTechDesc{
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--ui-text-dim);
+    word-break: break-word;
+}
+.creditsLicense{
+    flex: 0 0 auto;
+    max-width: 45%;
+    box-sizing: border-box;
+    padding: 2px 8px;
+    border: 1px solid var(--ui-border);
+    border-radius: 999px;
+    background-color: var(--ui-surface-2);
+    color: var(--ui-text-dim);
+    font-size: 12px;
+    font-weight: normal;
+    line-height: 1.35;
+    text-align: center;
+    word-break: break-word;
+}
+@media screen and (max-width: 600px){
+    .creditsBlockTitle{
+        margin-top: 2px;
+    }
+    .creditsPersonRow{
+        gap: 10px;
+    }
+    .creditsDevAvatar{
+        width: 44px;
+        height: 44px;
+        flex-basis: 44px;
+    }
+    .creditsDevName{
+        font-size: 15px;
+    }
+    .creditsTechRow{
+        gap: 8px;
+        padding: 8px 2px;
+    }
+    .creditsTechName{
+        font-size: 14px;
+    }
+    .creditsTechDesc{
+        font-size: 11.5px;
+    }
+    .creditsLicense{
+        max-width: 42%;
+        padding: 2px 6px;
+        font-size: 11px;
+    }
+    .creditsStarAvatar{
+        width: 22px;
+        height: 22px;
+        flex-basis: 22px;
+    }
+    .creditsStarName{
+        max-width: 110px;
+        font-size: 12.5px;
+    }
+}
+/* ============================================================
+   弹窗正文文本选择
+   - body 上整页关掉了文本选择，这里在统一的弹窗样式里把正文放开：
+     说明文字、只读展示区、输入框和文本域都能拖选 / 长按复制~
+   - 只作用在弹窗面板内部，遮罩层仍是独立的兄弟节点，
+     点遮罩关闭不会被影响；按钮、图片、进度动图继续保持不可选，
+     点按、滑条拖拽和卡片拖拽都不受干扰的说~
+   ============================================================ */
+#dialogView,
+#dialogView_confirm,
+#dialogView_update,
+#dialogView_export,
+#dialogView_preset,
+#dialogView_region,
+#dialogView_lang,
+#externalSpriteView,
+#localSpriteView{
+    -webkit-user-select: text;
+    user-select: text;
+}
+#dialogView h2,
+#dialogView p,
+#dialogView_confirm h2,
+#dialogView_confirm p,
+#dialogView_update h2,
+#dialogView_update #dialogView_update_content,
+#dialogView_export h2,
+#dialogView_export p,
+#dialogView_export span,
+#dialogView_export label,
+#dialogView_preset h2,
+#dialogView_preset textarea,
+#dialogView_region h2,
+#dialogView_region span,
+#dialogView_region p,
+#dialogView_lang h2,
+#externalSpriteView h2,
+#externalSpriteView p,
+#externalSpriteView a,
+#localSpriteView h2,
+#localSpriteView p,
+#localSpriteView span{
+    -webkit-user-select: text;
+    user-select: text;
+}
+/* 输入框 / 文本域 / 只读展示区：有些老 WebView 继承 body 的 none，显式再放开一次~ */
+#dialogView_export input,
+#dialogView_export select,
+#dialogView_export textarea,
+#dialogView_preset input,
+#dialogView_preset textarea,
+#dialogView_region input{
+    -webkit-user-select: text;
+    user-select: text;
+}
+/* 按钮和图片不参与选中，避免长按选中文字时把按钮点击 / 拖拽手势吃掉~ */
+#dialogView button,
+#dialogView_confirm button,
+#dialogView_update button,
+#dialogView_export button,
+#dialogView_preset button,
+#dialogView_region button,
+#dialogView_lang button,
+#externalSpriteView button,
+#localSpriteView button,
+#dialogView_export .lipExportProgressGif,
+#dialogView_update img,
+#externalSpriteView img,
+#localSpriteView img{
+    -webkit-user-select: none;
+    user-select: none;
+}
+/* 滑条和下拉框本身靠拖拽 / 点选操作，不参与文本选择~ */
+#dialogView_export input[type="range"],
+#dialogView_export input[type="color"],
+#dialogView_export select,
+#dialogView_region input[type="range"]{
+    -webkit-user-select: none;
+    user-select: none;
 }

@@ -2,7 +2,7 @@
    主题切换：跟随系统 / 浅色 / 深色
    - 选择结果存 localStorage（键 zse-theme）
    - 解析成 light|dark 写到 <html data-theme>，CSS 只认这个属性
-   - 顶栏 #select_theme 下拉切换；系统主题变化时，auto 模式自动跟随
+   - 只从设置页的两个开关切换（zseTheme.set）；系统主题变化时，auto 模式自动跟随
    - 深色下把写了 data-src-dark 的成对素材换成暗色版，并给标签页换暗色图标
    ============================================================ */
 (function () {
@@ -10,7 +10,6 @@
 
     var KEY = 'zse-theme';
     var ORDER = ['auto', 'light', 'dark'];
-    var LABEL = { auto: '主题：跟随系统', light: '主题：浅色', dark: '主题：深色' };
     var media = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 
     function stored() {
@@ -32,14 +31,6 @@
 
     function themeNow() {
         return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
-    }
-
-    // 下拉框回填当前选择
-    function syncSelect(mode) {
-        var sel = document.getElementById('select_theme');
-        if (!sel) return;
-        sel.value = mode;
-        sel.title = LABEL[mode] || LABEL.auto;
     }
 
     // 成对的浅/深素材：元素上写 data-src-light / data-src-dark，深色下自动换成暗色版。
@@ -146,7 +137,6 @@
         var root = document.documentElement;
         root.setAttribute('data-theme', resolve(mode));
         root.setAttribute('data-theme-mode', mode);
-        syncSelect(mode);
         syncSwaps();
         syncFavicon();
         polyfillDerived();
@@ -162,11 +152,10 @@
         paint(mode);
     }
 
-    // 首次进入：head 里的内联脚本已经先刷过一遍，这里补上下拉框回填与素材切换
+    // 首次进入：head 里的内联脚本已经先刷过一遍，这里补上素材切换和系统主题监听
     function init() {
         paint(stored());
         watchSwaps();
-        // 下拉框用 onchange 触发，这里不再重复绑定，避免一次操作切两档
         if (media) {
             var onChange = function () {
                 if ((document.documentElement.getAttribute('data-theme-mode') || 'auto') === 'auto') paint('auto');

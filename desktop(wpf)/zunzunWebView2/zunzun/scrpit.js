@@ -514,22 +514,52 @@ function exportDialogOk(){
         exportSpritePngNamed();
     }
 }
-//通用「导入预设码」弹窗（目前用于对口型片段）
+//通用「导入预设码」弹窗：target = "region" 用于对口型片段，"mutex" 用于互斥规则分享码的导入/导出
+//meta 放这次弹窗的上下文（互斥导入：actorKey / actorName / onImported；互斥导出：mode = "export" / code / onClosed）
 var presetImportTarget = "region";
-function showPresetImportView(target){
+var presetImportMeta = null;
+function showPresetImportView(target, meta){
     presetImportTarget = target || "region";
+    presetImportMeta = meta || null;
     var box = document.getElementById("dialogView_preset");
     var bg = document.getElementById("dialogView_preset_backGround");
     var input = document.getElementById("input_presetCode");
     if(!box || !bg || !input){ return; }
-    input.value = "";
+    var isMutex = presetImportTarget === "mutex";
+    var isExport = isMutex && !!(presetImportMeta && presetImportMeta.mode === "export");
+    var titleEl = document.getElementById("dialogView_preset_title");
+    var cancelBtn = box.querySelector(".dialogView_preset_cancel");
+    var okBtn = box.querySelector(".dialogView_preset_ok");
+    if(titleEl){
+        titleEl.textContent = isExport ? "导出互斥规则" : (isMutex ? "导入互斥规则" : "导入预设码");
+    }
+    if(isExport){
+        //导出只读展示分享码，确认按钮变成「复制」，窗口留着方便手动选中~
+        input.value = String(presetImportMeta.code || "");
+        input.readOnly = true;
+        input.placeholder = "";
+        if(cancelBtn){ cancelBtn.textContent = "关闭"; }
+        if(okBtn){ okBtn.textContent = "复制"; }
+    }
+    else{
+        input.value = "";
+        input.readOnly = false;
+        input.placeholder = isMutex ? "粘贴互斥规则分享码，ZSEMUTEX1: 开头" : "粘贴预设码，例如 zun2.3|1.2,3.1";
+        if(cancelBtn){ cancelBtn.textContent = "取消"; }
+        if(okBtn){ okBtn.textContent = "导入"; }
+    }
+    //标一下当前用途，方便排查 / CSS 也能按它区分~
+    box.setAttribute("data-target", presetImportTarget);
     box.style.display = "flex";
     bg.style.display = "block";
+    //重播一次弹出动画，连续复用时也能干净地弹出来
+    box.style.animation = "none";
+    void box.offsetWidth;
     box.style.animation = "showDialog 0.3s forwards ease";
     bg.style.animation = "showDialog_BackGround 0.3s forwards ease";
     setTimeout(function(){ try{ input.focus(); }catch(e){} }, 50);
 }
-function hidePresetImportView(){
+function hidePresetImportView(afterHide){
     var box = document.getElementById("dialogView_preset");
     var bg = document.getElementById("dialogView_preset_backGround");
     if(!box || !bg){ return; }
@@ -538,31 +568,100 @@ function hidePresetImportView(){
     setTimeout(function(){
         box.style.display = "none";
         bg.style.display = "none";
+        if(typeof afterHide === "function"){ afterHide(); }
     }, 300);
+}
+//用户主动关弹窗（取消按钮 / 点遮罩）：互斥导出关掉后回到刚才的预设选项，接着决定要不要导入~
+function closePresetImportView(){
+    var meta = presetImportMeta;
+    var isExport = presetImportTarget === "mutex" && meta && meta.mode === "export";
+    hidePresetImportView(function(){
+        if(isExport && typeof meta.onClosed === "function"){ meta.onClosed(); }
+    });
+}
+//标题旁的问号按当前弹窗用途给对应说明
+function presetDialogShowHelp(){
+    if(presetImportTarget === "mutex"){
+        var isExport = presetImportMeta && presetImportMeta.mode === "export";
+        lipShowHelp(isExport ? "exportPreset" : "preset");
+        return;
+    }
+    lipShowHelp("presetRegion");
 }
 function presetImportOk(){
     var input = document.getElementById("input_presetCode");
     var code = input ? input.value : "";
+    if(presetImportTarget === "mutex"){
+        var meta = presetImportMeta;
+        if(meta && meta.mode === "export"){
+            var copied = copyText(meta.code || code);
+            tip(copied === false ? "复制失败，请手动选中分享码复制" : "互斥规则分享码已复制", 2200);
+            return;
+        }
+        if(typeof importMutexShareCodeFromDialog === "function"){
+            importMutexShareCodeFromDialog(code, meta, function(ok){
+                if(!ok){ return; }
+                //规则已经保存并生效，等弹窗收起动画播完再接着走预设码导入，免得和确认框的收起定时器打架~
+                hidePresetImportView(function(){
+                    if(meta && typeof meta.onImported === "function"){ meta.onImported(); }
+                });
+            });
+        }
+        return;
+    }
     if(presetImportTarget === "region" && typeof lipImportRegionPreset === "function"){
-        if(lipImportRegionPreset(code)){ hidePresetImportView(); }
+        // lipImportRegionPreset 要等本机数据检测 / 互斥规则弹窗，改成回调式告诉这里成没成功，
+        // 成功才收起弹窗，失败留着让用户改码的说~
+        lipImportRegionPreset(code, function(ok){
+            if(ok){ hidePresetImportView(); }
+        });
     }
 }
 
 
 
-function checkUpdate(){
+// 检测更新：手动点「检测更新」才给加载窗和结果提示；
+// 启动时的自动检查静静跑，没网 / 请求失败 / 限流 / 超时都不打扰用户，只有真的发现新版本才弹窗的说~
+function checkUpdate(manual){
     // 预览 iframe 只用来试看立绘，完全跳过更新检测，不弹任何更新提示~
     if (typeof zsePreviewMode !== "undefined" && zsePreviewMode) { return; }
-    tip("检测更新中...");
-    checkGitHubVersion(OWNER, REPO, nowBuild).then(result => {
-        console.log(result.message);
-
-        if (!result.isUpToDate) {
-            showDialogUpdate(result);
+    var isManual = !!manual;
+    function tr(text){
+        return (typeof window.lipT === "function") ? window.lipT(text) : text;
+    }
+    // 手动检查时用带 GIF 的 loading 窗，别让人以为按钮没反应~
+    if (isManual && typeof showLoading === "function") {
+        showLoading(tr("检测更新中..."));
+    }
+    var loadingClosed = false;
+    function closeLoading(){
+        if (loadingClosed) { return; }
+        loadingClosed = true;
+        if (isManual && typeof hideLoading === "function") { hideLoading(); }
+    }
+    checkGitHubVersion(OWNER, REPO, nowBuild).then(function(result){
+        console.log(result && result.message);
+        closeLoading();
+        // 拉不到 GitHub 数据：自动检查静默失败，手动检查给个明确提示，别让人干等~
+        if (!result || result.isUpToDate === null || result.isUpToDate === undefined) {
+            if (isManual) {
+                tip(tr("检测更新失败，请检查网络后重试"), 3000, "#ff6b6b");
+            }
+            return;
         }
-        else{
-            tip("当前已是最新版本");
-            hideDialogViewUpdate();
+        if (result.isUpToDate === false) {
+            showDialogUpdate(result);
+            return;
+        }
+        // 已是最新版本：只有手动检查才提示，自动检查不打扰~
+        if (isManual) {
+            tip(tr(result.latestVersion ? "当前已是最新版本" : "该项目尚未发布任何版本或标签"));
+        }
+    }).catch(function(err){
+        console.error("检测更新出错:", err);
+        closeLoading();
+        if (isManual) {
+            tip(tr("检测更新失败，请检查网络后重试"), 3000, "#ff6b6b");
         }
     });
     setTimeout(function(){
@@ -694,14 +793,10 @@ function switchMode(mode){
         nowMode = "lip";
         tip("朗读对口型模式");
         lipEnterMode();
-        //进入朗读对口型模式的提示串行播放：手机端先弹 Capacitor 迁移提示，
-        //关闭后再弹原有的“测试功能”提示；桌面端没有迁移提示，直接弹测试提示。
+        //每次进入朗读对口型模式都用现有提示框提醒当前为测试功能；
         //0.3s 延时是为了等模式选择弹框收起，避免共用遮罩被 hideDialogViewMode 的延时关闭收掉。
         setTimeout(function(){
-            lipShowMigrationNotice(function(){
-                //每次进入朗读对口型模式都用现有提示框提醒当前为测试功能
-                showDialog("提示", "当前功能为测试内容，可能有BUG和其他不稳定因素。欢迎大家来进行反馈的说~\n去github提问也或者电邮:ywang155@outlook.com");
-            });
+            showDialog("提示", "当前功能为测试内容，可能有BUG和其他不稳定因素。欢迎大家来进行反馈的说~\n去github提问也或者电邮:ywang155@outlook.com");
         }, 320);
     }
     //表情包模式/朗读模式显示各自的设置面板，立绘模式隐藏

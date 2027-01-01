@@ -77,6 +77,8 @@ function showChoiceDialog(title, content, choices, onCancel) {
             var btn = document.createElement("button");
             btn.type = "button";
             btn.textContent = choice.label;
+            //主按钮（比如「继续导入」）用主题色强调一下，让人一眼知道推荐点哪个~
+            if (choice.primary) { btn.className = "isPrimary"; }
             btn.onclick = function () {
                 //已经选好了选项，收起弹窗时不要再触发“取消”回调的说~
                 dialogViewOnClose = null;
@@ -122,26 +124,123 @@ function confirmViewOk() {
     if (cb) { cb(); }
 }
 
-//更新下载对话框：三个下载渠道
-var updateDownloadUrls = {
-    "123pan": "https://1814681618.share.123pan.cn/123pan/MO1cVv-Cbqav",
-    "lanzou": "https://wwazp.lanzouw.com/b00ybc45eh",
-    "github": "https://github.com/Winnako155/Zundamon-Sprite-Editor"
-};
-var lanzouPassword = "zunzun"; //蓝奏云提取码
+//更新弹窗里按平台渲染下载按钮：项目线下打包的其实就 Windows 桌面端和 Android 端两种，
+//所以只认这两类关键字，其它链接一律不猜，留给 release 页面兜底~
+var updateDownloadPlatforms = [
+    {
+        id: "windows",
+        label: "下载 Windows 版",
+        // Windows / Win64 / Win32 / win-x64 / 电脑版这些写法都认；前面限定非字母，免得把 darwin-x64 认成 Windows 的说~
+        pattern: /(?:^|[^a-z])(?:windows|win(?:32|64|10|11)|win[_\-\s]?(?:x64|x86|amd64|arm64))|\.exe(?:\b|$)|电脑版|桌面版/i
+    },
+    {
+        id: "android",
+        label: "下载 Android 版",
+        pattern: /android|安卓|\bapk\b|\.apk(?:\b|$)/i
+    }
+];
+
+function updateDialogTr(text) {
+    return (typeof window.lipT === "function") ? window.lipT(text) : text;
+}
+
+function updatePlatformIndex(id) {
+    for (var i = 0; i < updateDownloadPlatforms.length; i++) {
+        if (updateDownloadPlatforms[i].id === id) { return i; }
+    }
+    return updateDownloadPlatforms.length;
+}
+
+//从 Release 的 Markdown 正文里解析下载链接：
+//只收标准 [文字](链接)，文字里允许换行、前后多余空格、列表符号和简单的 **粗体** 标记；
+//链接允许被 <...> 包住或带可选 title，GitHub 的 releases/download、releases/latest/download 跳转链接都照收~
+function parseReleaseDownloadLinks(releaseBody) {
+    var text = String(releaseBody == null ? "" : releaseBody).replace(/\r\n?/g, "\n");
+    var re = /\[\s*([^\]]*?)\s*\]\s*\(\s*(?:<([^>]+)>|((?:[^()\s]|\([^()]*\))+))(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)/g;
+    var links = [];
+    var seenUrls = {};
+    var match;
+    while ((match = re.exec(text))) {
+        var label = String(match[1] || "").replace(/\s+/g, " ").replace(/[*_`~]/g, "").trim();
+        var url = String(match[2] || match[3] || "").trim();
+        if (!url) { continue; }
+        if (/^\/\//.test(url)) { url = "https:" + url; }
+        //只认 http(s) 链接，相对路径 / 锚点之类的不瞎猜~
+        if (!/^https?:\/\//i.test(url)) { continue; }
+        //Release 正文里偶尔会把 & 写成 &amp;，还原后再打开~
+        url = url.replace(/&amp;/gi, "&");
+        if (seenUrls[url]) { continue; }
+        //先看文字再看链接，文字里明说平台最靠谱~
+        var platform = null;
+        for (var i = 0; i < updateDownloadPlatforms.length && !platform; i++) {
+            if (updateDownloadPlatforms[i].pattern.test(label)) { platform = updateDownloadPlatforms[i]; }
+        }
+        for (var j = 0; j < updateDownloadPlatforms.length && !platform; j++) {
+            if (updateDownloadPlatforms[j].pattern.test(url)) { platform = updateDownloadPlatforms[j]; }
+        }
+        if (!platform) { continue; }
+        //文字里没点明平台（比如只写「点我下载」），就用平台默认文案，别让人猜是哪个系统的包~
+        var buttonLabel = label;
+        if (!buttonLabel || !platform.pattern.test(buttonLabel)) {
+            buttonLabel = updateDialogTr(platform.label);
+        }
+        seenUrls[url] = true;
+        links.push({ platform: platform.id, label: buttonLabel, url: url, order: links.length });
+    }
+    //按平台固定顺序排：Windows 在前、Android 在后，同平台里保留正文顺序~
+    links.sort(function (a, b) {
+        var ai = updatePlatformIndex(a.platform);
+        var bi = updatePlatformIndex(b.platform);
+        return ai === bi ? (a.order - b.order) : (ai - bi);
+    });
+    return links;
+}
+
+//在按钮区里塞一个下载按钮：样式直接复用 #dialogView_update button 那一套，不另造皮肤~
+function addUpdateDownloadButton(box, label, url, platformId) {
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = label;
+    btn.className = "dialogView_update_download";
+    btn.setAttribute("data-platform", platformId);
+    btn.onclick = function () { openDownload(url); };
+    box.appendChild(btn);
+}
+
+//下载按钮全从 Release 正文里来；一个平台链接都匹配不到就保留「打开 release 页面」这个兜底入口~
+function renderUpdateDownloadButtons(info) {
+    var box = document.getElementById("dialogView_update_buttons");
+    if (!box) { return; }
+    box.innerHTML = "";
+    var links = parseReleaseDownloadLinks(info && info.releaseBody);
+    if (!links.length) {
+        var releaseUrl = (info && info.releaseUrl) ? String(info.releaseUrl).trim() : "";
+        if (!releaseUrl) {
+            releaseUrl = "https://github.com/" + (typeof OWNER !== "undefined" ? OWNER : "Winnako155")
+                + "/" + (typeof REPO !== "undefined" ? REPO : "Zundamon-Sprite-Editor") + "/releases";
+        }
+        addUpdateDownloadButton(box, updateDialogTr("打开 release 页面"), releaseUrl, "release");
+        return;
+    }
+    for (var i = 0; i < links.length; i++) {
+        addUpdateDownloadButton(box, links[i].label, links[i].url, links[i].platform);
+    }
+}
+
 //info: checkGitHubVersion 的返回结果，用于展示版本号与 Release 介绍
 function showDialogUpdate(info) {
     // 预览 iframe 模式不显示更新弹窗，免得盖在立绘编辑区上~
     if (typeof zsePreviewMode !== "undefined" && zsePreviewMode) { return; }
     info = info || {};
-    var title = "发现新版本";
+    var title = updateDialogTr("发现新版本");
     if (info.latestVersion) {
         title += " " + info.latestVersion;
     }
-    document.getElementById("dialogView_update_title").innerText = title;
+    document.getElementById("dialogView_update_title").textContent = title;
     //直接使用 Release 正文(含换行与图片标签)，靠 CSS 的 white-space:pre-wrap 保留换行
     document.getElementById("dialogView_update_content").innerHTML = info.releaseBody
-        || "检测到有新版本啦！请选择一个渠道前往下载：";
+        || updateDialogTr("检测到有新版本啦！请选择一个渠道前往下载：");
+    renderUpdateDownloadButtons(info);
     document.getElementById("dialogView_update").style.display = "flex";
     document.getElementById("dialogView_update_backGround").style.display = "flex";
     document.getElementById("dialogView_update").style.animation = "showDialog 0.3s forwards ease";
@@ -155,19 +254,15 @@ function hideDialogViewUpdate() {
         document.getElementById("dialogView_update_backGround").style.display = "none";
     }, 300);
 }
-//打开下载链接：手机端(HBuilderX/HTML5+)交给系统浏览器打开，电脑端直接新标签页跳转
-function openDownload(channel) {
-    var url = updateDownloadUrls[channel];
-    if (!url) return;
-    if (channel == "lanzou") {
-        copyText(lanzouPassword);
-        tip("蓝奏云提取码：" + lanzouPassword, 3000, "#d6d323ff");
-    }
+//打开下载链接：手机端(HBuilderX/HTML5+)交给系统浏览器打开，电脑端直接新标签页跳转~
+function openDownload(url) {
+    var target = String(url == null ? "" : url).trim();
+    if (!target) return;
     if (typeof plus !== "undefined" && plus.runtime && plus.runtime.openURL) {
-        plus.runtime.openURL(url);
+        plus.runtime.openURL(target);
     }
     else {
-        window.open(url, "_blank");
+        window.open(target, "_blank");
     }
 }
 //复制文本到剪贴板：返回 true 表示已发起复制，false 表示环境不支持

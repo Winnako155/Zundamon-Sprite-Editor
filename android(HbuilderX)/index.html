@@ -44,14 +44,9 @@
     <div id="topBar"><!-- 顶部栏 -->
         <p style="color: var(--color-primary-dark); font-size: 15px;">俊达萌立绘编辑器</p>
         <div>
+            <!-- 深色模式与界面语言都统一收进设置页了，顶栏只留立绘、模式、导出这几个常用按钮的说~ -->
             <button id="button_nowActor" onclick="showDecideView()">当前立绘:???</button>
-            <select id="select_theme" title="主题" onchange="window.zseTheme && zseTheme.set(this.value, true)">
-                <option value="auto">跟随系统</option>
-                <option value="light">浅色</option>
-                <option value="dark">深色</option>
-            </select>
             <button id="button_Mode" onclick="showDialogMode('编辑器模式')">模式</button>
-            <button id="button_Lang" onclick="lipShowLanguagePicker()">语言</button>
             <button id="button_Download" onclick="handleExportButton()">导出</button>
         </div>
     </div>
@@ -515,16 +510,6 @@
                 </div>
             </div>
             <p id="text_lipExportStatus" class="lipExportStatus"></p>
-            <!-- 保存进度：导出 MP4/GIF 期间显示，完成或失败后隐藏 -->
-            <div id="lipSaveProgress" class="lipSaveProgress" style="display: none;">
-                <div class="lipSaveProgressHead">
-                    <span id="text_lipSaveProgressLabel">保存中，请不要退出应用</span>
-                    <span id="text_lipSaveProgressPct">0%</span>
-                </div>
-                <div class="lipSaveProgressTrack">
-                    <div id="lipSaveProgressBar" class="lipSaveProgressBar"></div>
-                </div>
-            </div>
             <!-- 立绘 / 表情包模式：预设码可直接复制分享 -->
             <div id="exportPresetBox">
                 <p class="exportPresetLabel">预设码</p>
@@ -538,6 +523,31 @@
                             <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
                         </svg>
                     </button>
+                </div>
+            </div>
+        </div>
+        <!-- 导出/保存进度：放在内容区外，收起时高度为 0，展开/收起时弹窗高度平滑变化；右侧 loading.gif 自带透明底，不垫黑底 -->
+        <div id="lipExportProgress" class="lipExportProgress" aria-hidden="true">
+            <div class="lipExportProgressInner">
+                <div class="lipExportProgressPanel">
+                    <div class="lipExportProgressBody">
+                        <span class="lipExportProgressLabel">当前进度：</span>
+                        <div class="lipExportProgressRow">
+                            <div class="lipExportProgressTrack" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                                <div id="lipExportProgressCurBar" class="lipExportProgressBar"></div>
+                            </div>
+                            <span id="text_lipExportCurPct" class="lipExportProgressPct">0%</span>
+                        </div>
+                        <p id="text_lipExportStage" class="lipExportProgressStage">准备中</p>
+                        <span class="lipExportProgressLabel">整体进度：</span>
+                        <div class="lipExportProgressRow">
+                            <div class="lipExportProgressTrack" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                                <div id="lipExportProgressAllBar" class="lipExportProgressBar"></div>
+                            </div>
+                            <span id="text_lipExportAllPct" class="lipExportProgressPct">0%</span>
+                        </div>
+                    </div>
+                    <img class="lipExportProgressGif" src="res/img/loading.gif" alt="" aria-hidden="true" draggable="false" />
                 </div>
             </div>
         </div>
@@ -631,17 +641,18 @@
         </div>
     </div>
 
-    <!-- 导入预设码对话框（对口型片段使用；选立绘界面的入口在标题下方） -->
-    <div id="dialogView_preset_backGround" onclick="hidePresetImportView()"></div>
+    <!-- 导入预设码对话框（对口型片段 / 互斥规则分享码共用；选立绘界面的入口在标题下方）
+         互斥规则导入和导出都用这个弹窗，靠 showPresetImportView(target, meta) 切换文案和按钮 -->
+    <div id="dialogView_preset_backGround" onclick="closePresetImportView()"></div>
     <div id="dialogView_preset">
         <div class="dialogTitleWithHelp">
-            <h2>导入预设码</h2>
-            <button class="lipHelpButton" type="button" onclick="lipShowHelp('presetRegion')"
-                    aria-label="片段预设码说明">?</button>
+            <h2 id="dialogView_preset_title">导入预设码</h2>
+            <button class="lipHelpButton" type="button" onclick="presetDialogShowHelp()"
+                    aria-label="预设码说明">?</button>
         </div>
         <textarea id="input_presetCode" placeholder="粘贴预设码，例如 zun2.3|1.2,3.1" spellcheck="false"></textarea>
         <div class="dialogView_preset_buttons">
-            <button class="dialogView_preset_cancel" onclick="hidePresetImportView()">取消</button>
+            <button class="dialogView_preset_cancel" onclick="closePresetImportView()">取消</button>
             <button class="dialogView_preset_ok" onclick="presetImportOk()">导入</button>
         </div>
     </div>
@@ -649,15 +660,21 @@
     <!-- 选择框背景 -->
     <div id="decideView_backGround" class="decideViewBackdrop" onclick="hideDecideView()">
         <div id="aboutView">
-            <div>
+            <div class="aboutViewInfo">
                 <p style="font-size: 18px; vertical-align: top; margin-top: 0; color: rgb(255, 255, 255);">俊达萌立绘编辑器<font id="nowBuildText" style="font-size: 12px; vertical-align: top; color: rgba(255, 255, 255, 0.575);">NaN</font></p>
                 <p style="font-size: 10px; color: rgba(255, 255, 255, 0.651);">使用和编辑立绘请遵循「官方规章」</p>
-                <p style="font-size: 13px;width: 180px;color: rgba(255, 255, 255, 0.842);">能够更直观的编辑俊达萌立绘的小工具。</p>
-                <!-- 立绘管理：查看和卸载本地导入的立绘，阻止点击冒泡到“点击空白退出”；放在原 GitHub 链接的位置，保证不用滚动就能看到 -->
-                <button style="margin-top: 0;" onclick="openLocalSpriteView(event)">立绘管理</button>
-                <a href="javascript:void(0);" onclick="openZundamonLink('https://space.bilibili.com/696501979')">软件作者 BiliBili</a>
-                <a href="javascript:void(0);" onclick="openZundamonLink('https://wj.qq.com/s2/28078491/ruwi/')">立绘请愿</a>
-                <!-- 适配HBuilder环境的链接打开逻辑 -->
+                <p style="font-size: 13px;max-width: 260px;color: rgba(255, 255, 255, 0.842);">能够更直观的编辑俊达萌立绘的小工具。</p>
+                <!-- 设置入口：立绘管理 / 立绘请愿 / 检测更新 / 深浅色模式 / 语言选项都收进设置页~
+                     点击阻止冒泡，不然会冒到遮罩的“点击空白退出”把选立绘一起关掉 -->
+                <button type="button" class="aboutSettingsEntry" id="button_settingsEntry" onclick="openSettingsView(event)"
+                        aria-label="设置" title="设置">
+                    <svg class="aboutSettingsIcon" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M12 2.6 20.2 7.3v9.4L12 21.4 3.8 16.7V7.3L12 2.6Z"></path>
+                        <circle cx="12" cy="12" r="3.2"></circle>
+                    </svg>
+                    <span>设置</span>
+                </button>
+                <!-- 适配HBuilder环境的链接打开逻辑（设置页里的立绘请愿、作者链接也会用到） -->
                 <script>
                     // 统一处理外部链接打开：HBuilder打包的手机APP用系统浏览器，电脑端默认新标签打开
                     function openZundamonLink(targetUrl) {
@@ -674,11 +691,243 @@
                         window.open(targetUrl, '_blank');
                     }
                 </script>
-                <button onclick="checkUpdate()">检测更新</button>
             </div>
             <img src="res/example.png" style="max-width: 150px; position: absolute; bottom: 0; right: 0;">
             <p style="font-size: 10px; color: rgba(255, 255, 255, 0.651); position: absolute; top: 10px; right: 10px;">点击点击空白处退出</p>
         </div>    
+    </div>
+
+    <!-- 设置页：把原来散在关于条和顶栏的五项入口收拢到一页~
+         遮罩和从下往上滑出的动效复用 decideView 那一套（.decideViewBackdrop / .decideViewSheet + decideView_show / decideView_hide） -->
+    <div id="settingsView_backGround" class="decideViewBackdrop" onclick="hideSettingsView()"></div>
+    <div id="settingsView" class="decideViewSheet" role="dialog" aria-modal="true" aria-labelledby="settingsView_title">
+        <!-- 标题栏沿用立绘调整页的同款排布：左边标题 + 圆形问号，右边关闭按钮 -->
+        <div class="zseAdjustHeader">
+            <div class="zseAdjustTitleRow">
+                <p class="zseAdjustTitle" id="settingsView_title">设置</p>
+                <button class="lipHelpButton" type="button" onclick="showSettingsHelp()" aria-label="设置说明">?</button>
+            </div>
+            <div class="zseAdjustHeaderActions">
+                <button type="button" class="zseAdjustBtn isPrimary" id="button_settingsClose" onclick="hideSettingsView()">关闭</button>
+            </div>
+        </div>
+        <div class="settingsBody">
+            <div class="settingsSection">
+                <p class="settingsSectionTitle">功能</p>
+                <div class="settingsCard">
+                    <!-- 立绘管理：打开原来的立绘管理面板，面板关掉后还会回到设置页~ -->
+                    <button type="button" class="settingsRow" id="button_settingsSpriteManager" onclick="settingsOpenSpriteManager(event)">
+                        <span class="settingsRowIcon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24">
+                                <rect x="3.5" y="4" width="17" height="16" rx="2"></rect>
+                                <circle cx="8.5" cy="9" r="1.5"></circle>
+                                <path d="m4 17 5-4 4 3 3-2 4 3"></path>
+                            </svg>
+                        </span>
+                        <span class="settingsRowLabel">立绘管理</span>
+                        <svg class="settingsRowArrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"></path></svg>
+                    </button>
+                    <!-- 检测更新：手动点这一行走 checkUpdate(true)，会显示 loading 窗和检测结果反馈~ -->
+                    <button type="button" class="settingsRow" id="button_settingsCheckUpdate" onclick="settingsCheckUpdate(event)">
+                        <span class="settingsRowIcon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24">
+                                <path d="M20 12a8 8 0 1 1-2.34-5.66"></path>
+                                <path d="M20 4v5h-5"></path>
+                            </svg>
+                        </span>
+                        <span class="settingsRowLabel">检测更新</span>
+                        <svg class="settingsRowArrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"></path></svg>
+                    </button>
+                    <!-- 立绘请愿：继续用 openZundamonLink 打开问卷 -->
+                    <button type="button" class="settingsRow" id="button_settingsRequest" onclick="settingsOpenRequest(event)">
+                        <span class="settingsRowIcon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24">
+                                <path d="M4 20h4l10.5-10.5a2.12 2.12 0 0 0-3-3L5 17v3Z"></path>
+                                <path d="m13.5 6.5 4 4"></path>
+                            </svg>
+                        </span>
+                        <span class="settingsRowLabel">立绘请愿</span>
+                        <svg class="settingsRowArrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"></path></svg>
+                    </button>
+                    <!-- 恢复全部立绘至默认值：点开先弹警告确认，确认后清掉本机立绘调整和自定义互斥规则并刷新当前立绘；
+                         自己导入的自定义立绘和它们的配置不会被删掉~ -->
+                    <button type="button" class="settingsRow" id="button_settingsResetAll" onclick="settingsResetAll(event)">
+                        <span class="settingsRowIcon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24">
+                                <path d="M4 12a8 8 0 1 0 2.34-5.66"></path>
+                                <path d="M4 4v4.5h4.5"></path>
+                                <path d="M12 8.5v4l2.6 1.5"></path>
+                            </svg>
+                        </span>
+                        <span class="settingsRowLabel">恢复全部立绘至默认值</span>
+                        <svg class="settingsRowArrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"></path></svg>
+                    </button>
+                </div>
+            </div>
+            <div class="settingsSection">
+                <p class="settingsSectionTitle">外观与语言</p>
+                <div class="settingsCard">
+                    <!-- 深浅色模式：跟随系统 / 手动深色两个开关，都是调 zseTheme.set，全项目只有这一处入口~
+                         开关样式复用项目通用的 .switchBox / .switchTrack -->
+                    <label class="settingsRow settingsRowSwitch" for="input_settingsThemeAuto">
+                        <span class="settingsRowIcon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24">
+                                <rect x="3" y="4" width="18" height="12" rx="2"></rect>
+                                <path d="M8 20h8M12 16v4"></path>
+                            </svg>
+                        </span>
+                        <span class="settingsRowLabel">跟随系统</span>
+                        <span class="switchBox" id="switchBox_settingsThemeAuto">
+                            <input type="checkbox" id="input_settingsThemeAuto" aria-label="跟随系统" onchange="settingsSetThemeAuto(this.checked)" />
+                            <span class="switchTrack"></span>
+                        </span>
+                    </label>
+                    <label class="settingsRow settingsRowSwitch" for="input_settingsDark">
+                        <span class="settingsRowIcon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24">
+                                <path d="M20.5 14.8A8.6 8.6 0 0 1 9.2 3.5 8.6 8.6 0 1 0 20.5 14.8Z"></path>
+                            </svg>
+                        </span>
+                        <span class="settingsRowLabel">深色模式</span>
+                        <span class="switchBox" id="switchBox_settingsDark">
+                            <input type="checkbox" id="input_settingsDark" aria-label="深色模式" onchange="settingsSetDark(this.checked)" />
+                            <span class="switchTrack"></span>
+                        </span>
+                    </label>
+                    <!-- 语言选项：当前语言直接读 lipI18n 的偏好，点整行打开原来的语言选择面板 -->
+                    <button type="button" class="settingsRow" id="button_settingsLanguage" onclick="settingsOpenLanguage(event)">
+                        <span class="settingsRowIcon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24">
+                                <circle cx="12" cy="12" r="8.5"></circle>
+                                <path d="M3.5 12h17"></path>
+                                <path d="M12 3.5c2.4 2.3 3.6 5.1 3.6 8.5s-1.2 6.2-3.6 8.5c-2.4-2.3-3.6-5.1-3.6-8.5S9.6 5.8 12 3.5Z"></path>
+                            </svg>
+                        </span>
+                        <span class="settingsRowLabel">界面语言<span class="lipBetaTag">测试版</span></span>
+                        <span class="settingsRowValue" id="text_settingsLangValue">跟随系统</span>
+                        <svg class="settingsRowArrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"></path></svg>
+                    </button>
+                </div>
+            </div>
+            <!-- 鸣谢：开发者 / Star 名单 / 所用技术与协议~
+                 提示类说明收在标题右侧的圆形问号里，不在标题下方堆字~ -->
+            <div class="settingsSection" id="settingsSectionCredits">
+                <div class="settingsSectionHeading">
+                    <p class="settingsSectionTitle">鸣谢</p>
+                    <button class="lipHelpButton" type="button" onclick="showCreditsHelp()" aria-label="鸣谢说明">?</button>
+                </div>
+                <div class="settingsCard">
+                    <!-- 开发者：头像早就下到本地 res/img/credits，不运行时去拉 GitHub 头像 -->
+                    <button type="button" class="settingsRow creditsPersonRow" id="button_creditsDeveloper" onclick="creditsOpenDeveloper(event)">
+                        <img class="creditsDevAvatar" src="res/img/credits/developer.png" alt="" draggable="false">
+                        <span class="creditsDevInfo">
+                            <span class="creditsDevRole">开发者</span>
+                            <span class="creditsDevName">Winnako155<span class="creditsDevAltName" data-i18n-skip>（这里是Ywang）</span></span>
+                        </span>
+                        <svg class="settingsRowArrow" viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M7 17 17 7M9 7h8v8"></path>
+                        </svg>
+                    </button>
+                    <!-- CLI 贡献者：PR #1 的提交者，GitHub 账号从上游 PR 页核实过，头像同样存本地 -->
+                    <button type="button" class="settingsRow creditsPersonRow" id="button_creditsContributor" onclick="creditsOpenContributor(event)">
+                        <img class="creditsDevAvatar" src="res/img/credits/contributor-cli.png" alt="" draggable="false">
+                        <span class="creditsDevInfo">
+                            <span class="creditsDevRole">CLI 贡献者</span>
+                            <span class="creditsDevName">styisme</span>
+                        </span>
+                        <svg class="settingsRowArrow" viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M7 17 17 7M9 7h8v8"></path>
+                        </svg>
+                    </button>
+                </div>
+                <div class="creditsBlock">
+                    <p class="creditsBlockTitle">
+                        <img class="creditsBlockIcon" src="res/img/credits/star.svg" alt="">
+                        <span>Star 名单</span>
+                    </p>
+                    <div class="settingsCard creditsStarsCard">
+                        <!-- Star 名单内容由 zse-settings.js 运行时从 GitHub API 拉取，用户名和头像属于数据区，不参与界面翻译 -->
+                        <div class="creditsStarsList" id="settings_creditsStarList" data-i18n-skip>
+                            <p class="creditsStarsState">加载中...</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="creditsBlock">
+                    <div class="settingsCard creditsTechCard" id="settings_creditsTechCard">
+                        <!-- 默认收起：点这一行才展开，收起时只是一条带灰色图标和箭头的入口 -->
+                        <button type="button" class="settingsRow creditsTechToggle" id="button_creditsTechToggle"
+                                aria-expanded="false" aria-controls="settings_creditsTechList" onclick="toggleCreditsTech(event)">
+                            <span class="settingsRowIcon creditsTechIcon" style="--credits-icon:url(res/img/credits/tech-stack.svg);" aria-hidden="true"></span>
+                            <span class="settingsRowLabel">所用技术与协议</span>
+                            <svg class="settingsRowArrow creditsTechToggleArrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"></path></svg>
+                        </button>
+                        <div class="creditsTechList" id="settings_creditsTechList" hidden>
+                            <!-- 技术栈逐项列许可证；图标是本地 SVG，用主题灰色前景（mask 上色），不做彩色块 -->
+                            <div class="settingsRow creditsTechRow">
+                                <span class="settingsRowIcon creditsTechIcon" style="--credits-icon:url(res/img/credits/tech-web.svg);" aria-hidden="true"></span>
+                                <span class="creditsTechInfo">
+                                    <span class="creditsTechName">原生 HTML / CSS / JavaScript</span>
+                                    <span class="creditsTechDesc">前端页面 · 无框架静态页</span>
+                                </span>
+                                <span class="creditsLicense">GPL-3.0-only</span>
+                            </div>
+                            <div class="settingsRow creditsTechRow">
+                                <span class="settingsRowIcon creditsTechIcon" style="--credits-icon:url(res/img/credits/tech-hbuilder.svg);" aria-hidden="true"></span>
+                                <span class="creditsTechInfo">
+                                    <span class="creditsTechName">HBuilderX 5+ App</span>
+                                    <span class="creditsTechDesc">Android 壳与 5+ 运行时（DCloud）</span>
+                                </span>
+                                <span class="creditsLicense">DCloud 专有许可</span>
+                            </div>
+                            <div class="settingsRow creditsTechRow">
+                                <span class="settingsRowIcon creditsTechIcon" style="--credits-icon:url(res/img/credits/tech-wpf.svg);" aria-hidden="true"></span>
+                                <span class="creditsTechInfo">
+                                    <span class="creditsTechName">WPF / .NET Framework 4.7.2</span>
+                                    <span class="creditsTechDesc">Windows 桌面端外壳</span>
+                                </span>
+                                <span class="creditsLicense">微软专有许可</span>
+                            </div>
+                            <div class="settingsRow creditsTechRow">
+                                <span class="settingsRowIcon creditsTechIcon" style="--credits-icon:url(res/img/credits/tech-webview2.svg);" aria-hidden="true"></span>
+                                <span class="creditsTechInfo">
+                                    <span class="creditsTechName">Microsoft Edge WebView2 SDK 1.0.4129.50</span>
+                                    <span class="creditsTechDesc">桌面端内嵌浏览器组件</span>
+                                </span>
+                                <span class="creditsLicense">BSD-3-Clause</span>
+                            </div>
+                            <div class="settingsRow creditsTechRow">
+                                <span class="settingsRowIcon creditsTechIcon" style="--credits-icon:url(res/img/credits/tech-cli.svg);" aria-hidden="true"></span>
+                                <span class="creditsTechInfo">
+                                    <span class="creditsTechName">Node.js + Playwright</span>
+                                    <span class="creditsTechDesc">命令行工具 zse（无头渲染 / 批量出图）</span>
+                                </span>
+                                <span class="creditsLicense">MIT / Apache-2.0</span>
+                            </div>
+                            <div class="settingsRow creditsTechRow">
+                                <span class="settingsRowIcon creditsTechIcon" style="--credits-icon:url(res/img/credits/tech-psd.svg);" aria-hidden="true"></span>
+                                <span class="creditsTechInfo">
+                                    <span class="creditsTechName">ag-psd 34.2.5</span>
+                                    <span class="creditsTechDesc">浏览器端 PSD 解析</span>
+                                </span>
+                                <span class="creditsLicense">MIT</span>
+                            </div>
+                            <div class="settingsRow creditsTechRow">
+                                <span class="settingsRowIcon creditsTechIcon" style="--credits-icon:url(res/img/credits/tech-installer.svg);" aria-hidden="true"></span>
+                                <span class="creditsTechInfo">
+                                    <span class="creditsTechName">Inno Setup 6 / 7</span>
+                                    <span class="creditsTechDesc">Windows 安装包脚本</span>
+                                </span>
+                                <span class="creditsLicense">专有免费许可</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <!-- 原来关于条里的作者链接，也一起收在这里，老入口不直接消失 -->
+            <div class="settingsFooter">
+                <button type="button" class="settingsFooterLink" onclick="settingsOpenAuthor(event)">软件作者 BiliBili</button>
+            </div>
+        </div>
     </div>
 
     <!-- 选择框 -->
@@ -712,6 +961,18 @@
         <h2 id="dialogView_title"></h2>
         <p id="dialogView_content"></p>
         <button id="dialogView_ok" onclick="hideDialogView()">确定</button>
+    </div>
+
+    <!-- 界面语言弹窗：遮罩和居中面板沿用通用弹窗那一套，出入动效走 showDialog / hideDialog，
+         选项由 lipI18n.js 每次打开时填进来（要跟着当前语言高亮） -->
+    <div id="dialogView_lang_backGround" onclick="lipHideLanguagePicker()"></div>
+    <div id="dialogView_lang" role="dialog" aria-modal="true" aria-labelledby="dialogView_lang_title">
+        <div class="dialogTitleWithHelp">
+            <h2 id="dialogView_lang_title">界面语言<span class="lipBetaTag">测试版</span></h2>
+            <button class="lipHelpButton" type="button" onclick="lipShowLanguageHelp()" aria-label="界面语言说明">?</button>
+        </div>
+        <div id="dialogView_lang_list" class="dialogView_lang_list"></div>
+        <button type="button" id="dialogView_lang_cancel" class="dialogView_lang_cancel" onclick="lipHideLanguagePicker()">取消</button>
     </div>
 
     <!-- 对话框_确认（切换立绘这类会丢失数据的操作用） -->
@@ -764,12 +1025,8 @@
     <div id="dialogView_update">
         <h2 id="dialogView_update_title">发现新版本</h2>
         <div id="dialogView_update_content"></div>
-        <p id="dialogView_update_tip">蓝奏云提取码：<b>zunzun</b></p>
-        <div class="dialogView_update_buttons">
-            <button onclick="openDownload('123pan')">123云盘</button>
-            <button onclick="openDownload('lanzou')">蓝奏云</button>
-            <button onclick="openDownload('github')">GitHub</button>
-        </div>
+        <!-- 下载按钮由 dialog.js 从 Release 正文的 Markdown 链接解析后动态塞进来，匹配不到就显示打开 release 页面~ -->
+        <div class="dialogView_update_buttons" id="dialogView_update_buttons"></div>
         <button class="dialogView_update_close" onclick="hideDialogViewUpdate()">稍后再说</button>
     </div>
     
@@ -826,6 +1083,7 @@
 <script src="res/js/zse-mutex-editor.js"></script>
 <script src="res/js/zse-sprite-adjust.js"></script>
 <script src="res/js/zse-sprite-manager.js"></script>
+<script src="res/js/zse-settings.js"></script>
 <script src="checkUpdate.js"></script>
 <script src="dialog_mode.js"></script>
 <script src="lipSync.js"></script>

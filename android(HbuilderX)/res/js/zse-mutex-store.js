@@ -168,6 +168,36 @@
         });
     }
 
+    // 清空所有本机规则：设置页「恢复全部立绘至默认值」用，
+    // 内存缓存和 IndexedDB 里的 __zseMutexRules 一起清掉，之后内置默认规则重新生效~
+    function clearAllRules(callback) {
+        var done = (typeof callback === "function") ? callback : function () { };
+        preload(function () {
+            ruleCache = {};
+            if (typeof root.openExternalSpriteDB !== "function") { done(true); return; }
+            openDb(function (db) {
+                if (!db) { done(true); return; }
+                var called = false;
+                function finish(ok) {
+                    if (called) { return; }
+                    called = true;
+                    done(ok);
+                }
+                var timer = setTimeout(function () { finish(false); }, 15000);
+                try {
+                    var tx = db.transaction(root.externalSpriteStoreName, "readwrite");
+                    tx.objectStore(root.externalSpriteStoreName).delete(RULES_KEY);
+                    tx.oncomplete = function () { clearTimeout(timer); finish(true); };
+                    tx.onerror = function () { clearTimeout(timer); finish(false); };
+                    tx.onabort = function () { clearTimeout(timer); finish(false); };
+                } catch (e) {
+                    clearTimeout(timer);
+                    finish(false);
+                }
+            });
+        });
+    }
+
     root.zseMutexStore = {
         RULES_KEY: RULES_KEY,
         preload: preload,
@@ -175,7 +205,8 @@
         getRule: getRule,
         hasLocalRule: hasLocalRule,
         saveRule: saveRule,
-        removeRule: removeRule
+        removeRule: removeRule,
+        clearAllRules: clearAllRules
     };
 
     // 模块加载完就先把本机规则读进内存，立绘加载时能立刻用上

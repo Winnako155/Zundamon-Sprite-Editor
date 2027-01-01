@@ -309,7 +309,6 @@
         "录屏底色": "Recording background",
         "我知道了~": "Got it~",
         "手动录屏仅支持手机端": "Manual screen recording only works on phones",
-        "手机端正在迁移 Capacitor，暂时继续使用导出速度较慢的旧方案。\n": "The phone build is moving to Capacitor, so it still uses the slower old export path for now.\n",
         "推荐用「手动录屏」配合手机自带录屏：倒计时结束开始播放，播完停止录屏，瞬间完成。": "Manual screen recording with the system recorder is quicker: the countdown ends, it plays, you stop recording.",
         "播放失败：": "Playback failed: ",
         "播放指针太靠近区间边缘，换个位置再裁切": "The playhead is too close to a section edge - move it and cut again",
@@ -322,7 +321,6 @@
         "无详细原因": "No details",
         "暂停": "Pause",
         "最好不要选取太多嘴的说，因为该对口型的实现时根据响度来判断嘴型的，像 o a 这种特殊的音声是无法特定嘴来表示的，这也是这个模式的弊端，到时候我会和尽力攻克的(挖巨坑的来了)反正就是建议直选一个闭嘴和一个张嘴的图层，这样个人感觉效果最佳的说。": "Try not to pick too many mouths: this lip sync judges mouth shapes by loudness, so sounds like o or a cannot be told apart - that is the limit of this mode, and I will keep working on it. Pick one closed and one open mouth layer, that gives the best result in my opinion.",
-        "有条件的可以在电脑端体验，导出会快很多。": "If you can, try the desktop build - exporting is much faster there.",
         "朗读对口型的 GIF / MP4 不推荐：手机端要先把成品转成 base64，再经桥接写入文件，文件越大越慢，": "GIF / MP4 are not recommended on phones: the result has to be converted to base64 and written through the bridge, so bigger files take longer, ",
         "朗读对口型的透明 GIF 体积大、编码慢；MP4 需要实时录制，导出时间与音频等长。\n": "a transparent lip-sync GIF is bulky and slow to encode; MP4 needs real-time recording, so exporting takes as long as the audio.\n",
         "未知错误": "Unknown error",
@@ -910,10 +908,63 @@
         "跟随系统": "Follow system",
         "浅色": "Light",
         "深色": "Dark",
+        "深色模式": "Dark mode",
         "主题": "Theme",
+        "功能": "Features",
+        "外观与语言": "Appearance & language",
+        "界面语言": "Interface language",
         "界面语言说明": "About the language menu",
+        "测试版": "Beta",
+        "设置说明": "Settings help",
+        "设置页把常用入口都收在这里啦~\n· 立绘管理：查看内置立绘和本地导入的立绘，卸载本地立绘，也能导入自定义 PSD 立绘；\n· 检测更新：检查有没有新版本；\n· 立绘请愿：打开立绘请愿问卷；\n· 跟随系统 / 深色模式：控制深浅色外观；开着「跟随系统」时跟着系统走，手动拨「深色模式」会自动切成手动模式；\n· 界面语言：打开语言选择面板，切换语言会重新载入页面。\n点右上角「关闭」或点空白处就回到选立绘界面~": "The settings page gathers the common entries in one place~\n· Sprite library: view built-in and local sprites, remove local sprites, and import custom PSD sprites;\n· Check for updates: check whether a new version is available;\n· Sprite request: open the sprite request survey;\n· Follow system / Dark mode: control the light/dark appearance; with Follow system on it follows the system, and toggling Dark mode switches to manual mode;\n· Interface language: open the language picker; switching language reloads the page.\nTap Close at the top right or tap the backdrop to go back to the sprite picker~",
         "互斥逻辑 / 蓝图 / 立绘调整里还有没保存的修改，切换语言会重新载入页面，这些修改会丢掉。\n确定要切换吗？": "The mutex editor, blueprint or sprite adjustment page still has unsaved edits; switching language reloads the page and those edits will be lost.\nSwitch anyway?",
         "第一次打开会按系统语言自动选择：繁体中文用简体中文界面，其它中文用简体中文，日语用日语，其余语言回退英文。\n在这里可以随时手动改；切换语言会重新载入页面。": "On first launch the UI follows the system language: Traditional Chinese uses the Simplified Chinese UI, other Chinese locales use Simplified Chinese, Japanese uses Japanese, and everything else falls back to English.\nYou can change it here at any time; switching language reloads the page.",
+        "当前进度：": "Current progress: ",
+        "整体进度：": "Overall progress: ",
+        "准备中": "Preparing...",
+        "准备图层中": "Preparing layers...",
+        "离线渲染中": "Rendering offline...",
+        "音频编码中": "Encoding audio...",
+        "封装中": "Packaging...",
+        "离线编码中": "Encoding offline...",
+        "GIF 生成中": "Generating the GIF...",
+        "录制中": "Recording...",
+        "保存中": "Saving...",
+        "准备保存中": "Preparing to save...",
+        "转换数据中": "Converting data...",
+        "写入临时文件中": "Writing the temp file...",
+        "解码写入中": "Decoding and writing...",
+        "写入文件中": "Writing the file...",
+        "存入相册中": "Saving to the album...",
+        "鸣谢": "Credits",
+        "鸣谢说明": "About credits",
+        "开发者": "Developer",
+        "CLI 贡献者": "CLI contributor",
+        "Star 名单": "Stargazers",
+        "暂时还没有 Star": "No stars yet",
+        "正在加载 Star 名单...": "Loading stargazers...",
+        "加载失败": "Failed to load",
+        "重试": "Retry",
+        "鸣谢板块列了开发者、CLI 贡献者、给项目点过 Star 的小伙伴，以及项目实际用到的技术和许可证~": "The credits section lists the developer, the CLI contributor, everyone who starred the project, and the technologies and licenses the project actually uses~",
+        "点开发者或 CLI 贡献者的头像或名字，会打开对应贡献者的 GitHub 主页；": "Tap the avatar or name of the developer or CLI contributor to open their GitHub profile;",
+        "Star 名单是运行时从 GitHub API 读取的，需要联网；没网、请求失败或触发 GitHub 限流时会显示「加载失败」，可以点「重试」再试一次；": "The stargazer list is loaded at runtime from the GitHub API, so it needs a network connection; when offline, when the request fails or when GitHub rate-limits it, it shows 'Failed to load' and you can tap Retry;",
+        "点「所用技术与协议」可展开或收起技术清单，许可证按仓库内的 LICENSE 和依赖自带的许可文件核对整理，图标都随软件放在本地。": "Tap 'Technologies & licenses' to expand or collapse the list; licenses were checked against the repository LICENSE and the license files bundled with each dependency, and all icons ship locally with the app.",
+        "所用技术与协议": "Technologies & licenses",
+        "原生 HTML / CSS / JavaScript": "Native HTML / CSS / JavaScript",
+        "前端页面 · 无框架静态页": "Front-end pages · framework-free static site",
+        "Android 壳与 5+ 运行时（DCloud）": "Android shell and 5+ runtime (DCloud)",
+        "DCloud 专有许可": "DCloud proprietary license",
+        "Windows 桌面端外壳": "Windows desktop shell",
+        "微软专有许可": "Microsoft proprietary license",
+        "桌面端内嵌浏览器组件": "Embedded browser component for the desktop app",
+        "命令行工具 zse（无头渲染 / 批量出图）": "Command-line tool zse (headless rendering / batch export)",
+        "浏览器端 PSD 解析": "In-browser PSD parsing",
+        "Windows 安装包脚本": "Windows installer script",
+        "专有免费许可": "Proprietary freeware license",
+        "检测更新失败，请检查网络后重试": "Update check failed. Check your network and try again.",
+        "打开 release 页面": "Open release page",
+        "下载 Windows 版": "Download Windows version",
+        "下载 Android 版": "Download Android version",
     };
     var DICT_JA = {
         "123云盘": "123クラウド",
@@ -1142,7 +1193,6 @@
         "录屏底色": "録画の背景色",
         "我知道了~": "わかったのだ〜",
         "手动录屏仅支持手机端": "手動画面録画はスマホのみ対応です",
-        "手机端正在迁移 Capacitor，暂时继续使用导出速度较慢的旧方案。\n": "スマホ版は Capacitor へ移行中なので、当面は書き出しの遅い旧方式を使います。\n",
         "推荐用「手动录屏」配合手机自带录屏：倒计时结束开始播放，播完停止录屏，瞬间完成。": "「手動画面録画」で端末の録画機能を使うほうが速いです：カウントダウン後に再生し、終わったら録画停止で一瞬です。",
         "播放失败：": "再生に失敗：",
         "播放指针太靠近区间边缘，换个位置再裁切": "再生ヘッドが区間の端に近すぎます。位置を変えてからカットしてください",
@@ -1155,7 +1205,6 @@
         "无详细原因": "詳細不明",
         "暂停": "一時停止",
         "最好不要选取太多嘴的说，因为该对口型的实现时根据响度来判断嘴型的，像 o a 这种特殊的音声是无法特定嘴来表示的，这也是这个模式的弊端，到时候我会和尽力攻克的(挖巨坑的来了)反正就是建议直选一个闭嘴和一个张嘴的图层，这样个人感觉效果最佳的说。": "口元はあまり多く選ばないほうがよいです。このリップシンクは音量で口の形を判断するので、o や a のような音は区別できません。これがこのモードの弱点で、そのうち何とかしたいと思っています（大きな宿題なのだ）。とりあえず「閉じた口」と「開いた口」を1つずつ選ぶのが一番きれいに見えると思います。",
-        "有条件的可以在电脑端体验，导出会快很多。": "可能ならPC版で試してください。書き出しがずっと速いです。",
         "朗读对口型的 GIF / MP4 不推荐：手机端要先把成品转成 base64，再经桥接写入文件，文件越大越慢，": "読み上げリップシンクのGIF／MP4はスマホでは非推奨です：完成品をbase64にしてブリッジ経由で書き込むため、ファイルが大きいほど遅くなり、",
         "朗读对口型的透明 GIF 体积大、编码慢；MP4 需要实时录制，导出时间与音频等长。\n": "透過GIFは容量が大きくエンコードも遅く、MP4はこれまでリアルタイム録画だったので書き出しに音声と同じ長さがかかっていました。\n",
         "未知错误": "不明なエラー",
@@ -1743,10 +1792,63 @@
         "跟随系统": "システム設定に従う",
         "浅色": "ライト",
         "深色": "ダーク",
+        "深色模式": "ダークモード",
         "主题": "テーマ",
+        "功能": "機能",
+        "外观与语言": "外観と言語",
+        "界面语言": "表示言語",
         "界面语言说明": "言語メニューの説明",
+        "测试版": "ベータ版",
+        "设置说明": "設定の説明",
+        "设置页把常用入口都收在这里啦~\n· 立绘管理：查看内置立绘和本地导入的立绘，卸载本地立绘，也能导入自定义 PSD 立绘；\n· 检测更新：检查有没有新版本；\n· 立绘请愿：打开立绘请愿问卷；\n· 跟随系统 / 深色模式：控制深浅色外观；开着「跟随系统」时跟着系统走，手动拨「深色模式」会自动切成手动模式；\n· 界面语言：打开语言选择面板，切换语言会重新载入页面。\n点右上角「关闭」或点空白处就回到选立绘界面~": "設定ページに共通の入り口をまとめました〜\n・立ち絵管理：内蔵立ち絵とローカル立ち絵の確認、ローカル立ち絵の削除、カスタムPSD立ち絵の読み込みができます；\n・更新を確認：新しいバージョンがあるか確認します；\n・立ち絵リクエスト：立ち絵リクエストのアンケートを開きます；\n・システム設定に従う / ダークモード：ライト・ダークの外観を切り替えます。「システム設定に従う」がオンのときはシステムに従い、「ダークモード」を手動で切り替えると手動モードになります；\n・表示言語：言語選択パネルを開きます。言語を切り替えるとページを再読み込みします。\n右上の「閉じる」または背景をタップすると立ち絵選択画面に戻ります〜",
         "互斥逻辑 / 蓝图 / 立绘调整里还有没保存的修改，切换语言会重新载入页面，这些修改会丢掉。\n确定要切换吗？": "排他ロジック・ブループリント・立ち絵調整に保存していない変更があります。言語を切り替えるとページを再読み込みするため、その変更は失われます。\n切り替えますか？",
         "第一次打开会按系统语言自动选择：繁体中文用简体中文界面，其它中文用简体中文，日语用日语，其余语言回退英文。\n在这里可以随时手动改；切换语言会重新载入页面。": "初回起動時はシステム言語に従います（繁体字中国語は簡体字中国語の画面、その他の中国語も簡体字中国語、日本語は日本語、それ以外は英語）。\nここでいつでも変更できます。言語を切り替えるとページを再読み込みします。",
+        "当前进度：": "現在の進捗：",
+        "整体进度：": "全体の進捗：",
+        "准备中": "準備中",
+        "准备图层中": "レイヤーを準備中",
+        "离线渲染中": "オフライン描画中",
+        "音频编码中": "音声をエンコード中",
+        "封装中": "パッケージ中",
+        "离线编码中": "オフラインエンコード中",
+        "GIF 生成中": "GIFを生成中",
+        "录制中": "録画中",
+        "保存中": "保存中",
+        "准备保存中": "保存の準備中",
+        "转换数据中": "データ変換中",
+        "写入临时文件中": "一時ファイルを書き込み中",
+        "解码写入中": "デコードして書き込み中",
+        "写入文件中": "ファイルを書き込み中",
+        "存入相册中": "アルバムに保存中",
+        "鸣谢": "クレジット",
+        "鸣谢说明": "クレジットについて",
+        "开发者": "開発者",
+        "CLI 贡献者": "CLI コントリビューター",
+        "Star 名单": "スターした人",
+        "暂时还没有 Star": "まだスターがありません",
+        "正在加载 Star 名单...": "スターした人を読み込み中...",
+        "加载失败": "読み込みに失敗しました",
+        "重试": "再試行",
+        "鸣谢板块列了开发者、CLI 贡献者、给项目点过 Star 的小伙伴，以及项目实际用到的技术和许可证~": "クレジット欄には開発者、CLI コントリビューター、プロジェクトにスターを付けてくれた方々、そして実際に使っている技術とライセンスをまとめています~",
+        "点开发者或 CLI 贡献者的头像或名字，会打开对应贡献者的 GitHub 主页；": "開発者または CLI コントリビューターのアイコンや名前をタップすると、その人の GitHub プロフィールが開きます；",
+        "Star 名单是运行时从 GitHub API 读取的，需要联网；没网、请求失败或触发 GitHub 限流时会显示「加载失败」，可以点「重试」再试一次；": "スターした人のリストは実行時に GitHub API から取得するため、ネット接続が必要です。オフラインやリクエスト失敗、GitHub のレート制限時には「読み込みに失敗しました」と表示されるので、「再試行」をタップしてもう一度試せます；",
+        "点「所用技术与协议」可展开或收起技术清单，许可证按仓库内的 LICENSE 和依赖自带的许可文件核对整理，图标都随软件放在本地。": "「使用技術とライセンス」をタップすると一覧を開閉できます。ライセンスはリポジトリ内の LICENSE と各依存関係に同梱のライセンスファイルで確認して整理しました。アイコンはすべてアプリに同梱しています。",
+        "所用技术与协议": "使用技術とライセンス",
+        "原生 HTML / CSS / JavaScript": "ネイティブ HTML / CSS / JavaScript",
+        "前端页面 · 无框架静态页": "フロントエンド · フレームワークなしの静的ページ",
+        "Android 壳与 5+ 运行时（DCloud）": "Android シェルと 5+ ランタイム（DCloud）",
+        "DCloud 专有许可": "DCloud プロプライエタリ ライセンス",
+        "Windows 桌面端外壳": "Windows デスクトップのシェル",
+        "微软专有许可": "Microsoft プロプライエタリ ライセンス",
+        "桌面端内嵌浏览器组件": "デスクトップ埋め込みブラウザー コンポーネント",
+        "命令行工具 zse（无头渲染 / 批量出图）": "コマンドライン ツール zse（ヘッドレス描画 / 一括書き出し）",
+        "浏览器端 PSD 解析": "ブラウザー内 PSD 解析",
+        "Windows 安装包脚本": "Windows インストーラー スクリプト",
+        "专有免费许可": "プロプライエタリ（フリーウェア）ライセンス",
+        "检测更新失败，请检查网络后重试": "更新の確認に失敗しました。ネットワークを確認してもう一度お試しください。",
+        "打开 release 页面": "リリースページを開く",
+        "下载 Windows 版": "Windows 版をダウンロード",
+        "下载 Android 版": "Android 版をダウンロード",
     };
 
     // 两套译文按「中文原文」合并成一张表：缺哪边就缺哪边，查不到就用中文兜底
@@ -2040,6 +2142,8 @@
 
     // ---------------- 语言选择界面 ----------------
 
+    // 语言选择界面：外观全部交给 dialog.css 的 #dialogView_lang 那一套（遮罩、居中面板、
+    // 出入动效跟其它弹窗一致），结构写在 index.html 里，这里只管填选项、开关窗和问号说明的说~
     var LANG_LABEL = {
         auto: "跟随系统",
         "zh-CN": "简体中文",
@@ -2047,21 +2151,89 @@
         ja: "日本語"
     };
 
-    // 顶栏按钮只放短标记（中文 / EN / 日）：英文全称塞进顶栏会跟「导出」挤在一起，
-    // 完整语言名留给选择面板
-    var LANG_SHORT = { "zh-CN": "中文", en: "EN", ja: "日" };
+    // 弹窗收起定时器：和关闭动效 0.3s 对齐，重复打开时先清掉，免得旧定时器把新弹窗藏了
+    var langPickerHideTimer = 0;
 
-    function langButtonText() {
-        var pref = readPref();
-        return LANG_SHORT[pref === "auto" ? lang : pref];
+    function langPickerEls() {
+        return {
+            bg: document.getElementById("dialogView_lang_backGround"),
+            box: document.getElementById("dialogView_lang"),
+            list: document.getElementById("dialogView_lang_list")
+        };
     }
 
+    // 把语言选项填进弹窗：当前语言用主题色高亮，点已经选中的语言就只关窗、不重载页面
+    function lipRenderLanguageOptions() {
+        var els = langPickerEls();
+        if (!els.list) { return; }
+        els.list.innerHTML = "";
+        var pref = readPref();
+        var options = ["auto", "zh-CN", "en", "ja"];
+        for (var i = 0; i < options.length; i++) {
+            (function (code) {
+                var row = document.createElement("button");
+                row.type = "button";
+                row.className = code === pref ? "isCurrent" : "";
+                row.setAttribute("aria-pressed", code === pref ? "true" : "false");
+                // 「跟随系统」后面挂的是检测结果，拼串走 lipT，不进词表
+                row.textContent = code === "auto"
+                    ? lipT("跟随系统") + " (" + LANG_LABEL[lang] + ")"
+                    : LANG_LABEL[code];
+                row.onclick = function () {
+                    if (code === pref) { lipHideLanguagePicker(); return; }
+                    setLang(code);
+                };
+                els.list.appendChild(row);
+            })(options[i]);
+        }
+    }
+
+    // 打开语言弹窗：先重置动画再强制回流，连续开关也能把入场动效重新播一遍
+    function lipShowLanguagePicker() {
+        var els = langPickerEls();
+        if (!els.bg || !els.box) { return; }
+        if (langPickerHideTimer) {
+            clearTimeout(langPickerHideTimer);
+            langPickerHideTimer = 0;
+        }
+        lipRenderLanguageOptions();
+        els.bg.style.display = "block";
+        els.box.style.display = "flex";
+        els.bg.style.animation = "none";
+        els.box.style.animation = "none";
+        void els.box.offsetWidth;
+        els.box.style.animation = "showDialog 0.3s forwards ease";
+        els.bg.style.animation = "showDialog_BackGround 0.3s forwards ease";
+    }
+
+    // 关闭语言弹窗：播完收起动画再隐藏，和其它弹窗保持一个节奏
+    function lipHideLanguagePicker() {
+        var els = langPickerEls();
+        if (!els.bg || !els.box) { return; }
+        if (els.box.style.display === "none" || langPickerHideTimer) { return; }
+        els.box.style.animation = "hideDialog 0.3s forwards ease";
+        els.bg.style.animation = "hideDialog_BackGround 0.3s forwards ease";
+        langPickerHideTimer = setTimeout(function () {
+            langPickerHideTimer = 0;
+            els.bg.style.display = "none";
+            els.box.style.display = "none";
+            els.bg.style.animation = "";
+            els.box.style.animation = "";
+        }, 300);
+    }
+
+    // 标题旁的圆形问号：语言自动选择的说明统一走通用弹窗，不铺在弹窗界面上
+    function lipShowLanguageHelp() {
+        if (typeof window.showDialog !== "function") { return; }
+        window.showDialog(lipT("界面语言"),
+            lipT("第一次打开会按系统语言自动选择：繁体中文用简体中文界面，其它中文用简体中文，日语用日语，其余语言回退英文。\n在这里可以随时手动改；切换语言会重新载入页面。"));
+    }
+
+    // 顶栏的语言按钮已经收进设置页了，这里只同步一下 <html lang>，让屏幕阅读器和输入法跟着走~
     function lipApplyLangToChrome() {
         try {
             document.documentElement.setAttribute("lang", lang === "ja" ? "ja" : (lang === "en" ? "en" : "zh-CN"));
         } catch (e) { }
-        var btn = document.getElementById("button_Lang");
-        if (btn) { btn.textContent = langButtonText(); }
     }
 
     // 有没保存的编辑内容时，切语言（会整页重载）先确认一下，别把人写了一半的规则弄丢
@@ -2102,80 +2274,6 @@
         location.reload();
     }
 
-    function lipShowLanguagePicker() {
-        var old = document.getElementById("lipLangPicker");
-        if (old && old.parentNode) { old.parentNode.removeChild(old); }
-
-        // 外观全部交给 style.css 的 .lipLang* 一组类，走主题变量（换结月缘紫/安可萌红会自动跟），
-        // 这里只搭结构。层级用 10060：比 dialog.css 的 10001~10014 和 style.css 的 10050 都高一层。
-        var mask = document.createElement("div");
-        mask.id = "lipLangPicker";
-
-        var box = document.createElement("div");
-        box.className = "lipLangBox";
-
-        var head = document.createElement("div");
-        head.className = "lipLangHead";
-        var title = document.createElement("span");
-        title.className = "lipLangTitle";
-        title.textContent = lipT("界面语言");
-        head.appendChild(title);
-
-        // 说明文字按项目约定收进标题旁的圆形问号按钮，不铺在界面上
-        var help = document.createElement("button");
-        help.type = "button";
-        help.className = "lipHelpButton";
-        help.textContent = "?";
-        help.title = lipT("界面语言说明");
-        help.setAttribute("aria-label", lipT("界面语言说明"));
-        help.onclick = function () {
-            if (typeof window.showDialog === "function") {
-                window.showDialog(lipT("界面语言"),
-                    lipT("第一次打开会按系统语言自动选择：繁体中文用简体中文界面，其它中文用简体中文，日语用日语，其余语言回退英文。\n在这里可以随时手动改；切换语言会重新载入页面。"));
-            }
-        };
-        head.appendChild(help);
-        box.appendChild(head);
-
-        var pref = readPref();
-        var options = ["auto", "zh-CN", "en", "ja"];
-        var picked = false;
-        for (var i = 0; i < options.length; i++) {
-            (function (code) {
-                var row = document.createElement("button");
-                row.type = "button";
-                row.className = "lipLangRow" + (pref === code ? " isCurrent" : "");
-                row.setAttribute("aria-pressed", pref === code ? "true" : "false");
-                // 「跟随系统」后面挂的是检测结果，拼串走 lipT，不进词表
-                row.textContent = code === "auto"
-                    ? lipT("跟随系统") + " (" + LANG_LABEL[lang] + ")"
-                    : LANG_LABEL[code];
-                row.onclick = function () {
-                    if (pref === code) { close(); return; }
-                    picked = true;
-                    setLang(code);
-                };
-                box.appendChild(row);
-            })(options[i]);
-        }
-
-        var cancel = document.createElement("button");
-        cancel.type = "button";
-        cancel.className = "lipLangCancel";
-        cancel.textContent = lipT("取消");
-        box.appendChild(cancel);
-
-        mask.appendChild(box);
-        (document.body || document.documentElement).appendChild(mask);
-
-        function close() {
-            if (mask.parentNode) { mask.parentNode.removeChild(mask); }
-        }
-        cancel.onclick = close;
-        mask.onclick = function (e) { if (e.target === mask) { close(); } };
-        return picked;
-    }
-
     // ---------------- 启动 ----------------
 
     function boot() {
@@ -2184,10 +2282,20 @@
         lipApplyLangToChrome();
     }
 
+    // 设置页显示当前语言用：偏好可能是 auto，也可能已经是具体语言代码~
+    function lipLanguageLabel() {
+        var pref = readPref();
+        return pref === "auto" ? lipT("跟随系统") : LANG_LABEL[pref];
+    }
+
     window.lipT = lipT;
     window.lipCurrentLang = currentLang;
+    window.lipLanguagePref = readPref;
+    window.lipLanguageLabel = lipLanguageLabel;
     window.lipSetLanguage = setLang;
     window.lipShowLanguagePicker = lipShowLanguagePicker;
+    window.lipHideLanguagePicker = lipHideLanguagePicker;
+    window.lipShowLanguageHelp = lipShowLanguageHelp;
     window.lipApplyI18n = applyAll;
     window.lipDetectedLanguage = detect;
 

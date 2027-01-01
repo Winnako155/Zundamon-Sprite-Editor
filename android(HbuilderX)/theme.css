@@ -121,48 +121,6 @@ html[data-theme="dark"] #aboutView button{
     border-left-color: rgba(255, 255, 255, 0.35);
 }
 
-/* ---- 主题下拉（跟随系统 / 浅色 / 深色），外观与其他顶栏按钮保持一致 ---- */
-#select_theme{
-    box-sizing: border-box;
-    padding: 4px 22px 4px 8px;
-    border-radius: 5px;
-    border: 1px solid var(--ui-border);
-    background-color: var(--ui-surface-2);
-    color: var(--ui-text);
-    font-family: inherit;
-    font-size: 13px;
-    line-height: 1.2;
-    max-width: 7.5rem;
-    cursor: pointer;
-    transition: transform 0.1s ease;
-    appearance: none;
-    -webkit-appearance: none;
-    /* 用两个小三角拼出下拉箭头，避免额外引一张图 */
-    background-image:
-        linear-gradient(45deg, transparent 50%, currentColor 50%),
-        linear-gradient(135deg, currentColor 50%, transparent 50%);
-    background-position:
-        calc(100% - 13px) 55%,
-        calc(100% - 8px) 55%;
-    background-size: 5px 5px, 5px 5px;
-    background-repeat: no-repeat;
-}
-html[data-theme="dark"] #select_theme{
-    background-color: var(--ui-surface-3);
-}
-@media (hover: hover){
-    #topBar #select_theme:hover{
-        transform: scale(1.05);
-    }
-}
-#topBar #select_theme:active{
-    transform: scale(0.95);
-}
-#select_theme option{
-    background-color: var(--ui-surface-2);
-    color: var(--ui-text);
-}
-
 /* ---- 切主题时不整页动画，只让底色/文字/描边有个极短的过渡，避免闪一下 ---- */
 html.theme-anim,
 html.theme-anim body,

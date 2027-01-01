@@ -628,7 +628,7 @@ function deleteExternalSpriteModel(actorKey, callback){
 //立绘管理器的实现已经搬到独立的 res/js/zse-sprite-manager.js，这里只留下结构加载与数据工具~
 
 //载入该立绘的固定结构脚本，再把 PSD 图层图片贴上去；不根据 PSD 生成或改写任何列表结构
-function openExternalSpriteWithLayers(config, record, onLoaded){
+function openExternalSpriteWithLayers(config, record, onLoaded, options){
     if(!config){ return; }
     if(!record || !record.layers || record.layers.length === 0){
         showExternalSpriteView(config.actorKey);
@@ -636,11 +636,17 @@ function openExternalSpriteWithLayers(config, record, onLoaded){
     }
     // 预览页和主界面共用结构加载流程，加载期间统一用项目加载弹窗提示当前步骤~
     var isLoadingPreview = (typeof zsePreviewMode !== "undefined" && zsePreviewMode);
-    showLoading(isLoadingPreview ? "正在加载预览…" : "正在读取立绘结构…");
-    hideDecideView();
+    // quiet 模式给「恢复全部立绘至默认值」刷新用：不弹 loading、不隐藏选择页、不重置对口型区间，
+    // 也不弹介绍界面 / 导入报告，调用方自己负责 loading 和收尾~
+    var isQuiet = !!(options && options.quiet);
+    var keepRegions = !!(options && options.keepRegions);
+    if(!isQuiet){
+        showLoading(isLoadingPreview ? "正在加载预览…" : "正在读取立绘结构…");
+        hideDecideView();
+    }
     clearAllLists();
     nowActorKey = config.actorKey;
-    if(typeof lipResetRegions === "function"){ lipResetRegions(); }
+    if(!keepRegions && typeof lipResetRegions === "function"){ lipResetRegions(); }
     //结构、actorHooks、默认选中都来自各自归档适配好的固定脚本
     var script = document.createElement("script");
     script.src = config.structureScript;
@@ -655,6 +661,10 @@ function openExternalSpriteWithLayers(config, record, onLoaded){
             window.zseApplyMutexRule(config.actorKey);
         }
         render();
+        if (isQuiet) {
+            if(typeof onLoaded === "function"){ onLoaded(true); }
+            return;
+        }
         //预览页只负责试看：不保存导入记录、不弹介绍界面~
         if (isLoadingPreview) {
             if (typeof onLoaded === "function") { onLoaded(); }
@@ -694,6 +704,10 @@ function openExternalSpriteWithLayers(config, record, onLoaded){
         }
     };
     script.onerror = function(){
+        if (isQuiet) {
+            if(typeof onLoaded === "function"){ onLoaded(false); }
+            return;
+        }
         hideLoading();
         showDialog("导入失败", config.name + "结构脚本加载失败，请检查 " + config.structureScript + " 是否存在。");
     };
@@ -823,7 +837,264 @@ function buildExternalSpriteReport(result){
     });
 })();
 
-//导入预设码：解析 → 找到对应立绘 → 切换（如需要）→ 应用图层勾选
+//========== 互斥规则分享码 ==========
+// 预设码里只放人物 id 和「列表序号.素材序号」，本机互斥规则不带在里面，
+// 要单独传给别人的话就用 ZSEMUTEX1: 开头的分享码，内容是一段 JSON 的说~
+var MUTEX_SHARE_PREFIX = "ZSEMUTEX1:";
+
+//把本机保存的规则拼成分享码：v / actorKey / source / blueprint / blueprintSource / updatedAt 都写全，缺的给空值
+function buildMutexShareCode(actorKey, rule){
+    if(!actorKey || !rule || typeof rule.source !== "string"){ return ""; }
+    var hasBlueprint = !!(rule.blueprint && typeof rule.blueprint === "object");
+    var payload = {
+        v: 1,
+        actorKey: actorKey,
+        source: rule.source,
+        blueprint: hasBlueprint ? rule.blueprint : null,
+        blueprintSource: (typeof rule.blueprintSource === "string")
+            ? rule.blueprintSource
+            : (hasBlueprint ? rule.source : ""),
+        updatedAt: Number(rule.updatedAt) || 0
+    };
+    return MUTEX_SHARE_PREFIX + JSON.stringify(payload);
+}
+
+//解析互斥规则分享码：格式不对 / 缺字段都返回 ok=false 和原因，别让坏码写进本机
+function parseMutexShareCode(raw){
+    var text = String(raw == null ? "" : raw).trim();
+    if(text.indexOf(MUTEX_SHARE_PREFIX) !== 0){
+        return { ok: false, error: "分享码要以 " + MUTEX_SHARE_PREFIX + " 开头" };
+    }
+    var jsonText = text.slice(MUTEX_SHARE_PREFIX.length).trim();
+    if(!jsonText){ return { ok: false, error: "分享码里没有内容" }; }
+    var data = null;
+    try{
+        data = JSON.parse(jsonText);
+    }
+    catch(e){
+        return { ok: false, error: "分享码里的 JSON 解析失败" };
+    }
+    if(!data || typeof data !== "object" || Object.prototype.toString.call(data) === "[object Array]"){
+        return { ok: false, error: "分享码内容格式不对" };
+    }
+    var actorKey = (typeof data.actorKey === "string") ? data.actorKey.trim() : "";
+    if(!actorKey){ return { ok: false, error: "分享码里没有人物 id" }; }
+    if(typeof data.source !== "string"){ return { ok: false, error: "分享码里缺少规则文本 source" }; }
+    var blueprint = (data.blueprint && typeof data.blueprint === "object") ? data.blueprint : null;
+    var blueprintSource = (typeof data.blueprintSource === "string")
+        ? data.blueprintSource
+        : (blueprint ? data.source : "");
+    return {
+        ok: true,
+        v: Number(data.v) || 1,
+        actorKey: actorKey,
+        source: data.source,
+        blueprint: blueprint,
+        blueprintSource: blueprintSource,
+        updatedAt: Number(data.updatedAt) || 0
+    };
+}
+
+//把互斥规则分享码导入本机：校验人物一致 → 语法检查 → 已有规则先确认覆盖 → 保存并立即生效
+// callback(true/false) 告诉调用方成没成功（失败时弹窗留着让用户改码）
+function importMutexShareCodeFromDialog(raw, meta, callback){
+    var finish = (typeof callback === "function") ? callback : function(){ };
+    var parsed = parseMutexShareCode(raw);
+    if(!parsed.ok){
+        tip("互斥规则分享码不正确：" + parsed.error, 3500, "#ff6b6b");
+        finish(false);
+        return;
+    }
+    var expectedActorKey = (meta && meta.actorKey) ? String(meta.actorKey) : "";
+    if(expectedActorKey && parsed.actorKey !== expectedActorKey){
+        tip("这个分享码属于「" + parsed.actorKey + "」，和预设码的人物「" + expectedActorKey + "」对不上", 3500, "#ff6b6b");
+        finish(false);
+        return;
+    }
+    var engine = window.zseMutexEngine;
+    if(!engine || typeof engine.check !== "function"){
+        tip("互斥逻辑模块没加载完全，暂时不能导入互斥规则", 3500, "#ff6b6b");
+        finish(false);
+        return;
+    }
+    //语法检查不通过就不让存，免得存进去一条跑不起来的规则把立绘点坏了~
+    var checked = engine.check(parsed.source);
+    if(!checked || !checked.ok){
+        var firstErr = (checked && checked.errors && checked.errors[0]) || {};
+        tip("互斥规则语法检查没通过"
+            + (firstErr.line ? "（第 " + firstErr.line + " 行）" : "")
+            + "：" + (firstErr.message || "规则有语法错误"), 4000, "#ff6b6b");
+        finish(false);
+        return;
+    }
+    var store = window.zseMutexStore;
+    if(!store || typeof store.saveRule !== "function"){
+        tip("互斥逻辑模块没加载完全，暂时不能导入互斥规则", 3500, "#ff6b6b");
+        finish(false);
+        return;
+    }
+    var saveAndApply = function(){
+        //getRule 返回 null 才是真没规则；source 为空字符串是「明确关闭互斥」，一样算本机已有规则，覆盖前也要问一声~
+        var existing = (typeof store.getRule === "function") ? store.getRule(parsed.actorKey) : null;
+        var doSave = function(){
+            var extra = null;
+            if(parsed.blueprint){
+                extra = {
+                    blueprint: parsed.blueprint,
+                    blueprintSource: parsed.blueprintSource || parsed.source
+                };
+            }
+            //先把规则写进本机（内存缓存同步更新），再立刻装上生效；
+            //这一步必须赶在预设勾选前面，不然 applyPresetPicks 末尾的中立事件会把刚选中的图层按规则清掉的说~
+            store.saveRule(parsed.actorKey, parsed.source, extra, function(ok){
+                if(!ok){ tip("互斥规则写入本机失败，重启后可能会丢失", 4000); }
+            });
+            if(window.zseMutexRuntime && typeof window.zseMutexRuntime.applyForActor === "function"){
+                window.zseMutexRuntime.applyForActor(parsed.actorKey, { refresh: true });
+            }
+            tip(String(parsed.source).trim() === ""
+                ? "已导入互斥规则：这个立绘不执行互斥"
+                : "互斥规则已导入并生效", 2400);
+            finish(true);
+        };
+        if(existing != null){
+            var actorName = (meta && meta.actorName) ? meta.actorName : parsed.actorKey;
+            var isEmptyRule = String(existing.source || "").trim() === "";
+            showConfirmView("覆盖本机互斥规则",
+                "本机已经有「" + actorName + "」的互斥规则" + (isEmptyRule ? "（现在是明确关闭互斥）" : "") + "。\n"
+                + "导入会覆盖本机现有规则（空规则也算本机已有规则），确定要覆盖吗？",
+                doSave);
+            return;
+        }
+        doSave();
+    };
+    if(typeof store.preload === "function"){ store.preload(saveAndApply); }
+    else{ saveAndApply(); }
+}
+
+//========== 预设码导入前的「本机数据」检测 ==========
+// 预设码只带人物 id 和「列表序号.素材序号」，本机的立绘调整 / 自定义 PSD / 互斥规则它一个都不带；
+// 导入前先把本机有什么摊开告诉用户，特别是立绘调整会让序号错位、还原到错误图层的说~
+function collectPresetLocalData(actorKey){
+    var adjust = false;
+    if(window.zseSpriteAdjust && typeof window.zseSpriteAdjust.hasLocalAdjust === "function"){
+        try{ adjust = !!window.zseSpriteAdjust.hasLocalAdjust(actorKey); }catch(e){ adjust = false; }
+    }
+    var rule = null;
+    if(window.zseMutexStore && typeof window.zseMutexStore.getRule === "function"){
+        try{ rule = window.zseMutexStore.getRule(actorKey); }catch(e){ rule = null; }
+    }
+    //注意：getRule 返回 null 才是没保存过；source 为空字符串表示「明确关闭互斥」，也是本机规则~
+    var hasRule = rule != null;
+    var hasRuleSource = !!(rule && typeof rule.source === "string" && rule.source.trim() !== "");
+    var custom = !!(externalSpriteConfigs[actorKey] && externalSpriteConfigs[actorKey].custom);
+    return {
+        adjust: adjust,
+        rule: rule,
+        hasRule: hasRule,
+        hasRuleSource: hasRuleSource,
+        custom: custom,
+        any: adjust || hasRule || custom
+    };
+}
+
+//等立绘调整、互斥规则两边的本机缓存都预读完再查，不然刚启动就导入会漏判；
+//正常启动早就读完了，真等久了才弹带 GIF 的 loading，别为几十毫秒闪一下~
+function whenPresetLocalDataReady(callback){
+    var remaining = 2;
+    var finished = false;
+    var loadingShown = false;
+    var loadingTimer = setTimeout(function(){
+        loadingTimer = 0;
+        if(finished){ return; }
+        loadingShown = true;
+        showLoading("正在读取本机数据…");
+    }, 120);
+    function step(){
+        if(finished){ return; }
+        remaining--;
+        if(remaining > 0){ return; }
+        finished = true;
+        if(loadingTimer){ clearTimeout(loadingTimer); loadingTimer = 0; }
+        //真弹过 loading 就一定要收回去，别让 GIF 挂在那儿挡操作~
+        if(loadingShown){ loadingShown = false; hideLoading(); }
+        callback();
+    }
+    var adjustApi = window.zseSpriteAdjust;
+    if(adjustApi && typeof adjustApi.whenReady === "function"){ adjustApi.whenReady(step); }
+    else{ step(); }
+    var store = window.zseMutexStore;
+    if(store && typeof store.preload === "function"){ store.preload(step); }
+    else{ step(); }
+}
+
+//弹本机数据选项：继续导入（主按钮最显眼）/ 导入互斥规则 / 分享我的互斥规则（仅本机有规则时）/ 取消
+//文案别堆太长，两句话讲清「检测到了什么 + 不确定就点继续导入」就够了~
+function showPresetLocalChoiceDialog(actorKey, actorName, data, onContinue){
+    var what;
+    if(data.adjust){
+        what = "本机对「" + actorName + "」的立绘做过调整";
+        if(data.custom){ what += "，还导入过自定义立绘"; }
+        if(data.hasRule){ what += data.custom ? "并存有互斥规则" : "，还存有互斥规则"; }
+    }
+    else if(data.custom){
+        what = "本机为「" + actorName + "」导入过自定义立绘";
+        if(data.hasRule){ what += "，还存有互斥规则"; }
+    }
+    else{
+        what = "本机存有「" + actorName + "」的互斥规则";
+    }
+    var content = what + (data.adjust ? "，直接还原可能错位。" : "，直接还原可能对不上。")
+        + "不确定就点继续导入。";
+    var choices = [
+        { label: "继续导入", primary: true, onPick: function(){ onContinue(); } },
+        {
+            label: "导入互斥规则",
+            onPick: function(){
+                //复用导入预设码弹窗，target=mutex；导入成功后规则先生效，再接着走 onContinue 套用预设~
+                showPresetImportView("mutex", {
+                    actorKey: actorKey,
+                    actorName: actorName,
+                    mode: "import",
+                    onImported: function(){ onContinue(); }
+                });
+            }
+        }
+    ];
+    if(data.hasRule){
+        choices.push({
+            label: "分享我的互斥规则",
+            onPick: function(){
+                var code = buildMutexShareCode(actorKey, data.rule);
+                showPresetImportView("mutex", {
+                    actorKey: actorKey,
+                    actorName: actorName,
+                    mode: "export",
+                    code: code,
+                    onClosed: function(){
+                        //分享弹窗关掉后回到刚才的选择，用户再决定继续导入还是取消~
+                        showPresetLocalChoiceDialog(actorKey, actorName, data, onContinue);
+                    }
+                });
+            }
+        });
+    }
+    showChoiceDialog("要导入互斥规则吗？", content, choices, null);
+}
+
+//预设码导入统一入口：先检测本机数据，没有就直接继续，命中就先弹选项，用户选完再继续
+function runPresetLocalGuard(actorKey, actorName, onContinue){
+    whenPresetLocalDataReady(function(){
+        var data = collectPresetLocalData(actorKey);
+        if(!data.any){
+            onContinue();
+            return;
+        }
+        showPresetLocalChoiceDialog(actorKey, actorName || actorKey, data, onContinue);
+    });
+}
+
+//导入预设码：解析 → 找到对应立绘 → 检测本机数据 → 切换（如需要）→ 应用图层勾选
 function importPresetFromDecideView(){
     var input = document.getElementById("input_decidePreset");
     var raw = input ? input.value : "";
@@ -870,14 +1141,18 @@ function importPresetFromDecideView(){
             tip("已导入预设");
         });
     };
-    //切换到别的立绘会重置区间，已经裁切出多个区间时先让用户确认
-    if(nowActorKey !== parsed.actorKey && typeof lipState !== "undefined" && lipState.regions && lipState.regions.length > 1){
-        showConfirmView("导入预设",
-            "导入会切换到「" + actor.name + "」并重置已有区间（当前 " + lipState.regions.length + " 个）。\n确定要导入吗？",
-            applyPreset);
-        return;
-    }
-    applyPreset();
+    var confirmThenApply = function(){
+        //切换到别的立绘会重置区间，已经裁切出多个区间时先让用户确认
+        if(nowActorKey !== parsed.actorKey && typeof lipState !== "undefined" && lipState.regions && lipState.regions.length > 1){
+            showConfirmView("导入预设",
+                "导入会切换到「" + actor.name + "」并重置已有区间（当前 " + lipState.regions.length + " 个）。\n确定要导入吗？",
+                applyPreset);
+            return;
+        }
+        applyPreset();
+    };
+    //解析成功、人物也找到之后，applyPreset 执行之前先查本机数据~
+    runPresetLocalGuard(parsed.actorKey, actor.name, confirmThenApply);
 }
 
 //真正执行切换：加载新立绘的 js，并清掉旧片段的绘制状态
@@ -953,6 +1228,75 @@ function switchActor(name,jsPath,actorKey,onLoaded){
     document.body.appendChild(script);
     button_nowActor.innerHTML = (window.lipT ? lipT("当前立绘:") : "当前立绘:") + name;
 }
+
+// 设置页「恢复全部立绘至默认值」后悄悄重载当前立绘：
+// 不弹介绍界面、不隐藏选择页、不重置对口型区间，只按清空后的默认结构重建列表并重新生效内置互斥规则~
+// onDone(true/false)：没有正在显示的立绘时也算完成，不用刷新~
+function reloadCurrentActorQuietly(onDone){
+    var done = (typeof onDone === "function") ? onDone : function(){ };
+    var actorKey = (typeof nowActorKey === "string") ? nowActorKey : "";
+    if(!actorKey || typeof allRowLists === "undefined" || !allRowLists || !allRowLists.length){
+        done(true);
+        return;
+    }
+    var cfg = externalSpriteConfigs[actorKey];
+    if(cfg){
+        var startWithRecord = function(record){
+            if(!record || !record.layers || record.layers.length === 0){ done(false); return; }
+            externalSpriteModels[actorKey] = record;
+            // 外部 / 自定义立绘走原来的加载入口（自定义立绘还要靠它把图层记录递给结构脚本），
+            // 传 quiet 选项跳过 loading、介绍界面和记录重复保存~
+            if(typeof window.openExternalSpriteWithLayers === "function"){
+                window.openExternalSpriteWithLayers(cfg, record, function(ok){
+                    done(ok !== false);
+                }, { quiet: true, keepRegions: true });
+            }
+            else{
+                done(false);
+            }
+        };
+        var cached = externalSpriteModels[actorKey];
+        if(cached && cached.layers && cached.layers.length){
+            startWithRecord(cached);
+        }
+        else{
+            loadExternalSpriteModel(actorKey, function(model){ startWithRecord(model); });
+        }
+        return;
+    }
+    var info = decideViewActorByKey[actorKey];
+    if(!info || !info.jsPath){ done(false); return; }
+    // 内置立绘重新跑一遍它自己的脚本，把分组和图层恢复成刚加载时的样子；
+    // 先压下脚本里的 showDialog("提示", readMe)，避免刷新时再弹一次介绍~
+    actorIntroSuppressDialog = true;
+    clearAllLists();
+    var script = document.createElement("script");
+    script.src = info.jsPath;
+    script.onload = function(){
+        actorIntroSuppressDialog = false;
+        try{
+            if(typeof window.zseApplyLocalSpriteAdjust === "function"){
+                window.zseApplyLocalSpriteAdjust(actorKey);
+            }
+            if(typeof window.zseApplyMutexRule === "function"){
+                window.zseApplyMutexRule(actorKey);
+            }
+            if(typeof syncAllRowListStyles === "function"){ syncAllRowListStyles(); }
+            if(typeof render === "function"){ render(); }
+            done(true);
+        }
+        catch(e){
+            console.error(e);
+            done(false);
+        }
+    };
+    script.onerror = function(){
+        actorIntroSuppressDialog = false;
+        done(false);
+    };
+    document.body.appendChild(script);
+}
+window.zseReloadCurrentActorQuietly = reloadCurrentActorQuietly;
 
 //按当前已加载的人物打开介绍界面：同一个立绘导入预设时用，截图同样等预设画完
 function showCurrentActorIntro(){

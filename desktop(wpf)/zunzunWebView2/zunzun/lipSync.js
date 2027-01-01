@@ -118,30 +118,96 @@ function lipSetExportStatus(text) {
     var el = document.getElementById("text_lipExportStatus");
     if (el) { el.innerHTML = lipTd(text); }
 }
-// 保存进度条：导出 MP4/GIF 期间显示，完成或失败后隐藏
-function lipShowSaveProgress() {
-    var box = document.getElementById("lipSaveProgress");
+
+// ============================================================
+// 导出/保存进度面板：当前进度（这一小步）+ 整体进度（整次导出） + 右侧 loading 动图
+// 生成阶段（编码 / 录制 / GIF）统一占整体进度前 80%，保存阶段占后 20%；
+// 权重只在这里算，各条流程只管报自己当前阶段的进度，省得散落一地算糊涂了捏~
+// ============================================================
+var LIP_EXPORT_GEN_SPAN = 80; // 生成阶段在整体进度里占的百分比
+var lipExportProgressStage = "";
+var lipExportProgressHideTimer = 0;
+
+function lipClampPct(pct) {
+    var v = Number(pct);
+    if (!isFinite(v)) { v = 0; }
+    return Math.max(0, Math.min(100, v));
+}
+function lipPaintProgressBar(barId, pct, pctId) {
+    var bar = document.getElementById(barId);
+    if (!bar) { return; }
+    var v = lipClampPct(pct);
+    var round = Math.round(v);
+    bar.style.width = v + "%";
+    var track = bar.parentNode;
+    if (track && track.setAttribute) {
+        track.setAttribute("aria-valuenow", String(round));
+    }
+    // 进度条右边的百分比文字跟着实时更新
+    var pctEl = pctId ? document.getElementById(pctId) : null;
+    if (pctEl) { pctEl.textContent = round + "%"; }
+}
+// 显示进度面板并复位到起点；stageText 是进度条下面那行「XXXX中」
+function lipShowExportProgress(stageText) {
+    var box = document.getElementById("lipExportProgress");
     if (!box) { return; }
-    box.style.display = "flex";
-    lipSetSaveProgress(0);
-    // 内容区高度有限，滚动到底部确保进度条可见
-    if (box.parentNode && box.parentNode.scrollHeight > box.parentNode.clientHeight) {
-        box.parentNode.scrollTop = box.parentNode.scrollHeight;
+    if (lipExportProgressHideTimer) {
+        clearTimeout(lipExportProgressHideTimer);
+        lipExportProgressHideTimer = 0;
+    }
+    box.classList.add("lipExportProgressOpen");
+    box.setAttribute("aria-hidden", "false");
+    lipSetExportStatus(""); // 新一次导出先把上次的完成/报错文字收掉
+    lipExportProgressStage = "";
+    lipSetExportProgress(stageText || "准备中", 0, 0);
+}
+// 更新进度：curPct 是当前阶段自己的进度，allPct 是整次导出的进度
+function lipSetExportProgress(stageText, curPct, allPct) {
+    if (stageText) {
+        lipExportProgressStage = stageText;
+        var stageEl = document.getElementById("text_lipExportStage");
+        if (stageEl) { stageEl.textContent = lipTd(stageText); }
+    }
+    lipPaintProgressBar("lipExportProgressCurBar", curPct, "text_lipExportCurPct");
+    lipPaintProgressBar("lipExportProgressAllBar", allPct, "text_lipExportAllPct");
+}
+// 生成阶段：当前阶段进度自动折算到整体进度的前 80%
+function lipSetExportGenProgress(stageText, stagePct) {
+    var v = lipClampPct(stagePct);
+    lipSetExportProgress(stageText, v, v * LIP_EXPORT_GEN_SPAN / 100);
+}
+// 保存阶段统一走这两个：整体进度固定接在生成阶段后面的 80%~100%
+function lipShowSaveProgress(stageText) {
+    lipShowExportProgress(stageText || "保存中");
+}
+function lipSetSaveProgress(pct, stageText) {
+    var v = lipClampPct(pct);
+    var base = LIP_EXPORT_GEN_SPAN;
+    lipSetExportProgress(stageText || lipExportProgressStage || "保存中",
+        v, base + v * (100 - base) / 100);
+}
+function lipHideExportProgress() {
+    if (lipExportProgressHideTimer) {
+        clearTimeout(lipExportProgressHideTimer);
+        lipExportProgressHideTimer = 0;
+    }
+    var box = document.getElementById("lipExportProgress");
+    if (box) {
+        box.classList.remove("lipExportProgressOpen");
+        box.setAttribute("aria-hidden", "true");
     }
 }
-function lipSetSaveProgress(pct) {
-    var bar = document.getElementById("lipSaveProgressBar");
-    var label = document.getElementById("text_lipSaveProgressPct");
-    var v = Number(pct);
-    if (isNaN(v)) { v = 0; }
-    v = Math.max(0, Math.min(100, v));
-    if (bar) { bar.style.width = v + "%"; }
-    if (label) { label.innerText = Math.round(v) + "%"; }
-}
+// 兼容旧名字：保存结束收起进度面板
 function lipHideSaveProgress() {
-    var box = document.getElementById("lipSaveProgress");
-    if (box) { box.style.display = "none"; }
-    lipSetSaveProgress(0);
+    lipHideExportProgress();
+}
+// 完成后晚一点再收面板：让进度条走到头给人看一眼，又不会一直杵在那里
+function lipHideExportProgressLater(ms) {
+    if (lipExportProgressHideTimer) { clearTimeout(lipExportProgressHideTimer); }
+    lipExportProgressHideTimer = setTimeout(function () {
+        lipExportProgressHideTimer = 0;
+        lipHideExportProgress();
+    }, ms);
 }
 function lipSafeFileName() {
     // 立绘名字里可能有空格/符号，简单清理一下再拼文件名
@@ -184,20 +250,6 @@ function lipEnterMode() {
         lipSetStatus("已就绪：" + lipState.duration.toFixed(1) + " 秒");
     }
     lipDrawPreviewNow(true);
-}
-
-// 进入对口型模式的手机端迁移提示：只有 HTML5+ / plus 环境才弹，桌面端直接执行 onClose
-// 与原有的“测试功能”提示串行播放，由 switchMode 统一编排
-function lipShowMigrationNotice(onClose) {
-    var next = (typeof onClose === "function") ? onClose : null;
-    if (typeof plus === "undefined") {
-        if (next) { next(); }
-        return;
-    }
-    showDialog("提示",
-        "手机端正在迁移 Capacitor，暂时继续使用导出速度较慢的旧方案。\n"
-        + "有条件的可以在电脑端体验，导出会快很多。",
-        next);
 }
 
 // 嘴部集合的提示：每次启动后第一次点击「嘴巴」集合时弹一次，本次运行内不再弹
@@ -1657,34 +1709,52 @@ function lipShowRegionPresetImport() {
 }
 
 // 导入到当前选中区间：先套用勾选，再按当前素材抓取快照，覆盖该区间的样式
-function lipImportRegionPreset(code) {
+// 改成回调式：导入前要先查本机数据（命中会弹选项 / 互斥规则弹窗），结果用 onDone(ok) 告诉调用方去关弹窗~
+function lipImportRegionPreset(code, onDone) {
+    var finish = (typeof onDone === "function") ? onDone : function () { };
     var parsed = parsePresetCode(code);
     if (!parsed) {
         tip("预设码格式不正确", 3000, "#ff6b6b");
-        return false;
+        finish(false);
+        return;
     }
     if (parsed.actorKey !== nowActorKey) {
         tip("这个预设码属于「" + parsed.actorKey + "」，请先切换到同一立绘", 3000, "#ff6b6b");
-        return false;
+        finish(false);
+        return;
     }
     var region = lipFindRegionById(lipState.selectedRegionId);
     if (!region) {
         tip("请先选中一个区间", 2000, "#ff6b6b");
-        return false;
+        finish(false);
+        return;
     }
-    //对口型模式导入舍弃嘴部，嘴由音频驱动，不能被预设覆盖
-    var applied = applyPresetPicks(parsed.picks, true, true); // 不触发 render，避免自动保存抢先覆盖
-    if (!applied) {
-        tip("预设码里没有可用的图层", 3000, "#ff6b6b");
-        return false;
-    }
-    lipRefreshStatic();          // 让静态绘制指令与面板勾选一致
-    lipSaveCurrentRegion();      // 抓取快照写回当前区间
-    lipState.selectionSig = lipSelectionSignature();
-    lipRenderRegions();
-    lipDrawPreviewNow(true);
-    tip("已导入区间预设");
-    return true;
+    var applyRegionPreset = function () {
+        // 等本机数据预读 / 弹窗的这段时间里区间可能被删掉，回来再确认一次~
+        if (!lipFindRegionById(lipState.selectedRegionId)) {
+            tip("请先选中一个区间", 2000, "#ff6b6b");
+            finish(false);
+            return;
+        }
+        //对口型模式导入舍弃嘴部，嘴由音频驱动，不能被预设覆盖
+        var applied = applyPresetPicks(parsed.picks, true, true); // 不触发 render，避免自动保存抢先覆盖
+        if (!applied) {
+            tip("预设码里没有可用的图层", 3000, "#ff6b6b");
+            finish(false);
+            return;
+        }
+        lipRefreshStatic();          // 让静态绘制指令与面板勾选一致
+        lipSaveCurrentRegion();      // 抓取快照写回当前区间
+        lipState.selectionSig = lipSelectionSignature();
+        lipRenderRegions();
+        lipDrawPreviewNow(true);
+        tip("已导入区间预设");
+        finish(true);
+    };
+    var actorInfo = (typeof decideViewActorByKey !== "undefined" && decideViewActorByKey[parsed.actorKey]) || {};
+    var actorName = actorInfo.name || nowActor || parsed.actorKey;
+    // 本机调整 / 自定义立绘 / 互斥规则都不在预设码里，导入前先提醒；跳过嘴部的逻辑保持不变~
+    runPresetLocalGuard(parsed.actorKey, actorName, applyRegionPreset);
 }
 
 
@@ -2174,7 +2244,7 @@ function lipStartLoop() {
                 lipDrawExportFrame(t);
                 lipState.exportLastDrawAt = now;
             }
-            lipSetExportStatus("正在录制... " + t.toFixed(1) + " / " + lipState.duration.toFixed(1) + " 秒");
+            lipSetExportGenProgress("录制中", lipState.duration > 0 ? t / lipState.duration * 100 : 0);
         }
         lipUpdateProgress(t);
         lipState.rafId = requestAnimationFrame(step);
@@ -2270,10 +2340,9 @@ function lipDrawExportFrame(t) {
 
 // 下载 Blob：浏览器直接触发下载；HBuilder 打包环境额外写一份到 _downloads
 function lipDownloadBlob(blob, filename, onDone, onFail) {
-    // 桌面浏览器下载拿不到真实写入进度，这里按“开始下载 → 下载已开始”两段推进
-    lipShowSaveProgress();
+    // 桌面浏览器下载拿不到真实写入进度，保存阶段先推到 20%，点下下载再补满
+    lipShowSaveProgress("保存中");
     lipSetSaveProgress(20);
-    lipSetExportStatus("正在准备下载：" + filename);
     var url = URL.createObjectURL(blob);
     var a = document.createElement("a");
     a.href = url;
@@ -2282,7 +2351,7 @@ function lipDownloadBlob(blob, filename, onDone, onFail) {
     a.click();
     lipSetSaveProgress(100);
     lipSetExportStatus("下载已开始：" + filename);
-    setTimeout(lipHideSaveProgress, 800);
+    lipHideExportProgressLater(800);
     setTimeout(function () {
         URL.revokeObjectURL(url);
         a.remove();
@@ -2478,7 +2547,7 @@ function lipShowExportView() {
     var box = document.getElementById("dialogView_export");
     var bg = document.getElementById("dialogView_export_backGround");
     if (!box || !bg) { return; }
-    lipHideSaveProgress(); // 每次打开导出面板都先复位进度条
+    lipHideExportProgress(); // 每次打开导出面板都先收起上次留下的进度条
     var isLip = nowMode === "lip";
     // 口型模式显示 GIF/MP4 选项；其它模式显示文件名 + 预设码
     var lipOptions = document.getElementById("exportLipOptions");
@@ -2537,7 +2606,7 @@ function lipHideExportView() {
     var box = document.getElementById("dialogView_export");
     var bg = document.getElementById("dialogView_export_backGround");
     if (!box || !bg) { return; }
-    lipHideSaveProgress(); // 关闭面板时一并隐藏进度条
+    lipHideExportProgress(); // 关闭面板时一并收起进度条
     if (box.style.display !== "flex") { return; } // 本来就没打开，不重复播放关闭动画
     box.style.animation = "hideDialog 0.3s forwards ease";
     bg.style.animation = "hideDialog_BackGround 0.3s forwards ease";
@@ -2777,7 +2846,7 @@ function lipExportGif() {
     if (!lipState.envelope) { tip("请先选择一段音频"); return; }
     if (!lipState.staticReady || !lipRegionsReady()) {
         // 图层 / 区间快照图片还没加载完，稍等一下再开始，避免导出缺图层
-        lipSetExportStatus("正在准备图层...");
+        lipShowExportProgress("准备图层中");
         setTimeout(lipExportGif, 200);
         return;
     }
@@ -2787,7 +2856,7 @@ function lipExportGif() {
     var width = Math.min(480, Number(document.getElementById("input_lipExportSize").value) || 360);
     var height = Math.max(2, Math.round(width * canvasSizeY / canvasSizeX));
     lipState.exporting = true;
-    lipSetExportStatus("准备导出 GIF...");
+    lipShowExportProgress("GIF 生成中");
 
     // 导出前先暂停，避免和预览抢时间
     lipPause();
@@ -2894,13 +2963,14 @@ function lipExportGif() {
             frameParts = buildFrame(t, lipGifFrameDelayCs(frame, fps));
         } catch (e) {
             console.error("GIF 编码失败", e);
+            lipHideExportProgress();
             lipSetExportStatus("GIF 编码失败");
             lipState.exporting = false;
             return;
         }
         for (var i = 0; i < frameParts.length; i++) { parts.push(frameParts[i]); }
         frame++;
-        lipSetExportStatus("正在生成 GIF... " + Math.round(frame / total * 100) + "%");
+        lipSetExportGenProgress("GIF 生成中", frame / total * 100);
         // 每两帧让出一次主线程
         if (frame % 2 === 0) { lipYield().then(nextFrame); }
         else { setTimeout(nextFrame, 0); }
@@ -2947,7 +3017,7 @@ function lipExportMp4(force) {
     var want = force === "record" || force === "offline" ? force : "";
     if (!lipState.staticReady || !lipRegionsReady()) {
         // 图层 / 区间快照图片还没加载完，稍等一下再开始，避免导出缺图层
-        lipSetExportStatus("正在准备图层...");
+        lipShowExportProgress("准备图层中");
         setTimeout(function () { lipExportMp4(want || undefined); }, 200);
         return;
     }
@@ -2956,7 +3026,11 @@ function lipExportMp4(force) {
         lipExportMp4Offline(want === "offline");
         return;
     }
-    if (want === "offline") { tip("当前环境没有 WebCodecs，无法离线编码"); return; }
+    if (want === "offline") {
+        lipHideExportProgress();
+        tip("当前环境没有 WebCodecs，无法离线编码");
+        return;
+    }
     lipExportMp4ByRecording();
 }
 
@@ -2985,12 +3059,13 @@ function lipExportMp4Offline(onlyOffline) {
     lipPause();
     lipState.exporting = true;
     lipState.cancelRecording = false;
-    lipSetExportStatus("正在准备离线编码...");
+    lipShowExportProgress("准备中");
 
     window.lipMp4Probe(opt).then(function (cap) {
         if (!cap.video || !cap.audio) {
             lipState.exporting = false;
             if (onlyOffline) {
+                lipHideExportProgress();
                 lipSetExportStatus("离线编码不可用：" + (cap.reason || ""));
                 tip("离线编码不可用：" + (cap.reason || ""), 5000);
                 return null;
@@ -3006,25 +3081,42 @@ function lipExportMp4Offline(onlyOffline) {
             bg: opt.bg,
             codec: cap.codec,
             shouldCancel: function () { return !!lipState.cancelRecording; },
-            onProgress: function (pct, text) {
-                lipSetExportStatus((text || "离线编码") + " " + Math.round(pct * 100) + "%");
+            onProgress: function (pct, text, stagePct) {
+                // lipMp4 的 pct 是编码全程进度（渲染 0~85% / 音频 85~95% / 封装 95~100%），
+                // stagePct 是当前这一小步的进度；老版本没传第三参时从文案里抠百分比兜底
+                var stage = "离线编码中";
+                var cur = 0;
+                var label = String(text || "");
+                if (label.indexOf("离线渲染") === 0) { stage = "离线渲染中"; }
+                else if (label.indexOf("音频编码") === 0) { stage = "音频编码中"; }
+                else if (label.indexOf("封装") >= 0) { stage = "封装中"; }
+                else if (label.indexOf("MP4 已生成") === 0) { stage = "封装中"; }
+                if (typeof stagePct === "number") {
+                    cur = stagePct * 100;
+                }
+                else {
+                    var m = /(\d+)%/.exec(label);
+                    if (m) { cur = Number(m[1]); }
+                    else if (stage === "封装中") { cur = 100; }
+                }
+                lipSetExportProgress(stage, cur, lipClampPct(pct * 100) * LIP_EXPORT_GEN_SPAN / 100);
             }
         }).then(function (res) {
             lipState.exporting = false;
             if (lipState.cancelRecording) {
                 lipState.cancelRecording = false;
+                lipHideExportProgress();
                 lipSetExportStatus("");
                 return;
             }
             var secs = (res.ms / 1000).toFixed(1);
-            var speed = res.ms > 0 ? (lipState.duration / (res.ms / 1000)).toFixed(1) : "-";
-            lipSetExportStatus("MP4 已生成（" + res.frames + " 帧，用时 " + secs + " 秒，约 " + speed
-                + "× 实时 / " + res.width + "x" + res.height + "），正在保存...");
+            // 视频已经编好了，后面保存阶段接着用同一块进度面板走完
             var okText = "MP4 导出完成（" + res.frames + " 帧 / " + secs + " 秒 / " + res.width + "x" + res.height + "）";
             lipDownloadBlob(res.blob, lipSafeFileName() + "_蓝底对口型.mp4", function () {
                 lipSetExportStatus(okText);
                 tip("MP4 导出完成");
             }, function (msg) {
+                lipHideExportProgress();
                 lipSetExportStatus("视频保存失败：" + msg);
             });
         });
@@ -3033,16 +3125,18 @@ function lipExportMp4Offline(onlyOffline) {
         // 用户自己中途退出（离开模式 / 关面板）不算失败，别又给他开一次录制
         if (lipState.cancelRecording) {
             lipState.cancelRecording = false;
+            lipHideExportProgress();
             lipSetExportStatus("");
             return;
         }
         console.error("离线编码失败", err);
         if (onlyOffline) {
+            lipHideExportProgress();
             lipSetExportStatus("离线编码失败：" + ((err && err.message) || err));
             tip("离线编码失败：" + ((err && err.message) || err), 5000);
             return;
         }
-        lipSetExportStatus("离线编码失败，改用实时录制...");
+        // 退回实时录制前不额外弹文字进度，录制流程自己会把进度面板复位
         tip("离线编码失败，改用实时录制");
         setTimeout(lipExportMp4ByRecording, 60);
     });
@@ -3053,11 +3147,12 @@ function lipExportMp4ByRecording() {
     if (lipState.exporting) { tip("正在导出中，请稍等"); return; }
     if (!lipState.envelope) { tip("请先选择一段音频"); return; }
     if (!lipState.staticReady || !lipRegionsReady()) {
-        lipSetExportStatus("正在准备图层...");
+        lipShowExportProgress("准备图层中");
         setTimeout(lipExportMp4ByRecording, 200);
         return;
     }
     if (typeof MediaRecorder === "undefined" || !HTMLCanvasElement.prototype.captureStream) {
+        lipHideExportProgress();
         tip("当前环境不支持视频录制");
         return;
     }
@@ -3085,6 +3180,7 @@ function lipExportMp4ByRecording() {
     try {
         stream = cv.captureStream(fps);
     } catch (e) {
+        lipHideExportProgress();
         tip("无法录制画布：" + (e.message || e));
         lipState.exporting = false;
         return;
@@ -3110,6 +3206,7 @@ function lipExportMp4ByRecording() {
     // 不能让它悄悄回落到默认容器，造成「要 webm 给 mp4」
     if (window.__zseForceMime && !mime) {
         lipState.exporting = false;
+        lipHideExportProgress();
         lipSetExportStatus("当前内核不支持 " + window.__zseForceMime + " 录制");
         tip("当前内核不支持 " + window.__zseForceMime + " 录制，请换 --format 或换内核", 5000);
         return;
@@ -3120,6 +3217,7 @@ function lipExportMp4ByRecording() {
         if (mime) { recOpts.mimeType = mime; }
         rec = new MediaRecorder(stream, recOpts);
     } catch (e) {
+        lipHideExportProgress();
         tip("创建录制器失败：" + (e.message || e));
         lipState.exporting = false;
         return;
@@ -3132,7 +3230,7 @@ function lipExportMp4ByRecording() {
     var stopped = new Promise(function (resolve) { rec.onstop = resolve; });
     lipState.recorder = rec;
 
-    lipSetExportStatus("开始录制，请等待音频播放完...");
+    lipShowExportProgress("录制中");
     lipState.recording = true;
     lipState.exportFps = fps;
     lipState.exportLastDrawAt = 0;
@@ -3196,9 +3294,10 @@ function lipExportMp4ByRecording() {
         lipState.exporting = false;
         lipState.exportCanvas = null;
         lipState.exportCtx = null;
-        lipSetExportStatus("");
         if (lipState.cancelRecording) {
             lipState.cancelRecording = false;
+            lipHideExportProgress();
+            lipSetExportStatus("");
             return; // 中途离开模式，丢弃本次录制
         }
         var blob = new Blob(chunks, { type: (rec.mimeType || mime || "video/webm").split(";")[0] });
@@ -3217,6 +3316,7 @@ function lipExportMp4ByRecording() {
         console.error("录制失败", err);
         lipState.recording = false;
         lipState.exporting = false;
+        lipHideExportProgress();
         lipSetExportStatus("录制失败");
         tip("录制失败：" + (err && err.message ? err.message : err));
     });
@@ -3524,13 +3624,16 @@ var lipHelpTexts = {
     },
     preset: {
         title: "立绘预设码",
-        content: "预设码记录人物 id 和各个图层的序号，可以直接复制分享。\n在选立绘界面粘贴后点「导入」，会切换到对应立绘并还原图层。\n对口型模式下嘴部由音频驱动，导入时会忽略预设里的嘴部。"
+        content: "预设码只包含人物 id 和「列表序号.素材序号」，不包含立绘调整、自定义 PSD 和互斥规则。\n在选立绘界面粘贴后点「导入」，会切换到对应立绘并还原图层。\n如果本机存过这个人物的立绘调整、自定义立绘或互斥规则，导入前会先弹选项：继续导入、先导入互斥规则，或把本机互斥规则导出成分享码。\n本机立绘调整会让分组和图层顺序变化、序号错位，可能还原到错误图层，导入前请留意。\n互斥规则不跟着预设码走，要用 ZSEMUTEX1: 开头的分享码单独传递。\n对口型模式下嘴部由音频驱动，导入时会忽略预设里的嘴部。"
     },
     exportPreset: {
         title: "导出与预设码",
         // 说明文字按平台取值：手机端讲桥接写盘的代价，桌面端讲 GIF / MP4 本身的代价
         content: function () {
-            var common = "立绘 / 表情包模式：填写文件名后导出 PNG，下方的预设码可以复制分享。\n";
+            var common = "立绘 / 表情包模式：填写文件名后导出 PNG，下方的预设码可以复制分享。\n"
+                + "预设码只包含人物 id 和「列表序号.素材序号」，不含立绘调整、自定义 PSD 和互斥规则；"
+                + "要分享互斥规则的话，在导入预设码的提醒里选「分享我的互斥规则」，把 ZSEMUTEX1: 分享码发给对方。\n"
+                + "对方本机有立绘调整时序号会错位，导入前会弹提醒和选项。\n";
             if (typeof plus === "undefined") {
                 return common
                     + "朗读对口型的透明 GIF 体积大、编码慢，通常不推荐。\n"
@@ -3538,14 +3641,13 @@ var lipHelpTexts = {
                     + "桌面端一般比实时录制快，具体倍数看 CPU，建议先用一小段音频试速度。";
             }
             return common
-            return common
                 + "朗读对口型的 MP4 在页面内逐帧离线编码，不用等音频播完；保存分成分段直写，进度条会动。\n"
                 + "耗时主要看这台机器的 CPU 和存储速度，内存小的老机型可能反而比实时录制更慢，建议先用一小段音频试试。";
         }
     },
     presetRegion: {
         title: "区间预设码",
-        content: "复制当前区间的预设码，或粘贴别人的区间预设码导入。\n预设码会记录图层和嘴部序号；对口型模式导入时嘴部仍跟随音频，不会被覆盖。"
+        content: "复制当前区间的预设码，或粘贴别人的区间预设码导入。\n区间预设码同样只包含人物 id、图层序号和嘴部序号，不包含立绘调整、自定义 PSD 和互斥规则；本机立绘调整会让序号错位，导入前会先提醒，并可先导入互斥规则。\n互斥规则用 ZSEMUTEX1: 开头的分享码单独传递，导入时会校验人物一致并检查语法；对口型模式导入时嘴部仍跟随音频，不会被覆盖。"
     }
 };
 function lipShowHelp(key) {

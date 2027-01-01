@@ -104,6 +104,38 @@
         });
     }
 
+    // 清空全部本机立绘调整：设置页「恢复全部立绘至默认值」用~
+    // 先等预读结束再清内存缓存，最后删掉 IndexedDB 里的 __zseSpriteAdjustments 键，
+    // 免得预读的旧结果回来又把刚清掉的调整塞回内存里
+    function clearAllAdjustments(callback) {
+        var done = (typeof callback === "function") ? callback : function () { };
+        preloadAdjustMap(function () {
+            adjustCache = {};
+            if (typeof openExternalSpriteDB !== "function") { done(true); return; }
+            openExternalSpriteDB(function (db) {
+                // 当前环境没有 IndexedDB 时本来就没存过东西，按清空成功处理~
+                if (!db) { done(true); return; }
+                var called = false;
+                function finish(ok) {
+                    if (called) { return; }
+                    called = true;
+                    done(ok);
+                }
+                var timer = setTimeout(function () { finish(false); }, 15000);
+                try {
+                    var tx = db.transaction(externalSpriteStoreName, "readwrite");
+                    tx.objectStore(externalSpriteStoreName).delete(ADJUST_KEY);
+                    tx.oncomplete = function () { clearTimeout(timer); finish(true); };
+                    tx.onerror = function () { clearTimeout(timer); finish(false); };
+                    tx.onabort = function () { clearTimeout(timer); finish(false); };
+                } catch (e) {
+                    clearTimeout(timer);
+                    finish(false);
+                }
+            });
+        });
+    }
+
     // ---------- 给 rowList_init 建出来的列表和图层项打上稳定标记 ----------
     // 内置立绘的调整靠这些标记把“保存的配置”对回运行时真正的 DOM 项，
     // 这样重复套用、移动 item、新建分组都不会对错位~
@@ -3748,7 +3780,14 @@
         hasLocalAdjust: function (actorKey) {
             return !!(adjustCache && adjustCache[actorKey]);
         },
+        // 本机调整是启动后异步预读的，导入预设码前要等它读完再查 hasLocalAdjust，
+        // 不然刚打开软件就导入会漏判的说~（反正就是给外面一个等预读完的入口）
+        whenReady: function (callback) {
+            preloadAdjustMap(typeof callback === "function" ? callback : function () { });
+        },
         // 切换语言要整页重载，靠这个先问一句「还有没保存的修改」
-        hasUnsavedChanges: hasUnsavedChanges
+        hasUnsavedChanges: hasUnsavedChanges,
+        // 设置页恢复全部立绘默认值用：清掉本机所有立绘调整
+        clearAll: clearAllAdjustments
     };
 })();

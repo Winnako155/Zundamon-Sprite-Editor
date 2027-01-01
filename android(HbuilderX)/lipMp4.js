@@ -674,7 +674,7 @@
      *   width / height / fps / bg        画面参数（bg 为 null 时透明底，MP4 不支持，会填黑）
      *   bitrate                          视频码率，缺省按 宽×高×fps×0.1
      *   audio                            false 时只出画面（CLI 再拿 ffmpeg 封音频）
-     *   onProgress(pct, text)            0~1 进度回调
+     *   onProgress(pct, text, stagePct)   0~1 总进度 / 阶段文案 / 当前阶段自己的 0~1 进度
      *   shouldCancel()                   返回 true 时中止
      */
     async function lipMp4EncodeOffline(opts) {
@@ -773,7 +773,8 @@
             if (encoder.encodeQueueSize > 8) { await yieldFrame(); }
             else if (i % 12 === 0) { await yieldFrame(); }
             if (i % Math.max(1, Math.round(total / 50)) === 0) {
-                report(0.85 * (i / total), '离线渲染 ' + Math.round(i / total * 100) + '%');
+                // 第三参是当前阶段自己的进度（0~1），界面进度条拿它画「当前进度」
+                report(0.85 * (i / total), '离线渲染 ' + Math.round(i / total * 100) + '%', i / total);
             }
         }
         if (cancelled()) {
@@ -788,7 +789,7 @@
             throw new Error('编码器没有返回 avcC 参数，无法封装 MP4（换一台设备或改用录制模式）');
         }
 
-        report(0.85, '视频编码完成，正在封装...');
+        report(0.85, '视频编码完成，正在封装...', 1);
 
         // 4. 时间基换算：视频用 90000，音频用采样率
         var videoTimescale = 90000;
@@ -812,7 +813,7 @@
         if (o.audio !== false && lipState.audioBuffer && !cancelled()) {
             try {
                 audioSpec = await encodeAudioTrack(lipState.audioBuffer, function (pct) {
-                    report(0.85 + 0.1 * pct, '音频编码 ' + Math.round(pct * 100) + '%');
+                    report(0.85 + 0.1 * pct, '音频编码 ' + Math.round(pct * 100) + '%', pct);
                 });
                 hasAudio = !!audioSpec;
             } catch (eAudio) {
@@ -823,7 +824,7 @@
             }
         }
 
-        report(0.95, '正在封装 MP4...');
+        report(0.95, '正在封装 MP4...', 1);
         var partsOnly = !!o.partsOnly;
         var blob = buildMp4({
             partsOnly: partsOnly,
@@ -838,7 +839,7 @@
             audio: audioSpec
         });
 
-        report(1, 'MP4 已生成');
+        report(1, 'MP4 已生成', 1);
         var bytes = 0;
         for (var bi = 0; bi < blob.parts.length; bi++) { bytes += blob.parts[bi].length; }
         return {
