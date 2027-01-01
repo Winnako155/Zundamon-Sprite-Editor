@@ -1,0 +1,149 @@
+/* ============================================================
+   深色模式 / 主题切换
+   由 theme.js 把解析结果写到 <html data-theme="light|dark">，
+   data-theme-mode 保留用户选择的 auto|light|dark（只用于界面提示）。
+
+   分工：
+   1. 各 CSS 文件里的浅色底、灰字、灰边框已经改成 var(--ui-*)，浅色模式值
+      与原值一致，所以关掉深色模式时外观和改动前完全一样；
+   2. 这里只放两类东西：色板本身（浅/深两套值），以及少量靠换色板解决不了
+      的地方（整页渐变、半透明顶栏、白底高亮圈、占位图提亮等）。
+   ============================================================ */
+
+/* ---- 色板：浅色（与原样式完全一致） ---- */
+:root{
+    --ui-surface: #ffffff;         /* 面板、卡片、弹窗底 */
+    --ui-surface-2: #f7f8f9;       /* 输入框、次级块 */
+    --ui-surface-3: #eeeeee;       /* 弱按钮、凹槽 */
+    --btn-weak-hover: #999999;     /* 弱按钮悬停 */
+    --ui-text: #333333;            /* 正文 */
+    --ui-text-dim: #666666;        /* 次要文字 */
+    --ui-border: #c8c8c8;          /* 描边 */
+    --ui-switch-off: #c9c9c9;      /* 关闭态滑动开关轨道 */
+    --ui-preset-code-bg: #f7faf7;  /* 导出弹窗的预设码框（带一点主题色）*/
+    --ui-shadow: rgba(0, 0, 0, 0.12);
+}
+
+/* ---- 色板：深色 ---- */
+html[data-theme="dark"]{
+    color-scheme: dark;            /* 原生控件（滚动条、select 下拉）跟着变深 */
+}
+
+html[data-theme="dark"] body{
+    --ui-surface: #22262b;
+    --ui-surface-2: #2b3037;
+    --ui-surface-3: #343a42;
+    --btn-weak-hover: #4a5058;
+    --ui-text: #e7e9ec;
+    --ui-text-dim: #a4adb6;
+    --ui-border: #3a4048;
+    --ui-switch-off: #4a5058;
+    --ui-preset-code-bg: #2b3037;
+    --ui-shadow: rgba(0, 0, 0, 0.55);
+
+    /* 人物主题色在深色下重算：文字用亮一档的同色，背景用低透明度叠加，
+       否则原来的深绿/深红字压在深底上看不清 */
+    --color-primary-dark: color-mix(in srgb, var(--color-primary) 52%, #ffffff);
+    --color-primary-light: color-mix(in srgb, var(--color-primary) 20%, transparent);
+    --color-primary-border: color-mix(in srgb, var(--color-primary) 42%, transparent);
+    --color-bg-gradient-top: color-mix(in srgb, var(--color-primary) 11%, #17191d);
+    --color-item-hover: color-mix(in srgb, var(--color-primary) 24%, transparent);
+
+    color: var(--ui-text);
+}
+
+/* ---- 整页背景：浅色是由主题色淡出的绿白渐变，深色改成同一主题色压暗的渐变 ---- */
+body{
+    background: linear-gradient(180deg, var(--color-bg-gradient-top) 0%, var(--ui-page-bottom, rgba(255, 255, 255, 0.01)) 100%);
+}
+html[data-theme="dark"] body{
+    --ui-page-bottom: #17191d;
+}
+
+/* ---- 顶部栏：半透明毛玻璃，深色下改成浅白低透明度 ---- */
+html[data-theme="dark"] #topBar{
+    background-color: rgba(255, 255, 255, 0.045);
+    border-bottom-color: var(--ui-border);
+}
+
+/* ---- 底部面板导航：深色下比面板再浅一档，才有浮起感 ---- */
+html[data-theme="dark"] #panelNav{
+    background-color: var(--ui-surface-2);
+    box-shadow: 0 2px 14px var(--ui-shadow);
+}
+
+/* ---- 滑条：轨道和滑块的对比在深色下要拉开 ---- */
+html[data-theme="dark"] [type="range"]::-webkit-slider-runnable-track{
+    background: var(--ui-surface-3);
+}
+html[data-theme="dark"] [type="range"]::-webkit-slider-thumb{
+    background-color: var(--color-primary);
+}
+
+/* ---- 对口型时间轴 ---- */
+html[data-theme="dark"] #lipTimelineBar{
+    background-color: color-mix(in srgb, var(--color-primary) 20%, var(--ui-surface));
+}
+html[data-theme="dark"] #lipTimelineScroll::-webkit-scrollbar-track{
+    background: var(--ui-surface-2);
+}
+html[data-theme="dark"] #lipTimelineScroll::-webkit-scrollbar-thumb{
+    background: #4a5058;
+}
+html[data-theme="dark"] #zoomHint{
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75);
+}
+
+/* ---- 立绘介绍整屏：底色换面板色，渐变仍走人物主题色 ---- */
+html[data-theme="dark"] #actorIntro_bg{
+    background-color: var(--ui-surface);
+    background-image:
+        linear-gradient(118deg, transparent 30%, var(--color-primary-light) 30.4%, transparent 62%),
+        radial-gradient(110% 90% at 100% 0%, var(--color-primary-light), transparent 62%),
+        linear-gradient(160deg, transparent 40%, var(--color-primary-light) 100%),
+        linear-gradient(160deg, var(--ui-surface) 0%, var(--color-primary-light) 55%, var(--color-primary-light) 100%);
+}
+
+/* ---- 立绘缩略图：透明 PNG 压在浅底上才看得清边缘，所以这条深色下不跟着变深 ---- */
+html[data-theme="dark"] .localSpriteRow_thumb,
+html[data-theme="dark"] .zseMutexPickThumb{
+    background-color: #eef1f4;
+}
+
+/* ---- 预览区里的占位图：官方 no-image.png 是深绿字压在透明底上，
+   深色模式会糊成一片，这里给占位态单独提亮（脚本会给它挂 .isPlaceholder） ---- */
+html[data-theme="dark"] #canvasView img.isPlaceholder{
+    background-color: #eef1f4;
+    padding: 10px;
+    border-radius: 10px;
+}
+
+/* ---- 关于页本来就是深底白字，深色下只把描边压淡，免得整块发亮 ---- */
+html[data-theme="dark"] #aboutView a,
+html[data-theme="dark"] #aboutView button{
+    border-left-color: rgba(255, 255, 255, 0.35);
+}
+
+/* ---- 主题切换按钮 ---- */
+#button_theme{
+    background-color: var(--ui-surface-2);
+    color: var(--ui-text);
+    font-size: 13px;
+    line-height: 1;
+    min-width: 2.2rem;
+    text-align: center;
+}
+html[data-theme="dark"] #button_theme{
+    background-color: var(--ui-surface-3);
+}
+
+/* ---- 切主题时不整页动画，只让底色/文字/描边有个极短的过渡，避免闪一下 ---- */
+html.theme-anim,
+html.theme-anim body,
+html.theme-anim #canvasView,
+html.theme-anim #setView,
+html.theme-anim #bqbView,
+html.theme-anim #lipView,
+html.theme-anim #topBar{
+    transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
