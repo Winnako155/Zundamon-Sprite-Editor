@@ -65,6 +65,9 @@ VersionInfoProductName={#MyAppNameEn}
 DefaultDirName={localappdata}\Programs\ZundamonSpriteEditor
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
+; Inno 6 起欢迎页默认是关掉的（DisableWelcomePage 默认 yes）。这里显式打开，
+; 一是有地方放那张大图，二是能在 [Code] 里把「装到哪 / 要不要管理员 / 缺什么运行时」先说清楚
+DisableWelcomePage=no
 ; 许可协议页（wpLicense）：正文在编译时被压进安装包，运行时不需要旁边带 LICENSE；
 ; 用户必须选「我接受」才能继续，选「我不接受」向导直接退出。
 ; 静默安装（/SILENT、/VERYSILENT）不显示协议页，这是 Inno 的固定行为。
