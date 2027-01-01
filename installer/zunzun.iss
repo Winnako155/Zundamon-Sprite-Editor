@@ -45,9 +45,9 @@
 
 ; 有没有带 redist 只能在编译期判断：[Files] 是把这两个文件「编进 setup.exe」，
 ; 装的时候才解到 {tmp}，所以运行期 {src}\redist 是空的，靠它判断永远得到「没带」。
-; ISPP 的 FileExists 在编译时就看得到 redist 目录，这里把结果定成常量给 [Code] 用
-#define HaveWebView2 FileExists(AddBackslash(SourcePath) + 'redist\' + WebView2SetupName)
-#define HaveDotNet FileExists(AddBackslash(SourcePath) + 'redist\' + DotNetSetupName)
+; ISPP 的 FileExists 在编译时就看得到 redist 目录，用 #if 直接决定 [Code] 里写哪一句
+; （不能把 FileExists 的结果当值吐进 Pascal：它吐出来的是 0/1，`Result := (0) or ...`
+;  在 Pascal Script 里类型不对，编译期就报 Syntax error）
 
 [Setup]
 ; AppId 一旦发布就不要再改，否则新版本会被当成另一个软件重复安装
@@ -237,17 +237,25 @@ begin
 end;
 
 { ---------- 是否带了 redist 安装器 ---------- }
-{ {#HaveWebView2} / {#HaveDotNet} 是编译期算好的（见文件头的 #define）；
+{ 带没带 redist 由文件头的 #if 在编译期决定（见上面的注释）；
   {tmp} 那半句是兜底：万一以后改成装的时候从 {src}\redist 拷，也能认出来 }
 
 function BundledWebView2: Boolean;
 begin
-  Result := ({#HaveWebView2}) or FileExists(ExpandConstant('{tmp}\{#WebView2SetupName}'));
+#if FileExists(AddBackslash(SourcePath) + 'redist\' + WebView2SetupName)
+  Result := True;
+#else
+  Result := FileExists(ExpandConstant('{tmp}\{#WebView2SetupName}'));
+#endif
 end;
 
 function BundledDotNet: Boolean;
 begin
-  Result := ({#HaveDotNet}) or FileExists(ExpandConstant('{tmp}\{#DotNetSetupName}'));
+#if FileExists(AddBackslash(SourcePath) + 'redist\' + DotNetSetupName)
+  Result := True;
+#else
+  Result := FileExists(ExpandConstant('{tmp}\{#DotNetSetupName}'));
+#endif
 end;
 
 { [Files] / [Run] 的 Check 只看到"缺不缺"，[Run] 里还要确认 redist 真的在 }
