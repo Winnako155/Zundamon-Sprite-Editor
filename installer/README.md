@@ -37,7 +37,9 @@ powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1 -Version 
 
 ```powershell
 nuget restore "desktop(wpf)\zunzunWebView2.sln"
-msbuild "desktop(wpf)\zunzunWebView2\zunzunWebView2.csproj" /p:Configuration=Release /p:Platform="Any CPU"
+:: 这里必须写 AnyCPU（不带空格）：老式 csproj 里的条件是 'Release|AnyCPU'，
+:: 传解决方案里显示的 "Any CPU" 匹配不上，MSBuild 会报 OutputPath 没设置
+msbuild "desktop(wpf)\zunzunWebView2\zunzunWebView2.csproj" /p:Configuration=Release /p:Platform=AnyCPU
 "C:\Program Files\Inno Setup 7\ISCC.exe" installer\zunzun.iss
 ```
 
@@ -45,7 +47,9 @@ msbuild "desktop(wpf)\zunzunWebView2\zunzunWebView2.csproj" /p:Configuration=Rel
 
 ## 几处刻意的设计
 
-**装到当前用户目录，不要管理员权限。** 桌面端启动时会去仓库查 `zunzun` 资源目录有没有更新，有更新就把 `<安装目录>\zunzun` 整包替换掉（`debug_WelcomePage.xaml.cs`）。程序要往自己的安装目录里写文件，所以安装位置固定是 `%LocalAppData%\Programs\ZundamonSpriteEditor`。装进 Program Files 的话自更新会一直失败，向导里选到那里会直接弹提示拦住。
+**装到当前用户目录，不要管理员权限。** 界面跑在 WebView2 里，WebView2 的用户数据目录默认就建在 exe 旁边（`<安装目录>\zunzunWebView2.exe.WebView2\`），首次启动就要往里写缓存。装进 Program Files，普通用户对这个目录没有写权限，程序一启动就失败。所以安装位置默认是 `%LocalAppData%\Programs\ZundamonSpriteEditor`，向导里选到 Program Files 会直接弹提示拦住。（正式版启动不做网页资源自更新：`App.xaml.cs` 里 `isDebugMode = false`，只有内测模式才会去替换 `<安装目录>\zunzun`。）
+
+**中文界面不依赖编译器版本。** 简体中文语言文件在 Inno Setup 6.5 之前的官方包里没有，`installer/languages/ChineseSimplified.isl`（取自 Inno Setup 官方 issrc，文件头标了适用版本）随仓库带了一份：`build-installer.ps1` 优先用编译器自带的那份（版本一定匹配），没有才用仓库这份。仓库那份被删掉就跳过中文界面，不会让编译失败在 include 上。
 
 **有一步许可协议。** 向导第二页（`wpLicense`）显示仓库根的 `LICENSE`（GPL-3.0 原文），必须选「我接受」才能继续，选「我不接受」直接退出。正文在编译时被压进安装包，不用在 `zunzun.iss` 旁边另放副本；同一份文件还会装成 `%安装目录%\LICENSE.txt`，符合 GPL-3.0 分发二进制时随附协议原文的要求。Inno Setup 只支持一个 `LicenseFile`、不随 `[Languages]` 切语言，所以中英日界面下显示的都是这份英文原文——协议文本本身不做翻译。静默安装（`/SILENT`、`/VERYSILENT`）不显示协议页，这是 Inno 的固定行为。
 

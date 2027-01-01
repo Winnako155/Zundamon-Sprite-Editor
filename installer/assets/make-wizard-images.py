@@ -4,6 +4,10 @@
 用法（在仓库根目录执行，需要 Pillow）：
     python3 installer/assets/make-wizard-images.py
 
+字体不写死在某一个系统上：按 Linux / macOS / Windows 的常见路径依次找，
+也可以用环境变量 ZSE_FONT_LATIN / ZSE_FONT_CJK 直接指定。找不到会明确报错，
+而不是静默画出一张没有字的图。
+
 产出（都写在 installer/assets/ 下，直接提交进仓库，编译时不需要 Python）：
     wizard-light.png         向导左侧大图，浅色模式
     wizard-dark.png          向导左侧大图，深色模式（WizardStyle=dynamic 时用）
@@ -22,8 +26,41 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 ICON = os.path.join(ROOT, "assets", "app-icon.png")
 
-FONT_LATIN = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-FONT_CJK = "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"
+# 拉丁字母与中文各找一个字体；三平台都列上，找得到哪个用哪个
+LATIN_CANDIDATES = [
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",          # Debian / Ubuntu
+    "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",                      # Arch
+    "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",                   # Fedora
+    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",             # macOS
+    "C:/Windows/Fonts/arialbd.ttf",                                  # Windows
+]
+CJK_CANDIDATES = [
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",           # Debian / Ubuntu
+    "/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc",                # Arch / Fedora
+    "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",                  # 文泉驿兜底
+    "/System/Library/Fonts/PingFang.ttc",                            # macOS
+    "C:/Windows/Fonts/msyhbd.ttc",                                   # Windows 微软雅黑
+]
+
+
+def pick_font(candidates, env_key, what):
+    """环境变量优先，其次按候选列表第一个存在的路径。"""
+    env = os.environ.get(env_key)
+    if env:
+        if not os.path.exists(env):
+            raise SystemExit(f"{env_key} 指向的字体不存在：{env}")
+        return env
+    for path in candidates:
+        if os.path.exists(path):
+            return path
+    raise SystemExit(
+        f"找不到{what}字体，试过：\n  " + "\n  ".join(candidates) +
+        f"\n可以用环境变量 {env_key}=/path/to/font 指定一个。"
+    )
+
+
+FONT_LATIN = pick_font(LATIN_CANDIDATES, "ZSE_FONT_LATIN", "拉丁")
+FONT_CJK = pick_font(CJK_CANDIDATES, "ZSE_FONT_CJK", "中文")
 
 BIG = (404, 772)      # 202x386 @2x，比例 164:314
 SMALL = (116, 116)    # 58x58 @2x

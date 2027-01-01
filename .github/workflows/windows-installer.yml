@@ -70,6 +70,34 @@ jobs:
           if ($machine -ne 0x014c) { throw ("安装包不是 32 位：Machine=0x{0:x4}" -f $machine) }
           'PE Machine = 0x014c(i386)，32 位安装包 OK'
 
+      - name: 静默装一遍再卸掉（开着向导没法自动化，这条至少把安装/卸载流程走通）
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist/*.exe | Select-Object -First 1
+          $log = Join-Path $env:RUNNER_TEMP 'install.log'
+          Write-Host "==> 静默安装 $($setup.Name)"
+          # /LANG=zhcn 顺带验证中文界面确实编进包里了（语言名不存在时 Inno 会直接报错退出）
+          Start-Process -Wait -FilePath $setup.FullName `
+            -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOCANCEL','/LANG=zhcn',"/LOG=$log"
+
+          $appDir = Join-Path $env:LOCALAPPDATA 'Programs\ZundamonSpriteEditor'
+          $exe = Join-Path $appDir 'zunzunWebView2.exe'
+          if (-not (Test-Path $exe)) { throw "装完没找到 $exe" }
+          # 协议原文要跟二进制一起装出去（GPL-3.0 的分发要求），这条顺带验一下许可页接得对不对
+          $license = Join-Path $appDir 'LICENSE.txt'
+          if (-not (Test-Path $license)) { throw 'LICENSE.txt 没装进安装目录' }
+          if ((Get-Item $license).Length -lt 1000) { throw 'LICENSE.txt 内容不对（太小）' }
+          # 网页资源目录整块在安装目录里，桌面端靠它启动
+          if (-not (Test-Path (Join-Path $appDir 'zunzun\index.html'))) { throw 'zunzun\index.html 没装上' }
+
+          $uninst = Join-Path $appDir 'unins000.exe'
+          if (-not (Test-Path $uninst)) { throw '没生成卸载程序' }
+          Write-Host '==> 静默卸载'
+          Start-Process -Wait -FilePath $uninst -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'
+          if (Test-Path $exe) { throw '卸载后 exe 还在' }
+          if (Test-Path $license) { throw '卸载后 LICENSE.txt 还在' }
+          '静默安装 / 卸载都正常'
+
       - name: 上传安装包
         uses: actions/upload-artifact@v4
         with:

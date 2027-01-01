@@ -171,10 +171,22 @@ $isccArgs = @(
 )
 
 # ChineseSimplified.isl 只有 Inno Setup 7 的官方安装包才带，6 里没有。
-# 缺文件时让脚本跳过中文界面（英文/日文照常），而不是编译直接报 include 失败
-$zhIsl = Join-Path (Split-Path -Parent $iscc) 'Languages\ChineseSimplified.isl'
-if (-not (Test-Path $zhIsl)) {
-    Write-Step '编译器里没有 Languages\ChineseSimplified.isl（Inno 6 的官方包就是这样），本次不生成中文界面'
+# 中文语言文件优先用仓库自带的 installer\languages\ChineseSimplified.isl，
+# 这样 Inno 6.5 以下（官方包不带中文）也能编出中文向导。
+# 仓库那份被删掉了，才回去看编译器里有没有；两处都没有才跳过中文界面（英文/日文照常），
+# 而不是让编译直接失败在 include 上。
+# 优先级：编译器自带的那份（版本一定匹配当前 ISCC）> 仓库自带的 installer\languages 那份
+# （给 6.5 以下、官方包还没中文语言文件的老版本用）。
+$zhIslCompiler = Join-Path (Split-Path -Parent $iscc) 'Languages\ChineseSimplified.isl'
+$zhIslRepo = Join-Path $installerDir 'languages\ChineseSimplified.isl'
+if (Test-Path $zhIslCompiler) {
+    Write-Step "中文界面用编译器自带的语言文件：$zhIslCompiler"
+    $isccArgs += "/DMyZhcnIsl=$zhIslCompiler"
+} elseif (Test-Path $zhIslRepo) {
+    Write-Step "编译器里没有中文语言文件（Inno 6.5 以下的官方包就是这样），改用仓库自带的：$zhIslRepo"
+    $isccArgs += "/DMyZhcnIsl=$zhIslRepo"
+} else {
+    Write-Step '仓库和编译器里都没有 ChineseSimplified.isl，本次不生成中文界面'
     $isccArgs += '/DMyNoZhcn'
 }
 

@@ -6,10 +6,12 @@
 ;    "C:\Program Files\Inno Setup 7\ISCC.exe" installer\zunzun.iss
 ;  或直接跑 installer\build-installer.ps1（会先 msbuild 编译桌面端，再调 ISCC）
 ;
-;  关于安装位置：桌面端启动时会检查远端仓库的 zunzun 资源目录，有更新就把
-;  <安装目录>\zunzun 整包替换掉（见 debug_WelcomePage.xaml.cs）。也就是说程序
-;  要往自己的安装目录里写文件，所以这里固定装到当前用户目录
-;  （%LocalAppData%\Programs），不要装进 Program Files，否则自更新会因权限失败。
+;  关于安装位置：桌面端用 WebView2 承载界面，WebView2 的用户数据目录默认落在
+;  exe 旁边（<安装目录>\zunzunWebView2.exe.WebView2\），首次启动就要在那里建缓存。
+;  装进 Program Files 的话，普通用户对这个目录没有写权限，程序一启动就会失败。
+;  所以这里默认装到当前用户目录（%LocalAppData%\Programs），并且不允许改成
+;  Program Files。（正式版启动流程不做网页资源自更新，见 App.xaml.cs 的
+;  isDebugMode；会把资源写回安装目录的只有内测模式，那条路不对外发布。）
 ; ============================================================================
 
 #define MyAppName "俊达萌立绘编辑器"
@@ -40,6 +42,12 @@
 ; 找不到这两个文件时脚本照样能编译，只是改成提示用户自己去下载。
 #define WebView2SetupName "MicrosoftEdgeWebview2Setup.exe"
 #define DotNetSetupName "NDP472-KB4054530-x86-x64-AllOS-ENU.exe"
+
+; 有没有带 redist 只能在编译期判断：[Files] 是把这两个文件「编进 setup.exe」，
+; 装的时候才解到 {tmp}，所以运行期 {src}\redist 是空的，靠它判断永远得到「没带」。
+; ISPP 的 FileExists 在编译时就看得到 redist 目录，这里把结果定成常量给 [Code] 用
+#define HaveWebView2 FileExists(AddBackslash(SourcePath) + 'redist\' + WebView2SetupName)
+#define HaveDotNet FileExists(AddBackslash(SourcePath) + 'redist\' + DotNetSetupName)
 
 [Setup]
 ; AppId 一旦发布就不要再改，否则新版本会被当成另一个软件重复安装
@@ -110,13 +118,22 @@ UsePreviousAppDir=yes
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
-; 简体中文语言文件（ChineseSimplified.isl）只有 Inno Setup 7 的官方包才带，6 里没有。
-; build-installer.ps1 会探测编译器目录，缺文件就传 /DMyNoZhcn，中文界面整体跳过
-; （英文/日文照常），而不是让编译直接失败在 include 上。
+; 简体中文：优先用仓库自带的 installer\languages\ChineseSimplified.isl（取自 Inno Setup
+; 官方 issrc，文件头标了适用版本）。Inno Setup 6.5 之前的官方包不带中文语言文件，
+; 所以以前用 CI 的 Inno 6 编译时中文向导根本没进过包；自带一份之后 6 / 7 都能编出来。
+; 文件被删掉时退回编译器自带的那份；两处都没有、或 build-installer.ps1 传了 /DMyNoZhcn，
+; 就整体跳过中文界面（英文/日文照常），而不是让编译失败在 include 上。
 ; 注意这里用 #ifndef 判断"符号有没有定义"：命令行 /D 传进来的值是字符串，
 ; 写成 #if MyNoZhcn == 0 会报 "Operator not applicable to this operand type"。
+; build-installer.ps1 会把选好的语言文件路径用 /DMyZhcnIsl 传进来（编译器自带的那份
+; 版本一定对得上，优先用它；老版 Inno 没有才用仓库自带的）。手动跑 ISCC 没传这个
+; 定义时，默认用仓库自带的那份。
 #ifndef MyNoZhcn
-Name: "zhcn"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+#ifdef MyZhcnIsl
+Name: "zhcn"; MessagesFile: "{#MyZhcnIsl}"
+#else
+Name: "zhcn"; MessagesFile: "languages\ChineseSimplified.isl"
+#endif
 #endif
 Name: "ja"; MessagesFile: "compiler:Languages\Japanese.isl"
 
@@ -129,7 +146,7 @@ en.InstallWebView2=Microsoft Edge WebView2 Runtime (required by the app)
 en.InstallDotNet=.NET Framework 4.7.2 (required by the app)
 en.MissingRuntime=WebView2 Runtime is not installed on this machine.%n%nThe installer did not find a bundled copy, so it cannot install it for you. After finishing, please install "Microsoft Edge WebView2 Runtime" from Microsoft's download page, otherwise the app will not start.%n%nContinue anyway?
 en.MissingDotNet=.NET Framework 4.7.2 or newer was not found.%n%nThe app needs it. No bundled installer was found either, so please install it manually and run this setup again.%n%nContinue anyway?
-en.ProgramFilesWarn=The app keeps the web assets in its own folder and rewrites them when it updates itself. If it is installed under Program Files, that write fails and the built-in updater stops working. Please keep the default folder under your user directory.
+en.ProgramFilesWarn=The app hosts its UI in WebView2, and WebView2 creates its user data folder next to the executable on first start. A normal user cannot write there under Program Files, so the app would fail to launch. Please keep the default folder under your user directory.
 en.WelcomeTitle=Welcome to the {#MyAppNameEn} Setup Wizard
 en.WelcomeDesc=Version {#MyAppVersion}. This installs {#MyAppNameEn} into your own user folder, so no administrator rights are needed. The app runs on WebView2 Runtime and .NET Framework 4.7.2 or newer.%n%nClick Next to continue.
 
@@ -139,7 +156,7 @@ ja.InstallWebView2=Microsoft Edge WebView2 ランタイム（必須）
 ja.InstallDotNet=.NET Framework 4.7.2（必須）
 ja.MissingRuntime=この PC には WebView2 ランタイムが入っていません。%n%n同梱のインストーラーも見つからないため、こちらでは導入できません。インストール完了後、Microsoft の配布ページから「Microsoft Edge WebView2 Runtime」を導入してください。導入しないとアプリは起動しません。%n%nこのまま続行しますか？
 ja.MissingDotNet=.NET Framework 4.7.2 以上が見つかりません。%n%nアプリの実行に必要です。同梱のインストーラーも無いため、手動で導入してから再度セットアップを実行してください。%n%nこのまま続行しますか？
-ja.ProgramFilesWarn=アプリは自分自身のフォルダー内の資産を書き換えて自動更新します。Program Files 以下に置くと書き込みできず、更新が失敗し続けます。既定のユーザーフォルダーのままにしてください。
+ja.ProgramFilesWarn=アプリは UI を WebView2 で表示しており、WebView2 は初回起動時に実行ファイルの隣へユーザーデータフォルダーを作ります。Program Files 以下では一般ユーザーに書き込み権限がなく、起動に失敗します。既定のユーザーフォルダーのままにしてください。
 ja.WelcomeTitle={#MyAppName} セットアップウィザードへようこそ
 ja.WelcomeDesc=バージョン {#MyAppVersion}。ユーザー自身のフォルダーにインストールするため、管理者権限は不要です。実行には WebView2 ランタイムと .NET Framework 4.7.2 以上が必要です。%n%n「次へ」で続行します。
 
@@ -150,7 +167,7 @@ zhcn.InstallWebView2=Microsoft Edge WebView2 运行时（程序必须依赖）
 zhcn.InstallDotNet=.NET Framework 4.7.2（程序必须依赖）
 zhcn.MissingRuntime=这台机器上没装 WebView2 运行时。%n%n安装包里也没有附带安装器，所以没法替你装上。装完之后请到微软官方页面下载「Microsoft Edge WebView2 Runtime」安装，否则程序打不开。%n%n仍然继续吗？
 zhcn.MissingDotNet=没检测到 .NET Framework 4.7.2 或更高版本。%n%n程序需要它才能跑，安装包里也没附带离线安装器。请先手动装好 .NET Framework 4.7.2，再重新运行这个安装包。%n%n仍然继续吗？
-zhcn.ProgramFilesWarn=程序会把自己目录里的网页资源整包替换来实现自更新。装到 Program Files 下就没法写回自己的目录，自更新会一直失败。请把安装路径留在默认的用户目录里。
+zhcn.ProgramFilesWarn=程序的界面跑在 WebView2 里，而 WebView2 首次启动会在 exe 旁边建用户数据目录。装到 Program Files 下普通用户没有写权限，程序会启动失败。请把安装路径留在默认的用户目录里。
 zhcn.WelcomeTitle=欢迎安装{#MyAppName}
 zhcn.WelcomeDesc=版本 {#MyAppVersion}。会装到你自己的用户目录里，不需要管理员权限。程序运行需要 WebView2 运行时和 .NET Framework 4.7.2 或更高版本。%n%n点「下一步」继续。
 #endif
@@ -220,15 +237,17 @@ begin
 end;
 
 { ---------- 是否带了 redist 安装器 ---------- }
+{ {#HaveWebView2} / {#HaveDotNet} 是编译期算好的（见文件头的 #define）；
+  {tmp} 那半句是兜底：万一以后改成装的时候从 {src}\redist 拷，也能认出来 }
 
 function BundledWebView2: Boolean;
 begin
-  Result := FileExists(ExpandConstant('{src}\redist\{#WebView2SetupName}'));
+  Result := ({#HaveWebView2}) or FileExists(ExpandConstant('{tmp}\{#WebView2SetupName}'));
 end;
 
 function BundledDotNet: Boolean;
 begin
-  Result := FileExists(ExpandConstant('{src}\redist\{#DotNetSetupName}'));
+  Result := ({#HaveDotNet}) or FileExists(ExpandConstant('{tmp}\{#DotNetSetupName}'));
 end;
 
 { [Files] / [Run] 的 Check 只看到"缺不缺"，[Run] 里还要确认 redist 真的在 }
@@ -265,7 +284,7 @@ begin
   end;
 end;
 
-{ ---------- 兜一层：装到 Program Files 会让自更新失败 ---------- }
+{ ---------- 兜一层：装到 Program Files 会让 WebView2 建不出用户数据目录 ---------- }
 
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
