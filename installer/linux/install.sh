@@ -16,19 +16,22 @@
 set -eu
 
 APP_ID="zundamon-sprite-editor"
+APP_ID_DEFAULT="zundamon-sprite-editor"
 APP_TITLE="俊达萌立绘编辑器"
 APP_TITLE_EN="Zundamon Sprite Editor"
+TITLE_GIVEN=0
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 
-DEFAULT_PREFIX="$DATA_HOME/$APP_ID"
+DEFAULT_PREFIX="$DATA_HOME/$APP_ID"   # 解析完参数后按 APP_ID 重算
 DEFAULT_BIN_DIR="$HOME/.local/bin"
 DEFAULT_APP_DIR="$DATA_HOME/applications"
 ICON_BASE="$DATA_HOME/icons/hicolor"
 ICON_DIR_OVERRIDE=""
 
-PREFIX="$DEFAULT_PREFIX"
+PREFIX=""
+PREFIX_GIVEN=0
 BIN_DIR="$DEFAULT_BIN_DIR"
 APP_DIR="$DEFAULT_APP_DIR"
 SOURCE=""
@@ -50,7 +53,10 @@ usage() {
 选项：
   --from <路径>        网页资源来源：含 index.html 的目录、官方 zip、tar.gz
                        不写时按 ./web、../web、../../android(HbuilderX) 依次找
-  --prefix <目录>      安装目录，默认 ~/.local/share/zundamon-sprite-editor
+  --id <标识>          应用标识，默认 zundamon-sprite-editor；要和已装的版本并存时
+                       换一个（如 zundamon-sprite-editor-ust），启动器、菜单项、图标名都跟着变
+  --title <名称>       菜单里显示的名字，默认「俊达萌立绘编辑器」
+  --prefix <目录>      安装目录，默认 ~/.local/share/<标识>
   --bin-dir <目录>     启动器放哪，默认 ~/.local/bin
   --app-dir <目录>     .desktop 放哪，默认 ~/.local/share/applications
   --no-desktop         不装菜单项（只装启动器）
@@ -66,7 +72,9 @@ EOF
 while [ $# -gt 0 ]; do
     case "$1" in
         --from) SOURCE="${2:-}"; shift 2 ;;
-        --prefix) PREFIX="${2:-}"; shift 2 ;;
+        --id) APP_ID="${2:-}"; shift 2 ;;
+        --title) APP_TITLE="${2:-}"; TITLE_GIVEN=1; shift 2 ;;
+        --prefix) PREFIX="${2:-}"; PREFIX_GIVEN=1; shift 2 ;;
         --bin-dir) BIN_DIR="${2:-}"; shift 2 ;;
         --app-dir) APP_DIR="${2:-}"; shift 2 ;;
         --icon) ICON_SRC="${2:-}"; shift 2 ;;
@@ -177,6 +185,20 @@ resolve_source() {
     done
     die "找不到网页资源，用 --from 指一个含 index.html 的目录（或官方 zip）"
 }
+
+# --id 会影响默认安装目录与窗口类名，所以统一放在解析完参数之后算
+[ -n "$APP_ID" ] || die "--id 不能是空的"
+case "$APP_ID" in
+    *[!A-Za-z0-9._-]*) die "--id 只能用字母、数字、点、下划线、连字符：$APP_ID" ;;
+esac
+[ "$PREFIX_GIVEN" -eq 1 ] || PREFIX="$DATA_HOME/$APP_ID"
+# 窗口类名：去掉 - . _ 后按段首字母大写，Chromium 的 --class 认这个
+WM_CLASS=$(printf '%s' "$APP_ID" | awk -F'[-._]' '{ out=""; for (i = 1; i <= NF; i++) { if ($i != "") out = out toupper(substr($i,1,1)) substr($i,2) } print out }')
+[ -n "$WM_CLASS" ] || WM_CLASS="ZundamonSpriteEditor"
+# 并存安装时菜单名默认带上标识，免得两条一模一样的菜单项
+if [ "$TITLE_GIVEN" -eq 0 ] && [ "$APP_ID" != "$APP_ID_DEFAULT" ]; then
+    APP_TITLE="$APP_TITLE（$APP_ID）"
+fi
 
 WEB_SRC=$(resolve_source)
 [ -f "$WEB_SRC/index.html" ] || die "网页资源目录里没有 index.html：$WEB_SRC"
@@ -338,7 +360,7 @@ fi
 if BROWSER=$(find_browser); then
     # --app：无地址栏的独立窗口；独立 user-data-dir 不碰用户日常浏览器的配置
     "$BROWSER" --app="$URL" \
-        --class=ZundamonSpriteEditor \
+        --class='@WMCLASS@' \
         --user-data-dir="$PROFILE_DIR" \
         --no-first-run --no-default-browser-check \
         >/dev/null 2>&1 &
@@ -360,6 +382,7 @@ LAUNCHER_EOF
 escape_sed() { printf '%s' "$1" | sed 's/[&|\\]/\\&/g'; }
 sed -e "s|@WEB_DIR@|$(escape_sed "$PREFIX/web")|g" \
     -e "s|@PROFILE_DIR@|$(escape_sed "$PROFILE_DIR")|g" \
+    -e "s|@WMCLASS@|$(escape_sed "$WM_CLASS")|g" \
     "$LAUNCHER.tmp" > "$LAUNCHER"
 rm -f "$LAUNCHER.tmp"
 chmod 755 "$LAUNCHER"
@@ -387,6 +410,8 @@ if [ "$WITH_DESKTOP" -eq 1 ]; then
     if [ -f "$SCRIPT_DIR/zundamon-sprite-editor.desktop.in" ]; then
         sed -e "s|@EXEC@|$(escape_sed "$LAUNCHER")|g" \
             -e "s|@ICON@|$(escape_sed "$APP_ID")|g" \
+            -e "s|@TITLE@|$(escape_sed "$APP_TITLE")|g" \
+            -e "s|@WMCLASS@|$(escape_sed "$WM_CLASS")|g" \
             "$SCRIPT_DIR/zundamon-sprite-editor.desktop.in" > "$DESKTOP_FILE"
         chmod 644 "$DESKTOP_FILE"
         step "菜单项：$DESKTOP_FILE"

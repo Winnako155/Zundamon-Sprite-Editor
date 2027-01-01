@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=俊达萌立绘编辑器
+Name=@TITLE@
 Name[en]=Zundamon Sprite Editor
 Name[ja]=ずんだもん立ち絵エディタ
 GenericName=立绘编辑器
@@ -18,4 +18,4 @@ Categories=Graphics;AudioVideo;2DGraphics;
 Keywords=zundamon;sprite;live2d;gif;lipsync;
 Keywords[en]=zundamon;sprite;sticker;gif;
 StartupNotify=true
-StartupWMClass=ZundamonSpriteEditor
+StartupWMClass=@WMCLASS@

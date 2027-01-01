@@ -54,6 +54,32 @@ cd zundamon-sprite-editor-1.7.1
 installer/linux/install.sh --from "android(HbuilderX)"
 ```
 
+### 和已装的旧版并存
+
+默认装到 `~/.local/share/zundamon-sprite-editor`、启动器叫 `zundamon-sprite-editor`，直接装第二份会把旧版盖掉。想留两份（比如试 beta 功能）就换标识：
+
+```bash
+./install.sh --id zundamon-sprite-editor-ust \
+             --title "俊达萌立绘编辑器（UST BETA）"
+```
+
+`--id` 会同时改掉默认安装目录、启动器文件名、菜单项文件名、图标文件名和窗口类名，所以两份互不干扰：
+
+| | 默认 | `--id zundamon-sprite-editor-ust` |
+|---|---|---|
+| 安装目录 | `~/.local/share/zundamon-sprite-editor` | `~/.local/share/zundamon-sprite-editor-ust` |
+| 启动器 | `~/.local/bin/zundamon-sprite-editor` | `~/.local/bin/zundamon-sprite-editor-ust` |
+| 菜单项 | `zundamon-sprite-editor.desktop` | `zundamon-sprite-editor-ust.desktop` |
+| 图标 | `…/apps/zundamon-sprite-editor.png` | `…/apps/zundamon-sprite-editor-ust.png` |
+
+浏览器配置目录各自在安装目录的 `profile/` 下，两个窗口的 `localStorage`（设置、主题、上次用的立绘）也互相独立。端口在 `8752~8760` 里各挑各的空闲端口，同开两个窗口不冲突。
+
+卸载对应那一份时也带上同一个标识：
+
+```bash
+~/.local/share/zundamon-sprite-editor-ust/uninstall.sh --id zundamon-sprite-editor-ust
+```
+
 ## 启动器做了什么
 
 1. 在 `127.0.0.1` 的 `8752~8760` 里挑第一个空闲端口起一个只监听本机的 `python3 -m http.server`（端口由 python 自己 bind 决定，不会和别的进程抢，日志关掉）；

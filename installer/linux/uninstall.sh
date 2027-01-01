@@ -6,6 +6,7 @@
 # 用法：
 #   ./uninstall.sh                 # 默认按 ~/.local/share/zundamon-sprite-editor 卸
 #   ./uninstall.sh --prefix /x     # 装到别处时对应指一下
+#   ./uninstall.sh --id <标识>     # 装的时候改过 --id 时对应指一下
 #   ./uninstall.sh --dry-run       # 只列出会删什么
 #   ./uninstall.sh --purge         # 连浏览器配置目录（--app 窗口的 user-data-dir）一起删
 
@@ -14,12 +15,13 @@ set -eu
 APP_ID="zundamon-sprite-editor"
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 
-PREFIX="$DATA_HOME/$APP_ID"
+PREFIX=""     # 解析完参数后按 --prefix / --id 定
 BIN_DIR="$HOME/.local/bin"
 APP_DIR="$DATA_HOME/applications"
 ICON_BASE="$DATA_HOME/icons/hicolor"
 ICON_DIR_OVERRIDE=""
 PROFILE_DIR="$PREFIX/profile"
+PREFIX_GIVEN=0
 PURGE=0
 DRY=0
 
@@ -30,7 +32,8 @@ die() { printf '\033[31mx %s\033[0m\n' "$*" >&2; exit 1; }
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --prefix) PREFIX="${2:-}"; shift 2 ;;
+        --id) APP_ID="${2:-}"; shift 2 ;;
+        --prefix) PREFIX="${2:-}"; PREFIX_GIVEN=1; shift 2 ;;
         --bin-dir) BIN_DIR="${2:-}"; shift 2 ;;
         --app-dir) APP_DIR="${2:-}"; shift 2 ;;
         --icon-dir) ICON_DIR_OVERRIDE="${2:-}"; shift 2 ;;
@@ -41,6 +44,8 @@ while [ $# -gt 0 ]; do
     esac
 done
 
+[ -n "$APP_ID" ] || die "--id 不能是空的"
+[ "$PREFIX_GIVEN" -eq 1 ] || PREFIX="$DATA_HOME/$APP_ID"
 [ -n "$PREFIX" ] || die "PREFIX 是空的，不敢删"
 # --prefix 可能刚改过，浏览器配置目录跟着它走
 PROFILE_DIR="$PREFIX/profile"
