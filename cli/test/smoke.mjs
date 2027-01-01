@@ -7,7 +7,8 @@
  *   2. --set 点选出来的预设码，再走 --preset 还原，字节依然一致（预设码互通）；
  *   3. 预设码纯解析、bqb 合成、PNG 序列帧这些新链路能产出非空结果；
  *   4. 渲染结果不是全透明（防止素材缺失导致的静默空白）；
- *   5. 同一段音频两次合成的 GIF 字节一致（口型动画同样可复现）。
+ *   5. 同一段音频两次合成的 GIF 字节一致（口型动画同样可复现）；
+ *   6. 自动眨眼（BETA）开关能真的改变睁/闭眼帧，速度决定眨眼次数，且同参数可复现。
  *
  * 运行： npm test
  */
@@ -68,7 +69,8 @@ function ok(label) {
 async function main() {
   setQuiet(true);
   const paths = resolvePaths();
-  const engine = new Engine({ root: paths.root });
+  // 允许用 ZSE_CHROME 指向自备 Chromium；不设就走 Playwright 自带的那个
+  const engine = new Engine({ root: paths.root, chrome: process.env.ZSE_CHROME || undefined });
 
   try {
     await engine.start();
@@ -140,6 +142,45 @@ async function main() {
     assert.equal(frames.height, gif1.height, "序列帧高度与 GIF 不一致");
     assert.ok(frames.frames.every((u) => u.startsWith("data:image/png;base64,")), "存在不是 PNG 的序列帧");
     ok(`PNG 序列帧 ${frames.count} 张`);
+
+    // 5) 自动眨眼（BETA）：开 / 关各出一版，瞳孔区域应有若干帧不同，且同参数可复现
+    await engine.loadActor(ACTOR);
+    const blinkAudio = makeWav(4);
+    const blinkBase = { audio: blinkAudio, audioName: "blink.wav", width: 240, fps: 12 };
+    const blinkOff = await engine.exportLipGif({ ...blinkBase, blink: false });
+    assert.equal(blinkOff.blink.enabled, false, "没要求眨眼，页面却开着");
+    const offFrames = await engine.collectLipFrames();
+
+    const blinkOn = await engine.exportLipGif({ ...blinkBase, blink: true, blinkSpeed: 2 });
+    assert.equal(blinkOn.blink.enabled, true, "传了 blink 但页面没开");
+    assert.ok(blinkOn.blink.hasEyeSwap, `测试立绘 ${ACTOR} 没有闭眼素材，无法验证眨眼`);
+    assert.ok(blinkOn.blink.windows >= 1, "眨眼时刻表是空的");
+    assert.equal(blinkOn.frames, blinkOff.frames, "开关眨眼不应该改变总帧数");
+    const onFrames = await engine.collectLipFrames();
+
+    const blinkFrames = [];
+    for (let i = 0; i < onFrames.frames.length; i++) {
+      if (onFrames.frames[i] !== offFrames.frames[i]) blinkFrames.push(i);
+    }
+    // 一次眨眼至少占「半闭 → 闭 → 半闭」两个以上的导出帧
+    assert.ok(blinkFrames.length >= 2, `开启眨眼后有 ${blinkFrames.length} 帧变化，闭眼没画出来`);
+    ok(`眨眼 ${blinkOn.blink.windows} 次 / ${blinkFrames.length} 帧有闭眼影像（闭眼帧「${blinkOn.blink.closedName}」）`);
+
+    // 速度直接决定眨几次：同一段音频，慢速的次数必须少于快速
+    const blinkSlow = await engine.exportLipGif({ ...blinkBase, blink: true, blinkSpeed: 0.5 });
+    assert.ok(
+      blinkSlow.blink.windows < blinkOn.blink.windows,
+      `速度没有生效：0.5× ${blinkSlow.blink.windows} 次，2× ${blinkOn.blink.windows} 次`
+    );
+    assert.equal(blinkSlow.blink.speed, 0.5, "速度没按 0.5× 生效");
+    ok(`眨眼速度生效：0.5× ${blinkSlow.blink.windows} 次 / 2× ${blinkOn.blink.windows} 次`);
+
+    const blinkAgain = await engine.exportLipGif({ ...blinkBase, blink: true, blinkSpeed: 2 });
+    assert.ok(
+      blinkAgain.buffer.equals(blinkOn.buffer),
+      "两次同参数眨眼导出不一致，眨眼不可复现（时刻表种子可能被污染了）"
+    );
+    ok("两次眨眼导出字节一致");
 
     process.stdout.write(`\n全部通过（${passed} 项）\n`);
   } finally {

@@ -87,6 +87,8 @@ ${color.bold("anim 选项")}
   --no-bob                关掉浮动
   --bob-amp <百分比>      浮动幅度 0~100，默认 50
   --bob-freq <数值x10>    浮动频率，10~60 表示 1.0~6.0Hz，默认 30
+  --blink                 自动眨眼（BETA，需该立绘自带闭眼素材，默认关）
+  --blink-speed <倍率>    眨眼速度 0.5~2.0，默认 1.0，间隔和合眼时长一起缩放
   --format <gif|mp4|webm> 输出格式，默认 gif
   --encoder <auto|offline|record>  MP4 编码方式，默认 auto
                           auto：先试离线编码（页面逐帧渲染 + WebCodecs，不等音频播完），
@@ -172,6 +174,8 @@ const OPTIONS = {
   "no-bob": { type: "boolean" },
   "bob-amp": { type: "string" },
   "bob-freq": { type: "string" },
+  blink: { type: "boolean" },
+  "blink-speed": { type: "string" },
   "encode-timeout": { type: "string" },
 
   list: { type: "string", short: "l" },
@@ -423,6 +427,9 @@ async function animJob(engine, j, ctx = {}) {
     bob: j.bob !== undefined ? !!j.bob : j["no-bob"] ? false : undefined,
     bobAmp: j["bob-amp"] === undefined ? undefined : num(j["bob-amp"], 50, "bob-amp"),
     bobFreq: j["bob-freq"] === undefined ? undefined : num(j["bob-freq"], 30, "bob-freq"),
+    blink: !!j.blink,
+    blinkSpeed:
+      j["blink-speed"] === undefined ? undefined : num(j["blink-speed"], 1, "blink-speed"),
     timeout: num(j["encode-timeout"], 600000, "encode-timeout"),
   };
 
@@ -521,6 +528,7 @@ async function animJob(engine, j, ctx = {}) {
     size: `${result.width}x${result.height}`,
     regions: result.regions,
     mouthFrames: result.mouthFrames,
+    blink: result.blink ? { ...result.blink, requested: !!j.blink } : undefined,
     missing: result.missing,
     framesDir: frames,
     encoder: usedEncoder,
@@ -1071,6 +1079,9 @@ async function cmdAnim(opts, paths) {
     bob: opts.bob !== undefined ? !!opts.bob : opts["no-bob"] ? false : undefined,
     "bob-amp": opts["bob-amp"] === undefined ? undefined : num(opts["bob-amp"], 50, "bob-amp"),
     "bob-freq": opts["bob-freq"] === undefined ? undefined : num(opts["bob-freq"], 30, "bob-freq"),
+    blink: !!opts.blink,
+    "blink-speed":
+      opts["blink-speed"] === undefined ? undefined : num(opts["blink-speed"], 1, "blink-speed"),
     "encode-timeout": num(opts["encode-timeout"], 600000, "encode-timeout"),
   };
 
@@ -1104,6 +1115,15 @@ async function cmdAnim(opts, paths) {
         );
       } else if (result.format === "mp4" || result.format === "webm") {
         log.step("实时录制导出" + (result.format === "mp4" ? "（--encoder offline 可快很多）" : ""));
+      }
+      if (result.blink) {
+        if (result.blink.requested && !result.blink.hasEyeSwap) {
+          log.warn(`这个立绘没有闭眼素材，自动眨眼本次无效（换带闭眼素材的立绘再试）`);
+        } else if (result.blink.enabled) {
+          log.step(
+            `自动眨眼 ${result.blink.windows} 次  ${result.blink.speed}×  闭眼帧「${result.blink.closedName}」`
+          );
+        }
       }
       if (result.framesDir) log.step(`序列帧：${result.framesDir.count} 张 → ${result.framesDir.dir}`);
       if (result.missing.length) {

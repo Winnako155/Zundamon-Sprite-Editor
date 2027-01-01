@@ -649,6 +649,9 @@ export class Engine {
    * @param {boolean} [opt.bob] 说话时整体上下浮动
    * @param {number} [opt.bobAmp] 浮动幅度（0~100）
    * @param {number} [opt.bobFreq] 浮动频率 ×10（10~60 即 1.0~6.0Hz）
+   * @param {boolean} [opt.blink] 自动眨眼（BETA）。缺省按 false 处理——批量任务之间不串状态，
+   *   和编辑器里默认关闭一致；要开就显式传 true
+   * @param {number} [opt.blinkSpeed] 眨眼速度倍率（0.5~2.0，页面滑条同档）
    * @param {number} [opt.timeout] 编码超时
    */
   /**
@@ -666,6 +669,8 @@ export class Engine {
       bob,
       bobAmp,
       bobFreq,
+      blink = false,
+      blinkSpeed = 1,
       timeout = 600000,
       // GIF 只有 480 宽，MP4 能到 1080；这里由调用方决定上限
       maxWidth = 480,
@@ -751,6 +756,23 @@ export class Engine {
             el.dispatchEvent(new Event("change", { bubbles: true }));
           }
         }
+        // 自动眨眼（BETA）：勾选框的 onchange 才会把状态写进 lipState，
+        // 直接改 checked 不生效；速度滑条同理，用 input 事件走同一条路径。
+        // 没闭眼素材时页面会把勾选框置灰，这里照设不报错——是否真的会眨由后面的 info 回读确认。
+        if (o.blink !== null && o.blink !== undefined) {
+          const el = document.getElementById("input_lipBlink");
+          if (el) {
+            el.checked = !!o.blink;
+            el.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        }
+        // 时长已由音频定下，这里重排一次时刻表，下面的回读和导出用的是同一份
+        if (typeof window.lipBuildBlinkWindows === "function") window.lipBuildBlinkWindows();
+        if (o.blinkSpeed !== null && o.blinkSpeed !== undefined) {
+          // 页面滑条是 50~200（0.5×~2.0×），超范围时收到最近一档，和在界面上拖到底等价
+          const pct = Math.round(Math.min(200, Math.max(50, o.blinkSpeed * 100)) / 10) * 10;
+          setRange("input_lipBlinkSpeed", pct);
+        }
         const sizeEl = document.getElementById("input_lipExportSize");
         if (sizeEl && o.width) {
           const want = String(o.width);
@@ -774,7 +796,7 @@ export class Engine {
           if (typeof window.lipCommitExportFps === "function") window.lipCommitExportFps();
         }
       },
-      { sensitivity, smooth, bob, bobAmp, bobFreq, width, fps }
+      { sensitivity, smooth, bob, bobAmp, bobFreq, blink, blinkSpeed, width, fps }
     );
 
     // 5) 静态图层与区间快照的图片都得加载完，否则导出的帧会缺层
@@ -796,6 +818,18 @@ export class Engine {
         width: Math.min(maxW, got),
         regions: window.lipState.regions.length,
         mouthFrames: window.lipState.mouthFrames.length,
+        blink: (() => {
+          const sw = window.lipState.eyeSwap;
+          return {
+            enabled: !!window.lipState.blinkEnabled,
+            speed: Number(window.lipState.blinkSpeed || 1),
+            // 有没有可用的闭眼素材：没有的话 enabled 会被页面当作无效
+            hasEyeSwap: !!sw,
+            closedName: sw && sw.closed ? sw.closed.name : "",
+            // 时刻表长度直接反映速度与时长：为 0 说明这一轮不会眨
+            windows: Array.isArray(window.lipState.blinkWindows) ? window.lipState.blinkWindows.length : 0,
+          };
+        })(),
       };
     }, maxWidth);
     // H.264 要求宽高为偶数，这里先对齐，后面编码和输出都按这个尺寸走
@@ -885,6 +919,7 @@ export class Engine {
       frames: Math.max(1, Math.round(info.duration * info.fps)),
       regions: info.regions,
       mouthFrames: info.mouthFrames,
+      blink: info.blink,
       missing: await this.page.evaluate(() => (window.__zseMissing || []).slice()),
     };
   }
@@ -955,6 +990,7 @@ export class Engine {
       frames: Math.max(1, Math.round(info.duration * info.fps)),
       regions: info.regions,
       mouthFrames: info.mouthFrames,
+      blink: info.blink,
       missing: await this.page.evaluate(() => (window.__zseMissing || []).slice()),
     };
   }
