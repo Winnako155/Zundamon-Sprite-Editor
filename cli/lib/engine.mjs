@@ -256,6 +256,34 @@ export class Engine {
     }, code);
   }
 
+  /**
+   * 采集当前界面状态成一份项目数据（.zseproj 的 JSON 对象）。
+   * 不含音频字节，结构与 web 端 zseProjCollect() 完全一致。
+   */
+  async project() {
+    return this.page.evaluate(() => {
+      if (typeof window.zseProjCollect !== "function") throw new Error("当前页面没有项目文件支持");
+      return window.zseProjCollect();
+    });
+  }
+
+  /**
+   * 套用一份项目数据：立绘、图层勾选、朗读参数、区间样式、导出设置。
+   * 音频由调用方自己喂（--audio），所以这里 skipAudio，避免把内嵌音频又读一遍。
+   */
+  async applyProject(data) {
+    return this.page.evaluate(async (d) => {
+      if (typeof window.zseProjApplyData !== "function") throw new Error("当前页面没有项目文件支持");
+      await window.zseProjApplyData(d, { skipAudio: true });
+      return {
+        actor: window.nowActor,
+        actorKey: window.nowActorKey,
+        mode: window.nowMode,
+        regions: (window.lipState && window.lipState.regions ? window.lipState.regions.length : 0),
+      };
+    }, data);
+  }
+
   /** 只解析预设码语法，不改页面勾选；用于 `zse preset --decode` 校验和转储 */
   async parsePreset(code) {
     return this.page.evaluate((raw) => {

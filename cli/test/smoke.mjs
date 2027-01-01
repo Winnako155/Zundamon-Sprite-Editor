@@ -209,6 +209,54 @@ async function main() {
     );
     ok("两次眨眼导出字节一致");
 
+    // 6) 项目文件（.zseproj）：采集 → 改参数 → 套回去，参数与区间都要还原
+    await engine.loadActor(ACTOR);
+    const projGif = await engine.exportLipGif({ ...gifOpt, audio: makeWav(2) });
+    assert.ok(projGif.frames > 0, "项目用例的基准导出失败");
+    // 导出后音频时长已就绪，区间才能落位，所以这时候采集快照
+    const snap = await engine.project();
+    assert.equal(snap.format, "zundamon-sprite-editor-project", "项目快照的 format 不对");
+    assert.equal(snap.sprite.actorKey, ACTOR, "项目快照里的立绘 id 不对");
+    assert.ok(Array.isArray(snap.sprite.picks) && snap.sprite.picks.length > 0, "项目快照里没有图层勾选");
+    assert.equal(snap.audio.data, null, "项目快照不该自带音频字节");
+    ok(`项目快照：${snap.sprite.picks.length} 个图层 / ${snap.lip.regions.length} 个区间`);
+
+    // 改掉灵敏度再套回去，值必须回到项目里的那个数
+    snap.lip.sensitivity = "37";
+    await engine.page.evaluate(() => {
+      const el = document.getElementById("input_lipSensitivity");
+      el.value = "90";
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const applied = await engine.applyProject(snap);
+    assert.equal(applied.actorKey, ACTOR, "套用项目后立绘 id 变了");
+    const after = await engine.project();
+    assert.equal(after.lip.sensitivity, "37", `灵敏度没还原：${after.lip.sensitivity}`);
+    assert.equal(
+      after.lip.regions.length,
+      snap.lip.regions.length,
+      `区间没还原：${after.lip.regions.length} / ${snap.lip.regions.length}`
+    );
+    ok(`项目套用：灵敏度 ${after.lip.sensitivity}、区间 ${after.lip.regions.length} 个`);
+
+    // 同一份项目套两次、各导一次：字节必须一致（项目是真的可复现，不是碰巧）
+    const p1 = await engine.exportLipGif({ ...gifOpt, audio: makeWav(2) });
+    await engine.applyProject(snap);
+    const p2 = await engine.exportLipGif({ ...gifOpt, audio: makeWav(2) });
+    assert.ok(p1.buffer.equals(p2.buffer), "两次套用同一项目后导出不一致");
+    assert.equal(p1.frames, projGif.frames, "套用项目后帧数变了");
+    ok("同一项目两次导出字节一致");
+
+    // 6b) 不是项目文件的数据必须拒绝
+    let rejected = false;
+    try {
+      await engine.applyProject({ hello: 1 });
+    } catch (e) {
+      rejected = true;
+    }
+    assert.ok(rejected, "非项目数据没有被拒绝");
+    ok("非项目数据被拒绝");
+
     process.stdout.write(`\n全部通过（${passed} 项）\n`);
   } finally {
     await engine.close();

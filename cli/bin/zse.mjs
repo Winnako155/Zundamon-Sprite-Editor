@@ -78,6 +78,7 @@ ${color.bold("anim 选项")}
   --char, -c <id>         立绘 id
   --preset <码>           预设码（会用其中的静态层，嘴部由音频驱动）
   --set "分组=素材"       预选静态层（眼睛、腮红等），可重复
+  --project <文件>        读 .zseproj：立绘、图层勾选、口型参数、区间样式、导出设置全按项目来
   --audio <文件>          必填，驱动口型的音频，mp3 / wav / m4a / ogg
   --width <像素>          GIF 宽度，默认 480（编辑器上限 480）
   --fps <帧率>            帧率，默认 30（上限 60）
@@ -137,6 +138,7 @@ ${color.bold("示例")}
   zse sheet -c ankomon -l 嘴巴 --cols 5 -o mouths.png
   zse anim -c ankomon --audio 台词.wav --set "眼睛=睁开" -o 说话.gif
   zse anim -c ankomon --audio 台词.wav --format mp4 -o 说话.mp4
+  zse anim --project 小剧场.zseproj --audio 台词.wav -o 说话.gif
   zse anim -c ankomon --audio 台词.wav --format webm --frames-dir frames
   zse bqb -c ankomon --layers-file sticker.json -o sticker.png
   zse batch jobs.json --outdir ./小剧场
@@ -155,6 +157,7 @@ const OPTIONS = {
   char: { type: "string", short: "c" },
   preset: { type: "string" },
   "preset-file": { type: "string" },
+  project: { type: "string" },
   set: { type: "string", multiple: true },
   direct: { type: "boolean" },
   out: { type: "string", short: "o" },
@@ -326,10 +329,48 @@ async function writeManifest(outFile, result) {
 }
 
 /** 公共的“选立绘 + 预设码 + 点静态层”准备步骤，render / info / bqb 共用 */
+/** 读 .zseproj：只做格式与版本校验，字段的语义交给页面里的 zseProjApplyData */
+async function readProjectFile(file) {
+  const abs = path.resolve(file);
+  let raw;
+  try {
+    raw = await fsp.readFile(abs, "utf8");
+  } catch (e) {
+    throw new Error("读不到项目文件：" + abs);
+  }
+  let data;
+  try {
+    data = JSON.parse(raw);
+  } catch (e) {
+    throw new Error("项目文件不是合法 JSON：" + abs);
+  }
+  if (!data || data.format !== "zundamon-sprite-editor-project") {
+    throw new Error("这不是项目文件（format 字段不对）：" + abs);
+  }
+  const v = Number(data.version || 0);
+  if (!(v >= 1)) throw new Error("项目文件缺少版本号：" + abs);
+  if (v > 1) {
+    throw new Error(`项目文件版本 ${v} 比当前 CLI 支持的新，升级后再试：npm i -g .`);
+  }
+  return data;
+}
+
 async function prepareActor(engine, job) {
   const presetText = job.preset || "";
-  const key = job.char || (presetText ? actorKeyFromPreset(presetText) : "");
-  if (!key) throw new Error("需要 --char <立绘id> 或 --preset <预设码>。先跑 zse list 看看有哪些。");
+  const project = job.project || null;
+  const projectKey = project && project.sprite ? String(project.sprite.actorKey || "") : "";
+  const key = job.char || projectKey || (presetText ? actorKeyFromPreset(presetText) : "");
+  if (!key) throw new Error("需要 --char <立绘id>、--preset <预设码> 或 --project <项目文件>。先跑 zse list 看看有哪些。");
+
+  // 项目文件自带立绘和整套设置：直接套进去，不再走 --preset / --set
+  if (project) {
+    if (job.char && projectKey && job.char !== projectKey) {
+      throw new Error(`--char ${job.char} 与项目里的立绘 ${projectKey} 不一致，二选一`);
+    }
+    const applied = await engine.applyProject(project);
+    if (job.sets && job.sets.length) log.warn("用了 --project，--set 会被项目里的勾选覆盖，先按项目来");
+    return { key: applied.actorKey || key, info: { name: applied.actor, w: 0, h: 0 }, project: true };
+  }
 
   const info = await engine.loadActor(key);
   if (presetText) {
@@ -390,8 +431,11 @@ function extFromMime(mime) {
  */
 async function animJob(engine, j, ctx = {}) {
   const presetText = j.preset || "";
-  const key = j.char || (presetText ? actorKeyFromPreset(presetText) : "");
-  if (!key) throw new Error("anim 任务需要 char 或 preset");
+  // batch 的 job 里 project 可以写文件路径，也可以内联整份对象
+  if (typeof j.project === "string") j.project = await readProjectFile(j.project);
+  const projectKey = j.project && j.project.sprite ? String(j.project.sprite.actorKey || "") : "";
+  const key = j.char || projectKey || (presetText ? actorKeyFromPreset(presetText) : "");
+  if (!key) throw new Error("anim 任务需要 char、preset 或 project");
   if (!j.audio) throw new Error("anim 任务需要 audio 音频文件");
 
   const { abs: audioAbs, audio } = await readAudioFile(j.audio);
@@ -414,6 +458,7 @@ async function animJob(engine, j, ctx = {}) {
     char: j.char,
     preset: presetText,
     sets: j.sets || [],
+    project: j.project || null,
     direct: !!j.direct,
   });
 
@@ -427,7 +472,7 @@ async function animJob(engine, j, ctx = {}) {
     bob: j.bob !== undefined ? !!j.bob : j["no-bob"] ? false : undefined,
     bobAmp: j["bob-amp"] === undefined ? undefined : num(j["bob-amp"], 50, "bob-amp"),
     bobFreq: j["bob-freq"] === undefined ? undefined : num(j["bob-freq"], 30, "bob-freq"),
-    blink: !!j.blink,
+    blink: j.project && j.blink === undefined ? undefined : !!j.blink,
     blinkSpeed:
       j["blink-speed"] === undefined ? undefined : num(j["blink-speed"], 1, "blink-speed"),
     timeout: num(j["encode-timeout"], 600000, "encode-timeout"),
@@ -777,8 +822,40 @@ async function renderOne(engine, job) {
   const started = timer();
 
   const presetText = job.preset || "";
-  const key = job.char || (presetText ? actorKeyFromPreset(presetText) : "");
-  if (!key) throw new Error("需要 --char 或 --preset 指定立绘");
+  const projectKey = job.project && job.project.sprite ? String(job.project.sprite.actorKey || "") : "";
+  const key = job.char || projectKey || (presetText ? actorKeyFromPreset(presetText) : "");
+  if (!key) throw new Error("需要 --char、--preset 或 --project 指定立绘");
+
+  // 项目文件自带立绘和整套勾选：套完之后不再走 --preset / --set
+  if (job.project) {
+    if (job.char && projectKey && job.char !== projectKey) {
+      throw new Error(`--char ${job.char} 与项目里的立绘 ${projectKey} 不一致，二选一`);
+    }
+    const applied = await engine.applyProject(job.project);
+    if ((job.sets && job.sets.length) || presetText) log.warn("用了 --project，--preset / --set 会被项目里的设置覆盖，先按项目来");
+    const outAbs0 = await ensureOut(job.out);
+    const { dataUrl: d0, missing: m0, empty: e0 } = await engine.renderPng();
+    const finalUrl0 = await engine.transform(d0, {
+      scale: job.scale,
+      bg: job.bg,
+      trim: job.trim,
+      pad: job.pad,
+      size: job.size,
+    });
+    const bytes0 = await writePng(outAbs0, finalUrl0);
+    const parts0 = await engine.parts();
+    return {
+      file: outAbs0,
+      bytes: bytes0,
+      actorKey: applied.actorKey || key,
+      actor: applied.actor,
+      canvas: `${parts0.canvas.width}x${parts0.canvas.height}`,
+      preset: parts0.preset,
+      missing: m0,
+      empty: e0,
+      ms: Math.round(started() * 1000),
+    };
+  }
 
   const info = await engine.loadActor(key);
 
@@ -855,15 +932,20 @@ async function applySetsDirect(engine, sets) {
 async function cmdRender(opts, paths) {
   const presetText = await readPresetText(opts);
   const sets = (opts.set || []).map(parseSetArg);
-  const key = opts.char || (presetText ? actorKeyFromPreset(presetText) : "");
+  const project = opts.project ? await readProjectFile(opts.project) : null;
+  const projectKey = project && project.sprite ? String(project.sprite.actorKey || "") : "";
+  const key = opts.char || projectKey || (presetText ? actorKeyFromPreset(presetText) : "");
 
-  if (!key) throw new Error("需要 --char <立绘id> 或 --preset <预设码>。先跑 zse list 看看有哪些。");
+  if (!key) {
+    throw new Error("需要 --char <立绘id>、--preset <预设码> 或 --project <项目文件>。先跑 zse list 看看有哪些。");
+  }
 
   const outFile = opts.out || `${key}.png`;
   const job = {
     char: opts.char,
     preset: presetText,
     sets,
+    project,
     direct: !!opts.direct,
     out: outFile,
     scale: num(opts.scale, 1, "scale"),
@@ -1054,14 +1136,19 @@ async function cmdSheet(opts, paths) {
 async function cmdAnim(opts, paths) {
   const presetText = await readPresetText(opts);
   const sets = (opts.set || []).map(parseSetArg);
-  const key = opts.char || (presetText ? actorKeyFromPreset(presetText) : "");
-  if (!key) throw new Error("需要 --char <立绘id> 或 --preset <预设码>。先跑 zse list 看看有哪些。");
+  const project = opts.project ? await readProjectFile(opts.project) : null;
+  const projectKey = project && project.sprite ? String(project.sprite.actorKey || "") : "";
+  const key = opts.char || projectKey || (presetText ? actorKeyFromPreset(presetText) : "");
+  if (!key) {
+    throw new Error("需要 --char <立绘id>、--preset <预设码> 或 --project <项目文件>。先跑 zse list 看看有哪些。");
+  }
   if (!opts.audio) throw new Error("需要 --audio <音频文件>（mp3 / wav / m4a / ogg 都行）");
 
   const job = {
     char: opts.char,
     preset: presetText,
     sets,
+    project,
     direct: !!opts.direct,
     audio: opts.audio,
     out: opts.out,
@@ -1079,7 +1166,8 @@ async function cmdAnim(opts, paths) {
     bob: opts.bob !== undefined ? !!opts.bob : opts["no-bob"] ? false : undefined,
     "bob-amp": opts["bob-amp"] === undefined ? undefined : num(opts["bob-amp"], 50, "bob-amp"),
     "bob-freq": opts["bob-freq"] === undefined ? undefined : num(opts["bob-freq"], 30, "bob-freq"),
-    blink: !!opts.blink,
+    // 用项目文件时，没显式给 --blink 就不动页面里的设定；否则保持「默认关」的老行为
+    blink: project && opts.blink === undefined ? undefined : !!opts.blink,
     "blink-speed":
       opts["blink-speed"] === undefined ? undefined : num(opts["blink-speed"], 1, "blink-speed"),
     "encode-timeout": num(opts["encode-timeout"], 600000, "encode-timeout"),
