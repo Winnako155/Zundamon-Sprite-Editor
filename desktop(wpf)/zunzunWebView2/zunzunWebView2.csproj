@@ -137,6 +137,10 @@
     <Content Include="ico_256x256.ico">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <!-- 深色版窗口图标：系统为深色时用它替换上面那张，不进 exe 资源，只随文件一起复制 -->
+    <Content Include="ico_256x256_dark.ico">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
     <Resource Include="ico.png" />
     <Content Include="zunzun\**\*.*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

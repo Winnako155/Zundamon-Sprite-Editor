@@ -59,7 +59,7 @@
         <div id="canvasView"><!--画布视图-->
             <canvas id="canvas" style="display: none;"></canvas> <!--隐藏起来，后期用img显示，这样不用调整大小(-->
             <canvas id="bqbCanvas" style="display: none;"></canvas>
-            <img id="img_canvasResult" alt="展示区"  src="res/no-image.png" style="border-radius: 10px;">
+            <img id="img_canvasResult" alt="展示区"  src="res/no-image.png" data-src-light="res/no-image.png" data-src-dark="res/no-image-dark.png" style="border-radius: 10px;">
             <canvas id="lipPreviewCanvas" style="display: none;"></canvas> <!--朗读对口型模式的预览画布-->
             <div id="dragOverlay"></div> <!--透明手势层：接管触摸，避免 webview 长按图片触发原生拖拽-->
             <!-- 电脑端（WebView2）复制按钮：贴着展示区左下角内侧，跟随展示区尺寸/布局；手机端由脚本自动隐藏 -->
@@ -761,9 +761,9 @@
     <!-- 对话框_编辑器模式 -->
     <div id="dialogView_mode">
         <h1 style="margin-bottom: 20px;" id="dialogView_mode_title">编辑器模式</h1>
-        <img src="res/img/mode_sprite.png" alt="完整立绘模式" id="dialogView_mode_sprite">
-        <img src="res/img/mode_bqb.png" alt="表情包模式" id="dialogView_mode_bqb">
-        <img src="res/img/mode_lip.png" alt="朗读对口型模式" id="dialogView_mode_lip">
+        <img src="res/img/mode_sprite.png" data-src-light="res/img/mode_sprite.png" data-src-dark="res/img/mode_sprite-dark.png" alt="完整立绘模式" id="dialogView_mode_sprite">
+        <img src="res/img/mode_bqb.png" data-src-light="res/img/mode_bqb.png" data-src-dark="res/img/mode_bqb-dark.png" alt="表情包模式" id="dialogView_mode_bqb">
+        <img src="res/img/mode_lip.png" data-src-light="res/img/mode_lip.png" data-src-dark="res/img/mode_lip-dark.png" alt="朗读对口型模式" id="dialogView_mode_lip">
     </div>
 
     <!-- 立绘介绍全屏界面：选中立绘后展示人物名、画师、立绘、半透明背景大图和提示文本 -->

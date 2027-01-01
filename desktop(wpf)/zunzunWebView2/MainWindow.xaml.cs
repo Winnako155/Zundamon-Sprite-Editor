@@ -1,4 +1,5 @@
 ﻿using Microsoft.Web.WebView2.Core;
+using Microsoft.Win32;
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -201,13 +202,35 @@ namespace zunzunWebView2
         [DllImport("user32.dll")]
         private static extern bool DestroyIcon(IntPtr hIcon);
 
+        // Windows 应用深浅色（个性化里的“应用模式”）：AppsUseLightTheme=0 表示深色。
+        // 深色任务栏上压一张浅底图标会很跳，所以深色时改用 ico_256x256_dark.ico；
+        // 读不到就按浅色处理，不让图标成为启动失败的原因。
+        private static bool UseDarkAppIcon()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(
+                    @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                {
+                    object value = key == null ? null : key.GetValue("AppsUseLightTheme");
+                    if (value is int) { return (int)value == 0; }
+                }
+            }
+            catch { /* 注册表读不到就当浅色 */ }
+            return false;
+        }
+
         // 从 ICO 里按目标像素取帧，避免系统/WPF 拿 512 大图缩放导致发糊：
         // 标题栏和任务栏用小图标（16 DIP），Alt-Tab 用大图标（32 DIP），按当前 DPI 换算成物理像素
         private void ApplyWindowIcons()
         {
             IntPtr hwnd = new WindowInteropHelper(this).Handle;
             if (hwnd == IntPtr.Zero) { return; }
-            string iconPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ico_256x256.ico");
+            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            string darkPath = Path.Combine(baseDir, "ico_256x256_dark.ico");
+            string iconPath = UseDarkAppIcon() && File.Exists(darkPath)
+                ? darkPath
+                : Path.Combine(baseDir, "ico_256x256.ico");
             if (!File.Exists(iconPath)) { return; }
 
             DpiScale dpi = VisualTreeHelper.GetDpi(this);

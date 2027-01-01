@@ -3,7 +3,7 @@
    - 选择结果存 localStorage（键 zse-theme）
    - 解析成 light|dark 写到 <html data-theme>，CSS 只认这个属性
    - 顶栏 #select_theme 下拉切换；系统主题变化时，auto 模式自动跟随
-   - 深色下把预览占位图换成暗色版素材，并给标签页换暗色图标
+   - 深色下把写了 data-src-dark 的成对素材换成暗色版，并给标签页换暗色图标
    ============================================================ */
 (function () {
     'use strict';
@@ -11,7 +11,6 @@
     var KEY = 'zse-theme';
     var ORDER = ['auto', 'light', 'dark'];
     var LABEL = { auto: '主题：跟随系统', light: '主题：浅色', dark: '主题：深色' };
-    var PLACEHOLDER = { light: 'res/no-image.png', dark: 'res/no-image-dark.png' };
     var media = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 
     function stored() {
@@ -43,23 +42,28 @@
         sel.title = LABEL[mode] || LABEL.auto;
     }
 
-    // 预览区占位图：浅色用原图，深色换暗色版（暗色版只有左侧文案改色，右侧立绘一致）。
-    // 只在这两个占位素材之间来回换；用户选了真实立绘时 src 不匹配，就不动它。
-    function syncPlaceholder() {
-        var img = document.getElementById('img_canvasResult');
-        if (!img) return;
-        var cur = img.getAttribute('src') || '';
-        if (!/no-image(-dark)?\.png(\?|$)/.test(cur)) return;
-        var want = PLACEHOLDER[themeNow()];
-        if (cur !== want) img.setAttribute('src', want);
+    // 成对的浅/深素材：元素上写 data-src-light / data-src-dark，深色下自动换成暗色版。
+    // 只在“当前 src 正好是这一对里的一张”时才换，所以预览区换成真实立绘后不会被改回去。
+    function syncSwaps() {
+        var list = document.querySelectorAll('[data-src-dark]');
+        for (var i = 0; i < list.length; i++) {
+            var el = list[i];
+            var light = el.getAttribute('data-src-light') || '';
+            var dark = el.getAttribute('data-src-dark') || '';
+            var cur = el.getAttribute('src') || '';
+            var want = themeNow() === 'dark' ? dark : light;
+            if (!want || cur === want) continue;
+            if (cur === light || cur === dark) el.setAttribute('src', want);
+        }
     }
 
-    function watchPlaceholder() {
-        var img = document.getElementById('img_canvasResult');
-        if (!img) return;
-        syncPlaceholder();
-        if (window.MutationObserver) {
-            new MutationObserver(syncPlaceholder).observe(img, { attributes: true, attributeFilter: ['src'] });
+    function watchSwaps() {
+        syncSwaps();
+        if (!window.MutationObserver) return;
+        var mo = new MutationObserver(syncSwaps);
+        var list = document.querySelectorAll('[data-src-dark]');
+        for (var i = 0; i < list.length; i++) {
+            mo.observe(list[i], { attributes: true, attributeFilter: ['src'] });
         }
     }
 
@@ -85,7 +89,7 @@
         root.setAttribute('data-theme', resolve(mode));
         root.setAttribute('data-theme-mode', mode);
         syncSelect(mode);
-        syncPlaceholder();
+        syncSwaps();
         syncFavicon();
     }
 
@@ -102,7 +106,7 @@
     // 首次进入：head 里的内联脚本已经先刷过一遍，这里补上下拉框回填与素材切换
     function init() {
         paint(stored());
-        watchPlaceholder();
+        watchSwaps();
         // 下拉框用 onchange 触发，这里不再重复绑定，避免一次操作切两档
         if (media) {
             var onChange = function () {

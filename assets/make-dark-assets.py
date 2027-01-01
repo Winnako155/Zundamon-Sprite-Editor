@@ -1,21 +1,26 @@
 #!/usr/bin/env python3
-"""生成深色模式用的两枚派生素材（源图都是浅色版，改版后可重跑本脚本）。
+"""生成深色模式用的派生素材（源图都是浅色版，改版后可重跑本脚本）。
 
 跑法（在仓库根目录）：
     python3 assets/make-dark-assets.py
 
 产出：
-    assets/app-icon-dark.png                              暗色底的应用图标
-    desktop(wpf)/zunzunWebView2/zunzun/res/favicon-dark.png  64×64 标签页图标
-    desktop(wpf)/zunzunWebView2/zunzun/res/no-image-dark.png 预览区暗色占位图
+    assets/app-icon-dark.png                                  暗色底的应用图标
+    desktop(wpf)/zunzunWebView2/zunzun/res/favicon-dark.png    64×64 标签页图标
+    desktop(wpf)/zunzunWebView2/zunzun/res/no-image-dark.png   预览区暗色占位图
+    desktop(wpf)/zunzunWebView2/zunzun/res/img/mode_*-dark.png 模式选择弹窗三张配图
+    desktop(wpf)/zunzunWebView2/ico_256x256_dark.ico           深色窗口图标（多尺寸）
 
-只依赖 Pillow。两处改色都是"保住原画"的思路：
-- 图标：从圆角方形四角向内泛洪填充，只吃掉浅色低饱和的底图，遇到角色描边就停，
+只依赖 Pillow。改色都是"保住原画"的思路：
+- 图标 / ICO：从圆角方形四角向内泛洪填充，只吃掉浅色低饱和的底图，遇到角色描边就停，
   所以白衬衫、肤色这些浅色仍原样保留；底图换成与 --ui-surface 同色系的深色。
 - 占位图：只动左侧文案区（x < 350，右侧是立绘插画，逐像素不动）；
   深绿描边提亮成浅薄荷，badge"深绿底 + 白字"的板子靠连通域面积识别出来，
   换成亮一档的深绿，里面的白字才不会变成浅底浅字。
+- 模式配图：整块底板换成同色系的深色，右侧文案按"离底色的距离"反向提亮，
+  左侧的立绘 / 图标 / 声波原样保留。
 """
+import colorsys
 import os
 from collections import deque
 
@@ -28,6 +33,10 @@ ICON_DARK = os.path.join(ROOT, 'assets', 'app-icon-dark.png')
 FAVICON_DARK = os.path.join(WEB, 'res', 'favicon-dark.png')
 PLACEHOLDER = os.path.join(WEB, 'res', 'no-image.png')
 PLACEHOLDER_DARK = os.path.join(WEB, 'res', 'no-image-dark.png')
+MODE_IMGS = ['mode_sprite', 'mode_bqb', 'mode_lip']
+MODE_DIR = os.path.join(WEB, 'res', 'img')
+ICO_DARK = os.path.join(ROOT, 'desktop(wpf)', 'zunzunWebView2', 'ico_256x256_dark.ico')
+ICO_SIZES = [(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (24, 24), (16, 16)]
 
 PLATE = (32, 36, 41)      # 与 theme.css 的 --ui-surface 同色系
 
@@ -137,8 +146,44 @@ def darken_placeholder(src, dst, split_x=350, ink_v_max=150, plate_min_area=400)
     return out.size
 
 
+def darken_mode_card(src, dst, keep_x_max=112, plate_tol=26, plate_l=0.14, plate_s=0.28):
+    """模式配图：底板换深色，右侧文案反向提亮，左侧图形区不动。"""
+    im = Image.open(src).convert('RGBA')
+    w, h = im.size
+    px = im.load()
+    plate = px[w // 2, 0]          # 顶边中点就是底板色
+    ph, pl, ps = colorsys.rgb_to_hls(plate[0] / 255, plate[1] / 255, plate[2] / 255)
+    dark_plate = tuple(round(c * 255) for c in colorsys.hls_to_rgb(ph, plate_l, plate_s))
+
+    out = im.copy()
+    opx = out.load()
+    for y in range(h):
+        for x in range(w):
+            r, g, b, a = px[x, y]
+            if a == 0:
+                continue
+            if max(abs(r - plate[0]), abs(g - plate[1]), abs(b - plate[2])) <= plate_tol:
+                opx[x, y] = dark_plate + (a,)
+                continue
+            if x <= keep_x_max:     # 左侧图形区（立绘 / 图标 / 声波）原样保留
+                continue
+            hh, ll, ss = colorsys.rgb_to_hls(r / 255, g / 255, b / 255)
+            # 明度按"离底色的距离"反向映射：底色越浅、字越暗，反过来字就越亮；
+            # 直接 1-L 反相会让蓝色（本身明度就中等）压得太暗，这里补一档偏移
+            nl = max(0.30, min(0.96, 0.38 + (pl - ll) * 0.95))
+            opx[x, y] = tuple(round(c * 255) for c in
+                              colorsys.hls_to_rgb(hh, nl, min(1.0, ss * 1.05))) + (a,)
+    out.save(dst)
+    return out.size, plate, dark_plate
+
+
 if __name__ == '__main__':
-    print('icons  ', flood_bg_to_dark(ICON, ICON_DARK))
+    print('icon      ', flood_bg_to_dark(ICON, ICON_DARK))
     Image.open(ICON_DARK).convert('RGBA').resize((64, 64), Image.LANCZOS).save(FAVICON_DARK)
-    print('favicon', FAVICON_DARK)
+    print('favicon   ', FAVICON_DARK)
+    Image.open(ICON_DARK).convert('RGBA').save(ICO_DARK, format='ICO', sizes=ICO_SIZES)
+    print('ico       ', ICO_DARK)
     print('placeholder', darken_placeholder(PLACEHOLDER, PLACEHOLDER_DARK))
+    for name in MODE_IMGS:
+        print('mode      ', darken_mode_card(os.path.join(MODE_DIR, name + '.png'),
+                                             os.path.join(MODE_DIR, name + '-dark.png')))
