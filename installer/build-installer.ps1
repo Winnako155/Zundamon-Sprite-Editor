@@ -165,7 +165,20 @@ $iscc = Find-ISCC
 if (-not (Test-Path $outDir)) { New-Item -ItemType Directory -Force -Path $outDir | Out-Null }
 
 Write-Step "ISCC 打包（版本 $appVersion）"
-& $iscc "/DMyAppVersion=$appVersion" "/DMySourceDir=..\desktop(wpf)\zunzunWebView2\bin\$Configuration" $issPath
+$isccArgs = @(
+    "/DMyAppVersion=$appVersion"
+    "/DMySourceDir=..\desktop(wpf)\zunzunWebView2\bin\$Configuration"
+)
+
+# ChineseSimplified.isl 只有 Inno Setup 7 的官方安装包才带，6 里没有。
+# 缺文件时让脚本跳过中文界面（英文/日文照常），而不是编译直接报 include 失败
+$zhIsl = Join-Path (Split-Path -Parent $iscc) 'Languages\ChineseSimplified.isl'
+if (-not (Test-Path $zhIsl)) {
+    Write-Step '编译器里没有 Languages\ChineseSimplified.isl（Inno 6 的官方包就是这样），本次不生成中文界面'
+    $isccArgs += '/DMyNoZhcn=1'
+}
+
+& $iscc @isccArgs $issPath
 if ($LASTEXITCODE -ne 0) { throw " ISCC 编译失败（退出码 $LASTEXITCODE）" }
 
 $setupExe = Join-Path $outDir "ZundamonSpriteEditor-$appVersion-setup.exe"

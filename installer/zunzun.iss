@@ -110,45 +110,51 @@ UsePreviousAppDir=yes
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
-; 官方 Inno Setup 6 自带 ChineseSimplified.isl；若你的编译器里没有这个文件
-; （老版本或精简版），把下面这行删掉即可，其它不受影响
+; 简体中文语言文件（ChineseSimplified.isl）只有 Inno Setup 7 的官方包才带，
+; 6 的包里没有。build-installer.ps1 会探测编译器目录，缺文件就传 /DMyNoZhcn=1，
+; 这时中文界面整体跳过（英文/日文照常），而不是让编译直接失败。
+#ifndef MyNoZhcn
+  #define MyNoZhcn 0
+#endif
+#if MyNoZhcn == 0
 Name: "zhcn"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+#endif
 Name: "ja"; MessagesFile: "compiler:Languages\Japanese.isl"
 
 [CustomMessages]
+; 三语文案。中文整段用 #if 包着：编译器里没有 ChineseSimplified.isl 时一起跳过
+
+; ---- 英文 ----
 en.LaunchApp=Launch {#MyAppNameEn}
-zhcn.LaunchApp=启动俊达萌立绘编辑器
-ja.LaunchApp=起動する
-
 en.InstallWebView2=Microsoft Edge WebView2 Runtime (required by the app)
-zhcn.InstallWebView2=Microsoft Edge WebView2 运行时（程序必须依赖）
-ja.InstallWebView2=Microsoft Edge WebView2 ランタイム（必須）
-
 en.InstallDotNet=.NET Framework 4.7.2 (required by the app)
-zhcn.InstallDotNet=.NET Framework 4.7.2（程序必须依赖）
-ja.InstallDotNet=.NET Framework 4.7.2（必須）
-
 en.MissingRuntime=WebView2 Runtime is not installed on this machine.%n%nThe installer did not find a bundled copy, so it cannot install it for you. After finishing, please install "Microsoft Edge WebView2 Runtime" from Microsoft's download page, otherwise the app will not start.%n%nContinue anyway?
-zhcn.MissingRuntime=这台机器上没装 WebView2 运行时。%n%n安装包里也没有附带安装器，所以没法替你装上。装完之后请到微软官方页面下载「Microsoft Edge WebView2 Runtime」安装，否则程序打不开。%n%n仍然继续吗？
-ja.MissingRuntime=この PC には WebView2 ランタイムが入っていません。%n%n同梱のインストーラーも見つからないため、こちらでは導入できません。インストール完了後、Microsoft の配布ページから「Microsoft Edge WebView2 Runtime」を導入してください。導入しないとアプリは起動しません。%n%nこのまま続行しますか？
-
 en.MissingDotNet=.NET Framework 4.7.2 or newer was not found.%n%nThe app needs it. No bundled installer was found either, so please install it manually and run this setup again.%n%nContinue anyway?
-zhcn.MissingDotNet=没检测到 .NET Framework 4.7.2 或更高版本。%n%n程序需要它才能跑，安装包里也没附带离线安装器。请先手动装好 .NET Framework 4.7.2，再重新运行这个安装包。%n%n仍然继续吗？
-ja.MissingDotNet=.NET Framework 4.7.2 以上が見つかりません。%n%nアプリの実行に必要です。同梱のインストーラーも無いため、手動で導入してから再度セットアップを実行してください。%n%nこのまま続行しますか？
-
 en.ProgramFilesWarn=The app keeps the web assets in its own folder and rewrites them when it updates itself. If it is installed under Program Files, that write fails and the built-in updater stops working. Please keep the default folder under your user directory.
-zhcn.ProgramFilesWarn=程序会把自己目录里的网页资源整包替换来实现自更新。装到 Program Files 下就没法写回自己的目录，自更新会一直失败。请把安装路径留在默认的用户目录里。
-ja.ProgramFilesWarn=アプリは自分自身のフォルダー内の資産を書き換えて自動更新します。Program Files 以下に置くと書き込みできず、更新が失敗し続けます。既定のユーザーフォルダーのままにしてください。
-
-; 欢迎页（wpWelcome）的标题和说明：默认那两句只说「欢迎使用…安装向导」，
-; 这里换成能讲清「装到哪、要不要管理员、需要什么运行时」的话（[Code] 里替换）
 en.WelcomeTitle=Welcome to the {#MyAppNameEn} Setup Wizard
-zhcn.WelcomeTitle=欢迎安装{#MyAppName}
-ja.WelcomeTitle={#MyAppName} セットアップウィザードへようこそ
-
 en.WelcomeDesc=Version {#MyAppVersion}. This installs {#MyAppNameEn} into your own user folder, so no administrator rights are needed. The app runs on WebView2 Runtime and .NET Framework 4.7.2 or newer.%n%nClick Next to continue.
-zhcn.WelcomeDesc=版本 {#MyAppVersion}。会装到你自己的用户目录里，不需要管理员权限。程序运行需要 WebView2 运行时和 .NET Framework 4.7.2 或更高版本。%n%n点「下一步」继续。
+
+; ---- 日文 ----
+ja.LaunchApp=起動する
+ja.InstallWebView2=Microsoft Edge WebView2 ランタイム（必須）
+ja.InstallDotNet=.NET Framework 4.7.2（必須）
+ja.MissingRuntime=この PC には WebView2 ランタイムが入っていません。%n%n同梱のインストーラーも見つからないため、こちらでは導入できません。インストール完了後、Microsoft の配布ページから「Microsoft Edge WebView2 Runtime」を導入してください。導入しないとアプリは起動しません。%n%nこのまま続行しますか？
+ja.MissingDotNet=.NET Framework 4.7.2 以上が見つかりません。%n%nアプリの実行に必要です。同梱のインストーラーも無いため、手動で導入してから再度セットアップを実行してください。%n%nこのまま続行しますか？
+ja.ProgramFilesWarn=アプリは自分自身のフォルダー内の資産を書き換えて自動更新します。Program Files 以下に置くと書き込みできず、更新が失敗し続けます。既定のユーザーフォルダーのままにしてください。
+ja.WelcomeTitle={#MyAppName} セットアップウィザードへようこそ
 ja.WelcomeDesc=バージョン {#MyAppVersion}。ユーザー自身のフォルダーにインストールするため、管理者権限は不要です。実行には WebView2 ランタイムと .NET Framework 4.7.2 以上が必要です。%n%n「次へ」で続行します。
+
+; ---- 简体中文（仅在编译器带中文语言文件时生效） ----
+#if MyNoZhcn == 0
+zhcn.LaunchApp=启动俊达萌立绘编辑器
+zhcn.InstallWebView2=Microsoft Edge WebView2 运行时（程序必须依赖）
+zhcn.InstallDotNet=.NET Framework 4.7.2（程序必须依赖）
+zhcn.MissingRuntime=这台机器上没装 WebView2 运行时。%n%n安装包里也没有附带安装器，所以没法替你装上。装完之后请到微软官方页面下载「Microsoft Edge WebView2 Runtime」安装，否则程序打不开。%n%n仍然继续吗？
+zhcn.MissingDotNet=没检测到 .NET Framework 4.7.2 或更高版本。%n%n程序需要它才能跑，安装包里也没附带离线安装器。请先手动装好 .NET Framework 4.7.2，再重新运行这个安装包。%n%n仍然继续吗？
+zhcn.ProgramFilesWarn=程序会把自己目录里的网页资源整包替换来实现自更新。装到 Program Files 下就没法写回自己的目录，自更新会一直失败。请把安装路径留在默认的用户目录里。
+zhcn.WelcomeTitle=欢迎安装{#MyAppName}
+zhcn.WelcomeDesc=版本 {#MyAppVersion}。会装到你自己的用户目录里，不需要管理员权限。程序运行需要 WebView2 运行时和 .NET Framework 4.7.2 或更高版本。%n%n点「下一步」继续。
+#endif
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
