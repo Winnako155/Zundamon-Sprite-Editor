@@ -243,15 +243,24 @@ zse anim (-c <id> | --preset <码>) --audio <文件> [选项]
 | `--bob-freq <数值>` | 浮动频率，10~60 对应 1.0~6.0Hz，默认 30 |
 | `--format <gif\|mp4\|webm>` | 默认 `gif`；`mp4` 走离线编码，`webm` 仍走实时录制 |
 | `--encoder <auto\|offline\|record>` | MP4 编码方式，默认 `auto`：先试离线编码，环境不支持才退回实时录制；`record` 是老的 `MediaRecorder` 实时录制 |
-| `--bg <颜色>` | MP4 背景色，默认 `#0000ff`（编辑器同款蓝底） |
+| `--bg <颜色\|none>` | MP4 背景色，默认 `#0000ff`（编辑器同款蓝底）；`none` = 透明底，但 MP4 不带 alpha，实际会填黑 |
 | `--bitrate <比特/秒>` | MP4 视频码率，默认按 `宽×高×fps×0.1` 估 |
 | `--no-audio` | 只出画面，不封音轨 |
 | `--audio-bitrate <码率>` | 由 ffmpeg 补音轨时的 AAC 码率，默认 `128k` |
 | `--frames-dir <目录>` | 额外导出 PNG 序列帧；离线、可复现，后续可用 ffmpeg 自行封装 |
 | `-o, --out <文件>` | 默认 `./<id>.gif`；视频后缀会按实际 MIME 改成 `.mp4` 或 `.webm` |
 
-实测（俊达萌，30s 音频，720×1098，30fps）：900 帧、868 KB、**编码 3.5s（约 8.5× 实时）**，从启动浏览器到落盘 8.5s。
-老的实时录制方式同一份音频要等 30 秒以上，且掉帧会让视频短于音频。
+实测（Linux 桌面 Chromium，俊达萌，30s 音频，720×1098，30fps）：900 帧、868 KB、**编码 3.5s（约 8.5× 实时）**，
+从启动浏览器到落盘 8.5s。老的实时录制方式同一份音频要等 30 秒以上，且掉帧会让视频短于音频。
+
+**手机端（HBuilderX Android WebView / WebView2）还没有实测数据**，所以下面这张表留空待补：
+编辑器里「推荐」标记只在检测到 `WebCodecs` 时才出现，帮助文案也不再承诺具体速度。
+
+| 环境 | WebCodecs H.264 | 页面 AAC | 页面 Opus | 30s / 720p 编码耗时 | 备注 |
+|---|---|---|---|---|---|
+| Linux Chromium（作者机） | 支持 | 支持 | 支持 | 3.5s（约 8.5× 实时） | 已测 |
+| Android WebView（HBuilderX） | 未测 | 未测 | 未测 | 未测 | 待补：系统版本 + WebView 版本 |
+| WebView2（桌面端） | 未测 | 未测 | 未测 | 未测 | 待补：WebView2 版本 |
 
 GIF 链路是纯离线的：`decodeAudioData` → 每 20ms 统计能量得到张嘴包络 → 按包络挑嘴部素材逐帧绘制 → 页面内置的 LZW 编码器拼 GIF89a。所以**不依赖实时播放**，同样参数每次输出一致。
 
@@ -324,6 +333,8 @@ zse bqb -c ankomon --layers-file sticker.json -o sticker.png --manifest
 1. **表情包只做静态配置合成，不搬拖拽交互。** `zse bqb` 用配置里的坐标、缩放、旋转和字幕生成结果；编辑器里手动拖拽、图层选中态、缩略图面板这些 DOM 交互没有命令行对等物。
 2. **MP4 依赖 WebCodecs，WebM 依赖实时媒体能力。** MP4 离线编码只需 `VideoEncoder`（Chromium 94+ 就有）；
    缺 WebCodecs 的老内核会自动退回 `MediaRecorder` 实时录制，两者都不行时再建议改用 GIF/序列帧。
+   `--encoder offline` 只出 H.264 MP4，和 `--format webm` 同时给会直接报错；`--format webm` 会钉死容器，
+   内核对 WebM 录制不支持时报错，不会给你一个改了后缀的 MP4。
 3. **画师禁止二次配布的立绘无法渲染**（如 平鱼俊达萌 `zunFlatfish`、侧坐 `kiritanFlatfish`）：仓库里只有说明文字，图层要求使用者自己导入 PSD。CLI 会明确报错而不是给你一张空白图。
 4. **依赖页面内部实现**。`render()` / `switchActor()` / `allRowLists` 这些是主项目的既有约定，作者若改签名或 DOM id，CLI 需要跟着改。所以出错信息里都带了"可用列表"，方便第一时间定位。
 5. **串行渲染**。所有任务共享一个页面上下文（这是复用渲染管线、省掉每次冷启动的代价），所以 batch 不做并发；单张约 1.3–2s，1400×3300 的图约 5s 含启动。

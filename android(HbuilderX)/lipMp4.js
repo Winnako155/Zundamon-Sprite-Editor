@@ -191,7 +191,36 @@
         return fullBox('stss', 0, 0, parts);
     }
 
-    function makeStbl(stsdEntry, deltas, sizes, offsets, isKey, needStss) {
+    // 合成偏移表：解码顺序和显示顺序不一致（编码器出了 B 帧）时必须写，
+    // 否则播放器按解码顺序显示，画面会来回跳。offset 可能为负 → version 1（有符号）
+    function makeCtts(offsets) {
+        var grows = [];
+        for (var i = 0; i < offsets.length; i++) {
+            var last = grows[grows.length - 1];
+            if (last && last.offset === offsets[i]) { last.count++; }
+            else { grows.push({ count: 1, offset: offsets[i] }); }
+        }
+        var signed = false;
+        for (var c = 0; c < offsets.length; c++) { if (offsets[c] < 0) { signed = true; break; } }
+        var parts = [u32(grows.length)];
+        for (var j = 0; j < grows.length; j++) { parts.push(u32Pair(grows[j].count, signed ? (grows[j].offset >>> 0) : grows[j].offset)); }
+        return fullBox('ctts', signed ? 1 : 0, 0, parts);
+    }
+
+    // 编辑表：把编码器前瞻（AAC 的 encoder delay / Opus 的 PreSkip）从开头跳掉，
+    // 不然音轨会比画面早十几毫秒，长音频上口型会整体偏。
+    function makeEdts(durMovieMs, mediaTime) {
+        return box('edts', [
+            fullBox('elst', 0, 0, [
+                u32(1),
+                u32(durMovieMs),
+                u32(mediaTime & 0xFFFFFFFF),
+                u16(0x0001), u16(0)
+            ])
+        ]);
+    }
+
+    function makeStbl(stsdEntry, deltas, sizes, offsets, isKey, needStss, cttsOffsets) {
         // 每个样本单独一个 chunk：stco 直接对应每个样本的偏移，最省事也最好查
         var stsc = fullBox('stsc', 0, 0, [
             u32(1),          // entry_count
@@ -215,6 +244,11 @@
 
         // 顺序按惯例：stsd → stts → stss → stsc → stsz → stco
         var children = [fullBox('stsd', 0, 0, [u32(1), stsdEntry]), makeStts(deltas)];
+        if (cttsOffsets && cttsOffsets.length) {
+            var hasOffset = false;
+            for (var ci = 0; ci < cttsOffsets.length; ci++) { if (cttsOffsets[ci] !== 0) { hasOffset = true; break; } }
+            if (hasOffset) { children.push(makeCtts(cttsOffsets)); }
+        }
         if (needStss) { children.push(makeStss(sizes.length, isKey)); }
         children.push(stsc, stsz, offsetBox);
         return box('stbl', children);
@@ -273,13 +307,13 @@
     // Opus 的样本描述：'Opus' + dOps（ETSI TS 126 244 附录 B）
     // 有些内核（Chromium 上游构建、部分 WebView）没编 AAC 的能力，这时候退回 Opus，
     // 仍是 MP4 容器，Chrome / ffmpeg / 大部分播放器都能放。
-    function makeOpusEntry(channels, sampleRate) {
+    function makeOpusEntry(channels, sampleRate, preskip) {
         var dOps = box('dOps', [
             concat([
                 u8(0),                       // Version
                 u8(channels),                // OutputChannelCount
-                // PreSkip：libopus 默认前瞻 6.5ms，48k 下就是 312 个样本
-                u16(312),
+                // PreSkip：优先用编码器 OpusHead 里给的真实值，读不到才退回 312
+                u16(preskip || 312),
                 u32(48000),                  // InputSampleRate
                 u16(0),                      // OutputGain
                 u8(0)                        // ChannelMappingFamily = 0（单/双声道）
@@ -344,13 +378,23 @@
             var aOffsets = [];
             var aDeltas = [];
             var at = baseOffset;
+            // 视频按「解码顺序」写样本（就是编码器输出的顺序，没有 B 帧时等于显示顺序）：
+            // 重排成显示顺序会让 B 帧的参考关系错位，播放花屏。帧长取固定值，
+            // 显示时间与解码时间的差写进 ctts。
+            var vn = video.samples.length;
+            var vBaseDur = Math.max(1, Math.round(video.durationTs / Math.max(1, vn)));
+            var vCtts = [];
             for (var k = 0; k < order.length; k++) {
                 var it = order[k];
                 if (it.kind === 'v') {
                     var vs = video.samples[it.idx];
+                    var seq = vDeltas.length;   // 该样本在本轨里的序号（解码顺序）
+                    var dtsTs = seq * vBaseDur;
+                    var ptsTs = Math.round(vs.ts * video.timescale / 1e6);
                     vSizes.push(vs.data.length);
                     vOffsets.push(at);
-                    vDeltas.push(vs.durTs);
+                    vDeltas.push(seq === vn - 1 ? Math.max(1, video.durationTs - dtsTs) : vBaseDur);
+                    vCtts.push(ptsTs - dtsTs);
                     vKeys.push(!!vs.key);
                 }
                 else {
@@ -378,7 +422,7 @@
                         fullBox('vmhd', 0, 1, [u16(0), u16(0), u16(0), u16(0)]),
                         makeDinf(),
                         makeStbl(makeAvc1Entry(video.width, video.height, video.avcC),
-                            vDeltas, vSizes, vOffsets, vKeys, true)
+                            vDeltas, vSizes, vOffsets, vKeys, true, vCtts)
                     ])
                 ])
             ]));
@@ -386,10 +430,19 @@
             // --- 音频轨 ---
             if (audio) {
                 var audioEntry = audio.codec === 'opus'
-                    ? makeOpusEntry(audio.channels, audio.sampleRate)
+                    ? makeOpusEntry(audio.channels, audio.sampleRate, audio.preskip)
                     : makeMp4aEntry(audio.channels, audio.sampleRate, audio.asc, audio.bitrate);
+                // 编码器前瞻要跳掉：AAC 默认 1024 个样本，Opus 用 OpusHead 里的 PreSkip
+                var priming = 0;
+                if (audio.codec === 'opus') { priming = audio.preskip || 312; }
+                else { priming = audio.priming || 1024; }
+                var aDurMovie = audioDurMovie;
+                if (priming > 0) {
+                    aDurMovie = Math.max(1, Math.round((audio.durationTs - priming) / audio.timescale * 1000));
+                }
                 traks.push(box('trak', [
                     makeTkhd(2, audioDurMovie, true, 0, 0),
+                    priming > 0 ? makeEdts(aDurMovie, priming) : zero(0),
                     box('mdia', [
                         makeMdhd(audio.timescale, audio.durationTs),
                         makeHdlr('soun', 'SoundHandler'),
@@ -413,20 +466,18 @@
         var baseOffset = ftyp.length + probe.moov.length + 8;
         var final = assemble(baseOffset);
 
-        // 3. 按顺序拼 mdat 数据
-        var mdatData = new Uint8Array(payloadSize);
-        var at2 = 0;
+        // 3. mdat 不再拼成一整块：头 8 字节 + 各样本原始字节直接当成 Blob 的零件，
+        //    1080p 长音频时省掉一份和视频等大的 Uint8Array（原来这里最容易 OOM）
+        var mdatParts = [u32(8 + payloadSize), fourcc('mdat')];
         for (var m = 0; m < final.order.length; m++) {
             var item = final.order[m];
-            var bytes = item.kind === 'v' ? video.samples[item.idx].data : audio.samples[item.idx].data;
-            mdatData.set(bytes, at2);
-            at2 += bytes.length;
+            mdatParts.push(item.kind === 'v' ? video.samples[item.idx].data : audio.samples[item.idx].data);
         }
-        var mdat = box('mdat', [mdatData]);
-
-        var blob = new Blob([ftyp, final.moov, mdat], { type: 'video/mp4' });
-        // 顺手把三段原始字节带出去：手机端保存要按段流式写盘，别为了拿字节再切一次 Blob
-        return { blob: blob, parts: [ftyp, final.moov, mdat] };
+        var parts = [ftyp, final.moov].concat(mdatParts);
+        // partsOnly：手机端直接按零件流式写盘，别再造一份 Blob（Blob 会把数据再拷一遍）
+        if (spec.partsOnly) { return { blob: null, parts: parts }; }
+        var blob = new Blob(parts, { type: 'video/mp4' });
+        return { blob: blob, parts: parts };
     }
 
     // ---------------- 编码驱动 ----------------
@@ -542,11 +593,16 @@
 
         var samples = [];
         var asc = null;
+        var dOpsPreSkip = 0;   // Opus 的真实前瞻从 OpusHead 里读，别写死 312
         var err = null;
         var enc = new AudioEncoder({
             output: function (chunk, meta) {
                 if (meta && meta.decoderConfig && meta.decoderConfig.description && !asc) {
                     asc = new Uint8Array(meta.decoderConfig.description);
+                    // OpusHead：magic(8) ver(1) channels(1) preskip(2, LE)
+                    if (codec === 'opus' && asc.length >= 12 && asc[0] === 0x4F && asc[1] === 0x70) {
+                        dOpsPreSkip = asc[10] | (asc[11] << 8);
+                    }
                 }
                 samples.push({ data: chunkBytes(chunk), ts: chunk.timestamp, dur: chunk.duration || 0 });
             },
@@ -602,6 +658,9 @@
             channels: channels,
             asc: codec === 'aac' ? (asc || buildAsc(targetRate, channels)) : null,
             bitrate: bitrate,
+            // 编码器前瞻：elst 会把它跳掉，dOps 里的 PreSkip 也用同一个值
+            preskip: codec === 'opus' ? (dOpsPreSkip || 312) : 0,
+            priming: codec === 'aac' ? 1024 : 0,
             durationTs: Math.round(src.duration * targetRate)
         };
     }
@@ -637,9 +696,30 @@
         canvas.height = height;
         var ctx = canvas.getContext('2d', { alpha: false });
 
-        // 2. 视频编码器
-        var codec = pickAvcCodec(width, height, fps);
+        // 2. 视频编码器：探测结果直接沿用（o.codec），别在这里另挑一个——
+        //    否则会出现「探测说 avc1.42001f 能用 → 编码时选了 level 5.0 → 硬编不认」的白跑
         var bitrate = o.bitrate || Math.max(300000, Math.round(width * height * fps * 0.1));
+        var codec = o.codec || pickAvcCodec(width, height, fps);
+        var wantedCodec = codec;
+        var codecOk = false;
+        var tryList = [codec];
+        var altCodec = pickAvcCodec(width, height, fps);
+        if (altCodec !== codec) { tryList.push(altCodec); }
+        if (codec !== 'avc1.42001f') { tryList.push('avc1.42001f'); }
+        for (var ci = 0; ci < tryList.length; ci++) {
+            try {
+                var sup = await VideoEncoder.isConfigSupported({
+                    codec: tryList[ci], width: width, height: height, bitrate: bitrate, framerate: fps
+                });
+                if (sup && sup.supported) { codec = tryList[ci]; codecOk = true; break; }
+            } catch (eSup) { }
+        }
+        if (!codecOk) {
+            throw new Error('这台设备的 H.264 编码器不支持当前尺寸（试过 ' + tryList.join(' / ') + '）');
+        }
+        if (codec !== wantedCodec) {
+            console.warn('离线编码：探测给的 ' + wantedCodec + ' 不被支持，改用 ' + codec);
+        }
         var videoSamples = [];
         var avcC = null;
         var encError = null;
@@ -706,23 +786,19 @@
 
         // 4. 时间基换算：视频用 90000，音频用采样率
         var videoTimescale = 90000;
-        videoSamples.sort(function (a, b) { return a.ts - b.ts; });
+        // 保持编码器输出的解码顺序，不再按显示时间重排：硬件编码器一旦出 B 帧，
+        // 重排会让参考帧对不上。显示顺序由 ctts 描述，运动更顺且不会花屏。
         var vSamples = [];
-        var lastDur = Math.round(1e6 / fps);
         for (var v = 0; v < videoSamples.length; v++) {
             var s = videoSamples[v];
-            var nextTs = v + 1 < videoSamples.length ? videoSamples[v + 1].ts : s.ts + (s.dur || lastDur);
-            var durUs = Math.max(1, nextTs - s.ts);
             vSamples.push({
                 data: s.data,
                 ts: s.ts,
-                durTs: Math.max(1, Math.round(durUs * videoTimescale / 1e6)),
+                durTs: Math.max(1, Math.round((s.dur || Math.round(1e6 / fps)) * videoTimescale / 1e6)),
                 key: s.key
             });
         }
-        // 末尾样本的结束时间按「最后一帧起点 + 一帧时长」算，避免总时长少一帧
-        var lastVideoSample = vSamples[vSamples.length - 1];
-        var videoDurationTs = Math.round((lastVideoSample.ts + lastDur) * videoTimescale / 1e6);
+        var videoDurationTs = Math.round(total * 1e6 / fps * videoTimescale / 1e6);
 
         // 5. 音频（可选）：AAC 优先，没有就 Opus；都编不了就出无声片
         var audioSpec = null;
@@ -742,7 +818,9 @@
         }
 
         report(0.95, '正在封装 MP4...');
+        var partsOnly = !!o.partsOnly;
         var blob = buildMp4({
+            partsOnly: partsOnly,
             video: {
                 samples: vSamples,
                 timescale: videoTimescale,
@@ -755,6 +833,8 @@
         });
 
         report(1, 'MP4 已生成');
+        var bytes = 0;
+        for (var bi = 0; bi < blob.parts.length; bi++) { bytes += blob.parts[bi].length; }
         return {
             blob: blob.blob,
             parts: blob.parts,
@@ -764,7 +844,7 @@
             hasAudio: hasAudio,
             codec: codec,
             ms: Math.round(performance.now() - started),
-            bytes: blob.blob.size
+            bytes: bytes
         };
     }
 

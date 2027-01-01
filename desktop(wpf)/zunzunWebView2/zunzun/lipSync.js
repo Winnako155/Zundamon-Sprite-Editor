@@ -1854,7 +1854,7 @@ function lipDrawExportFrame(t) {
 // ============================================================
 
 // 下载 Blob：浏览器直接触发下载；HBuilder 打包环境额外写一份到 _downloads
-function lipDownloadBlob(blob, filename) {
+function lipDownloadBlob(blob, filename, onDone, onFail) {
     // 桌面浏览器下载拿不到真实写入进度，这里按“开始下载 → 下载已开始”两段推进
     lipShowSaveProgress();
     lipSetSaveProgress(20);
@@ -1872,6 +1872,7 @@ function lipDownloadBlob(blob, filename) {
         URL.revokeObjectURL(url);
         a.remove();
     }, 10000);
+    if (onDone) { onDone(); }
 
     if (typeof plus !== "undefined" && plus.io) {
         try {
@@ -2501,6 +2502,15 @@ function lipPickVideoMime() {
         "video/webm;codecs=vp8,opus",
         "video/webm"
     ];
+    // CLI 可以钉死容器（--format webm / mp4）：钉了就不再按偏好挑，挑不到返回空由调用方报错
+    var forced = window.__zseForceMime;
+    if (forced) {
+        if (MediaRecorder.isTypeSupported(forced)) { return forced; }
+        for (var f = 0; f < list.length; f++) {
+            if (list[f].indexOf(forced) === 0 && MediaRecorder.isTypeSupported(list[f])) { return list[f]; }
+        }
+        return "";
+    }
     for (var i = 0; i < list.length; i++) {
         if (MediaRecorder.isTypeSupported(list[i])) { return list[i]; }
     }
@@ -2508,18 +2518,24 @@ function lipPickVideoMime() {
 }
 
 // MP4 导出入口：优先走离线编码（WebCodecs），环境不支持时退回实时录制。
-function lipExportMp4() {
+// force：''/''auto'' 走默认逻辑；''record'' 强制实时录制（CLI --encoder record 用）；
+// ''offline'' 只走离线，失败就报错，不再偷偷退回落路。
+function lipExportMp4(force) {
     if (lipState.exporting) { tip("正在导出中，请稍等"); return; }
     if (!lipState.envelope) { tip("请先选择一段音频"); return; }
+    var want = force === "record" || force === "offline" ? force : "";
     if (!lipState.staticReady || !lipRegionsReady()) {
+        // 图层 / 区间快照图片还没加载完，稍等一下再开始，避免导出缺图层
         lipSetExportStatus("正在准备图层...");
-        setTimeout(lipExportMp4, 200);
+        setTimeout(function () { lipExportMp4(want || undefined); }, 200);
         return;
     }
+    if (want === "record") { lipExportMp4ByRecording(); return; }
     if (typeof window.lipMp4EncodeOffline === "function") {
-        lipExportMp4Offline();
+        lipExportMp4Offline(want === "offline");
         return;
     }
+    if (want === "offline") { tip("当前环境没有 WebCodecs，无法离线编码"); return; }
     lipExportMp4ByRecording();
 }
 
@@ -2543,7 +2559,7 @@ function lipMp4ExportOptions() {
 
 // 离线编码：逐帧渲染 + WebCodecs 编码，不再等音频实时播完。
 // 环境不支持 H.264 或 AAC 时自动退回实时录制，避免导出无声片。
-function lipExportMp4Offline() {
+function lipExportMp4Offline(onlyOffline) {
     var opt = lipMp4ExportOptions();
     lipPause();
     lipState.exporting = true;
@@ -2552,8 +2568,13 @@ function lipExportMp4Offline() {
 
     window.lipMp4Probe(opt).then(function (cap) {
         if (!cap.video || !cap.audio) {
-            console.info("离线 MP4 不可用，改用实时录制：" + (cap.reason || ""));
             lipState.exporting = false;
+            if (onlyOffline) {
+                lipSetExportStatus("离线编码不可用：" + (cap.reason || ""));
+                tip("离线编码不可用：" + (cap.reason || ""), 5000);
+                return null;
+            }
+            console.info("离线 MP4 不可用，改用实时录制：" + (cap.reason || ""));
             lipExportMp4ByRecording();
             return null;
         }
@@ -2562,6 +2583,7 @@ function lipExportMp4Offline() {
             height: opt.height,
             fps: opt.fps,
             bg: opt.bg,
+            codec: cap.codec,
             shouldCancel: function () { return !!lipState.cancelRecording; },
             onProgress: function (pct, text) {
                 lipSetExportStatus((text || "离线编码") + " " + Math.round(pct * 100) + "%");
@@ -2575,9 +2597,15 @@ function lipExportMp4Offline() {
             }
             var secs = (res.ms / 1000).toFixed(1);
             var speed = res.ms > 0 ? (lipState.duration / (res.ms / 1000)).toFixed(1) : "-";
-            lipDownloadBlob(res.blob, lipSafeFileName() + "_蓝底对口型.mp4");
-            lipSetExportStatus("MP4 导出完成（" + res.frames + " 帧 / " + secs + " 秒导出 / 约 " +
-                speed + "× 实时 / " + res.width + "x" + res.height + "）");
+            lipSetExportStatus("MP4 已生成（" + res.frames + " 帧，用时 " + secs + " 秒，约 " + speed
+                + "× 实时 / " + res.width + "x" + res.height + "），正在保存...");
+            var okText = "MP4 导出完成（" + res.frames + " 帧 / " + secs + " 秒 / " + res.width + "x" + res.height + "）";
+            lipDownloadBlob(res.blob, lipSafeFileName() + "_蓝底对口型.mp4", function () {
+                lipSetExportStatus(okText);
+                tip("MP4 导出完成");
+            }, function (msg) {
+                lipSetExportStatus("视频保存失败：" + msg);
+            });
         });
     }).catch(function (err) {
         lipState.exporting = false;
@@ -2588,6 +2616,11 @@ function lipExportMp4Offline() {
             return;
         }
         console.error("离线编码失败", err);
+        if (onlyOffline) {
+            lipSetExportStatus("离线编码失败：" + ((err && err.message) || err));
+            tip("离线编码失败：" + ((err && err.message) || err), 5000);
+            return;
+        }
         lipSetExportStatus("离线编码失败，改用实时录制...");
         tip("离线编码失败，改用实时录制");
         setTimeout(lipExportMp4ByRecording, 60);
@@ -2652,6 +2685,14 @@ function lipExportMp4ByRecording() {
     }
 
     var mime = lipPickVideoMime();
+    // 调用方钉死了容器（CLI --format webm）时，挑不到就直接报错，
+    // 不能让它悄悄回落到默认容器，造成「要 webm 给 mp4」
+    if (window.__zseForceMime && !mime) {
+        lipState.exporting = false;
+        lipSetExportStatus("当前内核不支持 " + window.__zseForceMime + " 录制");
+        tip("当前内核不支持 " + window.__zseForceMime + " 录制，请换 --format 或换内核", 5000);
+        return;
+    }
     var rec;
     try {
         var recOpts = { videoBitsPerSecond: 4000000 };
@@ -3033,12 +3074,13 @@ var lipHelpTexts = {
             if (typeof plus === "undefined") {
                 return common
                     + "朗读对口型的透明 GIF 体积大、编码慢，通常不推荐。\n"
-                    + "MP4 是逐帧离线编码，不用等音频播完，几十秒的音频一般几秒就出片，"
-                    + "帧数也精确；电脑端推荐直接用「MP4输出」。";
+                    + "MP4 是逐帧离线编码，不用等音频播完，帧数也精确；"
+                    + "桌面端一般比实时录制快，具体倍数看 CPU，建议先用一小段音频试速度。";
             }
             return common
-                + "朗读对口型的 MP4 是离线编码，出片很快；保存也改成了分段直写，几 MB 一般一两秒写完，进度条会动。\n"
-                + "要是手机存储本身慢，那就只能等它写完。";
+            return common
+                + "朗读对口型的 MP4 在页面内逐帧离线编码，不用等音频播完；保存分成分段直写，进度条会动。\n"
+                + "耗时主要看这台机器的 CPU 和存储速度，内存小的老机型可能反而比实时录制更慢，建议先用一小段音频试试。";
         }
     },
     presetRegion: {

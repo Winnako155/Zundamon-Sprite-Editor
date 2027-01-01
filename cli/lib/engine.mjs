@@ -868,6 +868,7 @@ export class Engine {
    */
   async exportLipVideo(opt) {
     const info = await this._prepareLip({ ...opt, maxWidth: 1080 });
+    const forceMime = opt && opt.mime ? String(opt.mime) : "";
 
     const supported = await this.page.evaluate(
       () =>
@@ -879,10 +880,17 @@ export class Engine {
       throw new Error("当前环境不支持视频录制（MediaRecorder 或 canvas.captureStream 不可用）");
     }
 
-    await this.page.evaluate(() => {
+    // 这条路径就是「实时录制」，明确走 lipExportMp4ByRecording：
+    // lipExportMp4 是分发器，会先试离线编码，--encoder record 会被它无视
+    await this.page.evaluate((mime) => {
       window.__zseExportKind = "video";
-      window.lipExportMp4();
-    });
+      window.__zseForceMime = mime || null;
+      if (typeof window.lipExportMp4ByRecording === "function") {
+        window.lipExportMp4ByRecording();
+      } else {
+        window.lipExportMp4("record");
+      }
+    }, forceMime);
 
     // 录制在音频播完后自动 stop；轮询等被截获的视频 Blob
     const deadline = Date.now() + Math.round((info.duration + 15) * 1000);
@@ -934,9 +942,11 @@ export class Engine {
    * 所以这里支持只出画面，交给调用方用 ffmpeg 把音轨封进去。
    *
    * @param {object} opt 与 _prepareLip 相同的参数，另加：
-   * @param {boolean} [opt.audio=true] 是否在页面内编 AAC 音轨
-   * @param {string} [opt.bg] 背景色
+   * @param {boolean} [opt.encodeAudio=true] 是否让页面自己编音轨（AAC 优先，退 Opus）；
+   *        为 false 时只出画面，由调用方用 ffmpeg 封装音频
+   * @param {string|null} [opt.bg] 背景色；null / "none" 时页面临时填黑（MP4 不带 alpha）
    * @param {number} [opt.bitrate] 视频码率
+   * @param {number} [opt.timeout] 编码超时（毫秒）
    */
   async exportLipMp4Offline(opt = {}) {
     // 「audio」在 opt 里是音频字节（给 _prepareLip 用），这里换个名字避免撞车
