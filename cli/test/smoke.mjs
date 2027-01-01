@@ -12,6 +12,8 @@
  *   7. 项目文件（.zseproj）：采集 → 套用 → 回读一致；打开项目要清掉上一份音频，
  *      区间等音频就绪信号一次性补上；项目里的导出设置不能被 CLI 默认值盖掉；
  *      项目里的立绘不在本机时必须拒绝，而不是把勾选套到当前立绘上。
+ *   8. 带 .ust 乐谱时口型按元音驱动：拼音/汉字/假名三种歌词都能解析出元音，
+ *      带乐谱与不带乐谱出片不同，且同参数两次导出字节一致（可复现）。
  *
  * 运行： npm test
  */
@@ -22,6 +24,24 @@ import { setQuiet } from "../lib/log.mjs";
 import { exportDefaults } from "../lib/proj-defaults.mjs";
 
 const ACTOR = process.env.ZSE_TEST_ACTOR || "ankomon";
+
+/** 现场造一份最小 .ust：Tempo 120，每音符 480 tick（= 1 拍 = 0.5s），歌词由调用方给 */
+function makeUst(lyrics) {
+  const lines = ["#SETTING", "Tempo=120", "Tracks=1", "#TRACK", "#VOICE1"];
+  lyrics.forEach((lyric, i) => {
+    lines.push(`[#${String(i + 1).padStart(4, "0")}]`);
+    lines.push(`Length=480`);
+    if (i === 0) lines.push("Lyric=" + lyric);
+    else lines.push("Lyric=" + lyric);
+    lines.push("NoteNum=" + (i + 1));
+    lines.push("PreUtterance=");
+  });
+  lines.push("#PREV");
+  lines.push("[#PREV]");
+  lines.push("Lyric=R");
+  lines.push("Length=480");
+  return lines.join("\n") + "\n";
+}
 
 /** 1×1 红色 PNG，只用来当 bqb 图片图层占位，验证图层链路而不校验图像内容 */
 const DOT_PNG =
@@ -350,6 +370,90 @@ async function main() {
     }
     assert.ok(rejected, "非项目数据没有被拒绝");
     ok("非项目数据被拒绝");
+    // 5) UST 乐谱驱动口型（BETA）：拼音 / 汉字 / 假名三种歌词都要能解出元音
+    assert.ok(await engine.page.evaluate(() => !!(window.LipUst && window.LipUst.buildTrack)), "页面没加载 lipUst.js");
+    const vowelProbe = await engine.page.evaluate(() => {
+      const pick = (lyrics) => {
+        const text = [
+          "#SETTING",
+          "Tempo=120",
+          "#TRACK",
+          "#VOICE1",
+          ...lyrics.map((lyric, i) => [`[#000${i + 1}]`, "Length=480", "Lyric=" + lyric, "NoteNum=" + (i + 1)].join("\n")),
+          "#PREV",
+          "[#PREV]",
+          "Lyric=R",
+          "Length=480",
+        ].join("\n");
+        const notes = window.LipUst.parse(text);
+        const track = window.LipUst.buildTrack(notes);
+        return window.LipUst.vowelAt(track, 0.1);
+      };
+      return {
+        pinyin: pick(["hao"]),
+        hanzi: pick(["好"]),
+        kana: pick(["ほ"]),
+        closedTail: pick(["a", "R"]),
+      };
+    });
+    // hao 的韵腹是 a（韵尾 o 不算），好(hǎo) 同；ほ是 ho，元音 o
+    assert.equal(vowelProbe.pinyin, "a", "拼音 hao 的元音应解析为 a，实际 " + vowelProbe.pinyin);
+    assert.equal(vowelProbe.hanzi, "a", "汉字 好的元音应解析为 a，实际 " + vowelProbe.hanzi);
+    assert.equal(vowelProbe.kana, "o", "假名 ほ的元音应解析为 o，实际 " + vowelProbe.kana);
+    ok("UST 元音解析：拼音/汉字/假名一致");
+
+    // 5a) 带乐谱导出：嘴部对照表目前只适配三只俊达萌，这里用 zun3.2
+    await engine.loadActor("zun3.2");
+    const ustBuf = Buffer.from(makeUst(["a", "i", "u", "e", "o"]), "utf8");
+    const withUst = await engine.exportLipGif({
+      audio,
+      audioName: "smoke.wav",
+      ust: ustBuf,
+      ustName: "smoke.ust",
+      width: 240,
+      fps: 10,
+      blink: false,
+    });
+    assert.ok(withUst.ust, "导出结果没带回 ust 摘要");
+    // 尾部 R 是休止，只用来补静音段，不计入「音符数」
+    assert.equal(withUst.ust.notes, 5, `应解析出 5 个音符（休止 R 不计），实际 ${withUst.ust.notes}`);
+    assert.equal(withUst.ust.tempo, 120, "节拍没读到");
+    assert.ok(withUst.mouthFrames >= 2, `嘴部帧应是多张，实际 ${withUst.mouthFrames}`);
+    ["a", "i", "u", "e", "o"].forEach((v) => {
+      assert.ok(withUst.ust.vowels.includes(v), `元音集合里缺 ${v}：${withUst.ust.vowels.join(",")}`);
+    });
+    ok(`带乐谱导出：${withUst.ust.notes} 音符 / ${withUst.ust.vowels.length} 种元音`);
+
+    // 5b) 乐谱要真的改画面：带 / 不带 ust 的帧不能一样，但两次带 ust 必须字节一致
+    const plain = await engine.exportLipGif({ audio, audioName: "smoke.wav", width: 240, fps: 10, blink: false });
+    assert.ok(!withUst.buffer.equals(plain.buffer), "带乐谱和按响度出的片子一模一样，乐谱没起作用");
+    const withUst2 = await engine.exportLipGif({
+      audio,
+      audioName: "smoke.wav",
+      ust: ustBuf,
+      ustName: "smoke.ust",
+      width: 240,
+      fps: 10,
+      blink: false,
+    });
+    assert.ok(withUst.buffer.equals(withUst2.buffer), "同参数两次带乐谱导出不一致");
+    ok("乐谱影响画面且可复现");
+
+    // 5c) 没适配的立绘要静默降级：照旧按响度出片，不能报错、不能空白
+    await engine.loadActor(ACTOR);
+    const fallback = await engine.exportLipGif({
+      audio,
+      audioName: "smoke.wav",
+      ust: ustBuf,
+      ustName: "smoke.ust",
+      width: 240,
+      fps: 10,
+      blink: false,
+    });
+    assert.ok(fallback.bytes > 4096, "降级后 GIF 太小，可能没画内容：" + fallback.bytes);
+    assert.equal(fallback.ust.notes, 5, "降级时乐谱仍应解析成功");
+    assert.equal(fallback.ust.vowels.length, 0, `没适配的立绘不该有元音对照，实际 ${fallback.ust.vowels.join(",")}`);
+    ok(`未适配立绘自动降级（${ACTOR}）`);
 
     process.stdout.write(`\n全部通过（${passed} 项）\n`);
   } finally {

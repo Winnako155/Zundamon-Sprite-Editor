@@ -28,7 +28,10 @@
     {
       "type": "render",
       "char": "kiritan",
-      "sets": ["眼睛=闭眼", "嘴巴=微笑"],
+      "sets": [
+        "眼睛=闭眼",
+        "嘴巴=微笑"
+      ],
       "trim": true,
       "pad": 24,
       "out": "切蒲英-裁边.png"
@@ -65,9 +68,16 @@
     {
       "type": "bqb",
       "char": "ankomon",
-      "set": { "眼睛": "笑眯眯", "嘴巴": "哇啊" },
+      "set": {
+        "眼睛": "笑眯眯",
+        "嘴巴": "哇啊"
+      },
       "bg": "#ffffff",
-      "actor": { "size": 78, "x": 256, "y": 292 },
+      "actor": {
+        "size": 78,
+        "x": 256,
+        "y": 292
+      },
       "layers": [
         {
           "file": "assets/sticker.png",
@@ -89,6 +99,16 @@
       },
       "out": "安可萌-表情包.png",
       "manifest": true
+    },
+    {
+      "type": "anim",
+      "char": "zun3.2",
+      "audio": "assets/台词.wav",
+      "ust": "assets/台词.ust",
+      "format": "gif",
+      "fps": 24,
+      "width": 360,
+      "out": "俊达萌新-乐谱口型.gif"
     }
   ]
 }

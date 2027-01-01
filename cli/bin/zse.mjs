@@ -91,6 +91,9 @@ ${color.bold("anim 选项")}
   --bob-freq <数值x10>    浮动频率，10~60 表示 1.0~6.0Hz，默认 30
   --blink                 自动眨眼（BETA，需该立绘自带闭眼素材，默认关）
   --blink-speed <倍率>    眨眼速度 0.5~2.0，默认 1.0，间隔和合眼时长一起缩放
+  --ust <文件>            UTAU 乐谱（.ust，BETA）：按歌词的元音定口型，
+                          三个俊达萌（zun1.1 / zun2.3 / zun3.2）有内置嘴型对照表
+  --ust-offset <毫秒>     音频相对乐谱的偏移，默认自动估；估歪了可以用它手动压
   --format <gif|mp4|webm> 输出格式，默认 gif
   --encoder <auto|offline|record>  MP4 编码方式，默认 auto
                           auto：先试离线编码（页面逐帧渲染 + WebCodecs，不等音频播完），
@@ -141,6 +144,7 @@ ${color.bold("示例")}
   zse anim -c ankomon --audio 台词.wav --format mp4 -o 说话.mp4
   zse anim --project 小剧场.zseproj --audio 台词.wav -o 说话.gif
   zse anim -c ankomon --audio 台词.wav --format webm --frames-dir frames
+  zse anim -c zun3.2 --audio 歌.wav --ust 歌.ust -o 唱歌.gif
   zse bqb -c ankomon --layers-file sticker.json -o sticker.png
   zse batch jobs.json --outdir ./小剧场
 `;
@@ -181,6 +185,8 @@ const OPTIONS = {
   blink: { type: "boolean" },
   "blink-speed": { type: "string" },
   "encode-timeout": { type: "string" },
+  ust: { type: "string" },
+  "ust-offset": { type: "string" },
 
   list: { type: "string", short: "l" },
   items: { type: "string" },
@@ -465,9 +471,25 @@ async function animJob(engine, j, ctx = {}) {
     direct: !!j.direct,
   });
 
+  // UST 乐谱（BETA）：读成 Buffer 一起喂进页面，音画对齐由页面自己估
+  let ustBuf = null;
+  let ustAbs = "";
+  if (j.ust) {
+    ustAbs = path.resolve(String(j.ust));
+    try {
+      ustBuf = await fsp.readFile(ustAbs);
+    } catch {
+      throw new Error("读不到 UST 文件：" + ustAbs);
+    }
+    if (!ustBuf.length) throw new Error("UST 文件是空的：" + ustAbs);
+  }
+
   const lipOpt = {
     audio,
     audioName: path.basename(audioAbs),
+    ust: ustBuf || undefined,
+    ustName: ustAbs ? path.basename(ustAbs) : undefined,
+    ustOffset: j["ust-offset"] === undefined ? undefined : num(j["ust-offset"], 0, "ust-offset"),
     // 项目里存了 1080 / 24 就按项目来，任务里显式写了才盖掉
     width: num(defaults.width, 480, "width"),
     fps: num(defaults.fps, 30, "fps"),
@@ -578,6 +600,8 @@ async function animJob(engine, j, ctx = {}) {
     regions: result.regions,
     mouthFrames: result.mouthFrames,
     blink: result.blink ? { ...result.blink, requested: !!j.blink } : undefined,
+    // 乐谱（BETA）：没给 --ust 时是 null，出片仍然按响度判断
+    ust: result.ust || null,
     missing: result.missing,
     framesDir: frames,
     encoder: usedEncoder,
@@ -1177,6 +1201,8 @@ async function cmdAnim(opts, paths) {
     "blink-speed":
       opts["blink-speed"] === undefined ? undefined : num(opts["blink-speed"], 1, "blink-speed"),
     "encode-timeout": num(opts["encode-timeout"], 600000, "encode-timeout"),
+    ust: opts.ust,
+    "ust-offset": opts["ust-offset"],
   };
 
   const engine = new Engine(engineOpts(opts, paths));

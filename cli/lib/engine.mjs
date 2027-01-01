@@ -50,7 +50,7 @@ export class Engine {
 
     this.browser = await chromium.launch({
       headless: !this.opts.headed,
-      executablePath: this.opts.chrome || undefined,
+      executablePath: this.opts.chrome || process.env.ZSE_CHROME || undefined,
       args: ["--disable-gpu", "--hide-scrollbars", "--mute-audio"],
     });
 
@@ -838,6 +838,9 @@ export class Engine {
       sensitivity,
       smooth,
       bob,
+      ust,
+      ustName = "score.ust",
+      ustOffset,
       bobAmp,
       bobFreq,
       // 这两个不给默认值：CLI 没传就别动页面，项目里的眨眼设置才不会被 1.0× / 关 盖掉
@@ -904,6 +907,44 @@ export class Engine {
           ? `音频解析失败：${status}`
           : "音频解析失败，换成 mp3 / wav / m4a 再试。"
       );
+    }
+
+    // 3.5) 导入 UST 乐谱（BETA）：和「选择音频」一样做成 File 喂进去，
+    //      之后画面不用再管元音，lipVowelAt 会在每帧自己查表。
+    if (ust) {
+      const ub64 = ust.toString("base64");
+      await this.page.evaluate(
+        async ({ b64, name }) => {
+          const bin = atob(b64);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          window.lipLoadUstFile(new File([bytes], name));
+        },
+        { b64: ub64, name: ustName }
+      );
+      try {
+        await this.page.waitForFunction(() => window.lipState.ustTrack !== null, null, {
+          timeout: Math.min(timeout, 30000),
+        });
+      } catch {
+        throw new Error("UST 解析失败：没有读到音符（确认是第一轨、文件没坏）");
+      }
+      if (ustOffset !== null && ustOffset !== undefined && isFinite(Number(ustOffset))) {
+        await this.page.evaluate((off) => {
+          window.lipState.ustOffset = Number(off);
+          window.lipUstUpdateStatus();
+        }, Number(ustOffset));
+      }
+    } else {
+      // 没给乐谱时把上一份清掉，别让同一次会话里前后两次导出互相串味
+      await this.page.evaluate(() => {
+        window.lipState.ustTrack = null;
+        window.lipState.ustName = "";
+        window.lipState.ustNoteCount = 0;
+        window.lipState.ustOffset = 0;
+        window.lipState.ustEnabled = false;
+        if (window.lipUstUpdateStatus) window.lipUstUpdateStatus();
+      });
     }
 
     // 4) 应用参数。这些控件靠 oninput / onchange 写回 lipState，直接改 value 不生效，
@@ -1006,6 +1047,16 @@ export class Engine {
             windows: Array.isArray(window.lipState.blinkWindows) ? window.lipState.blinkWindows.length : 0,
           };
         })(),
+        // 乐谱（BETA）：没导入时 ust 为 null
+        ust: window.lipState.ustTrack
+          ? {
+              notes: window.lipState.ustNoteCount || 0,
+              tempo: window.lipState.ustTempo || 0,
+              offsetMs: Math.round(window.lipState.ustOffset || 0),
+              vowels: Object.keys(window.lipState.ustMouthMap || {}),
+              enabled: !!window.lipState.ustEnabled,
+            }
+          : null,
       };
     }, maxWidth);
     // H.264 要求宽高为偶数，这里先对齐，后面编码和输出都按这个尺寸走
@@ -1096,6 +1147,7 @@ export class Engine {
       regions: info.regions,
       mouthFrames: info.mouthFrames,
       blink: info.blink,
+      ust: info.ust,
       missing: await this.page.evaluate(() => (window.__zseMissing || []).slice()),
     };
   }
@@ -1167,6 +1219,7 @@ export class Engine {
       regions: info.regions,
       mouthFrames: info.mouthFrames,
       blink: info.blink,
+      ust: info.ust,
       missing: await this.page.evaluate(() => (window.__zseMissing || []).slice()),
     };
   }
