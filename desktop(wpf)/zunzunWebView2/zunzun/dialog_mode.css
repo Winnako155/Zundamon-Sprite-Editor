@@ -35,7 +35,7 @@
     width: 300px;
     max-height: 80%;
     overflow-y: auto;
-    background-color: #fff;
+    background-color: var(--ui-surface);
     border-radius: 10px;
     padding: 20px;
     z-index: 10000;

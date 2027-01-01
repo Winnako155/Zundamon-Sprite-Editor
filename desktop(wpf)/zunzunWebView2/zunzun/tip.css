@@ -54,7 +54,7 @@
     top: 0;
     bottom: 0;
     width: calc(100% - var(--tip-accent-width));
-    background-color: rgb(255, 255, 255);
+    background-color: var(--ui-surface);
     transform-origin: right center;
     transform: scaleX(0);
     /* 退场时立刻收回，不延迟 */
@@ -72,7 +72,7 @@
 .tipView .tipContent p{
     font-family: 'xs';
     font-size: 14px;
-    color: #000;
+    color: var(--ui-text);
     width: 100%;
     transform: translateX(100%);
     transition: none;
