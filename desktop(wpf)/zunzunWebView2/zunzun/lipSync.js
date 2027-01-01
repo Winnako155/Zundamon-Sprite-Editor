@@ -2124,12 +2124,17 @@ function lipShowExportView() {
     // 手动录屏是手机端专属：桌面端隐藏这个标签，DOM 与逻辑仍保留，保证三份代码一致
     var tabManual = document.getElementById("button_lipExportTabManual");
     if (tabManual) { tabManual.style.display = lipManualSupported() ? "" : "none"; }
-    // 「不推荐」标注也只在手机端出现：手机端有手动录屏这条推荐路径，
-    // 桌面端只有 GIF / MP4 两种选择，再标「不推荐」会让人无从下手
+    // 「不推荐 / 推荐」标注按路径分别判断，两个平台走同一套：
+    // GIF 的「不推荐」得有手动录屏兜底才谈得上（手机端专属）；
+    // MP4 的「推荐」只要这台机器真能离线编码就显示，桌面端也该看得到
+    var offlineOk = typeof window.lipMp4EncodeOffline === "function";
+    var tabManualOk = lipManualSupported();
     var tabNotes = document.querySelectorAll("#exportLipOptions .lipExportTabNote");
-    var showTabNotes = lipManualSupported();
     for (var i = 0; i < tabNotes.length; i++) {
-        tabNotes[i].style.display = showTabNotes ? "" : "none";
+        var noteEl = tabNotes[i];
+        var holder = noteEl.closest ? noteEl.closest(".lipExportTab") : (noteEl.parentNode || null);
+        var onMp4Tab = !!(holder && holder.id === "button_lipExportTabMp4");
+        noteEl.style.display = onMp4Tab ? (offlineOk ? "" : "none") : (tabManualOk ? "" : "none");
     }
     if (!isLip) {
         // 文件名默认用当前立绘名；换过立绘才覆盖，保留用户手打的名称
@@ -2144,7 +2149,7 @@ function lipShowExportView() {
         var codeEl = document.getElementById("text_exportPresetCode");
         if (codeEl) {
             var code = buildCurrentPresetCode();
-            codeEl.value = code || "请先选择立绘";
+            codeEl.value = code || (window.lipT ? lipT("请先选择立绘") : "请先选择立绘");
         }
     }
     // 默认选中：手机端「手动录屏」，桌面端「MP4输出」

@@ -22,10 +22,12 @@
 
     // ---------------- 小工具 ----------------
 
-    function hasWebCodecs() {
-        return typeof window.VideoEncoder !== 'undefined'
-            && typeof window.VideoFrame !== 'undefined'
-            && typeof window.AudioEncoder !== 'undefined'
+    // needAudio 缺省为 true；只出画面（CLI --no-audio）时不要求有音频编码器，
+    // 有的 WebView 只给了 VideoEncoder，不该因此整条离线路径都被判成不可用
+    function hasWebCodecs(needAudio) {
+        if (typeof window.VideoEncoder === 'undefined' || typeof window.VideoFrame === 'undefined') { return false; }
+        if (needAudio === false) { return true; }
+        return typeof window.AudioEncoder !== 'undefined'
             && typeof window.AudioData !== 'undefined';
     }
 
@@ -489,7 +491,7 @@
         var height = Math.max(2, Math.round(o.height || 720) & ~1);
         var fps = o.fps || 30;
         var result = { video: false, audio: false, codec: '', reason: '' };
-        if (!hasWebCodecs()) {
+        if (!hasWebCodecs(false)) {
             result.reason = '当前环境没有 WebCodecs';
             return result;
         }
@@ -677,7 +679,11 @@
      */
     async function lipMp4EncodeOffline(opts) {
         var o = opts || {};
-        if (!hasWebCodecs()) { throw new Error('当前环境没有 WebCodecs，无法离线编码'); }
+        if (!hasWebCodecs(o.audio !== false)) {
+            throw new Error(o.audio === false
+                ? '当前环境没有 WebCodecs，无法离线编码'
+                : '当前环境缺音频编码器（AudioEncoder / AudioData），加 --no-audio 只出画面，或换实时录制');
+        }
         if (!lipState.envelope) { throw new Error('请先选择一段音频'); }
 
         var fps = Math.max(1, Math.min(120, o.fps || lipGetExportFps()));

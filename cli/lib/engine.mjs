@@ -746,7 +746,22 @@ export class Engine {
           }
         }
         const sizeEl = document.getElementById("input_lipExportSize");
-        if (sizeEl) sizeEl.value = String(o.width);
+        if (sizeEl && o.width) {
+          const want = String(o.width);
+          // 下拉里的档位是页面按导出类型重建的，--width 指定的档位可能不在其中；
+          // 直接赋 value 会静默失败，于是后面读回时就“回落”成了别的尺寸
+          let hit = false;
+          for (let i = 0; i < sizeEl.options.length; i++) {
+            if (String(sizeEl.options[i].value) === want) { hit = true; break; }
+          }
+          if (!hit) {
+            const opt = document.createElement("option");
+            opt.value = want;
+            opt.textContent = want + "p";
+            sizeEl.appendChild(opt);
+          }
+          sizeEl.value = want;
+        }
         const fpsEl = document.getElementById("input_lipExportFps");
         if (fpsEl) {
           fpsEl.value = String(o.fps);
@@ -764,13 +779,19 @@ export class Engine {
     );
 
     const canvas = await this.canvasSize();
-    const info = await this.page.evaluate((maxW) => ({
-      duration: window.lipState.duration,
-      fps: window.lipGetExportFps(),
-      width: Math.min(maxW, Number(document.getElementById("input_lipExportSize").value) || 360),
-      regions: window.lipState.regions.length,
-      mouthFrames: window.lipState.mouthFrames.length,
-    }), maxWidth);
+    const info = await this.page.evaluate((maxW) => {
+      const sizeEl = document.getElementById("input_lipExportSize");
+      const raw = sizeEl ? String(sizeEl.value || "") : "";
+      const got = Number(raw);
+      if (!got) throw new Error("导出尺寸没设上（下拉里没有这一档）：" + JSON.stringify(raw));
+      return {
+        duration: window.lipState.duration,
+        fps: window.lipGetExportFps(),
+        width: Math.min(maxW, got),
+        regions: window.lipState.regions.length,
+        mouthFrames: window.lipState.mouthFrames.length,
+      };
+    }, maxWidth);
     // H.264 要求宽高为偶数，这里先对齐，后面编码和输出都按这个尺寸走
     info.width = Math.max(2, info.width - (info.width % 2));
     info.height = Math.max(2, Math.round((info.width * canvas.h) / canvas.w));
@@ -968,6 +989,9 @@ export class Engine {
       ({ width, height, fps, bg, audio, bitrate }) => {
         window.__zseMp4 = null;
         window.__zseMp4Err = null;
+        // 同一个页面里连着跑第二个 batch 时，上一次超时置上的取消标志还在，
+        // 不复位的话新编码第一帧就被自己取消掉
+        window.__zseCancelMp4 = false;
         window.__zseMp4Pct = 0;
         window.__zseMp4Text = "";
         window.lipMp4EncodeOffline({
@@ -1015,7 +1039,27 @@ export class Engine {
         await this.page.evaluate(() => {
           window.__zseCancelMp4 = true;
         });
-        throw new Error(`离线编码超时（${Math.round(timeout / 1000)} 秒）`);
+        // 编码器是异步收尾的：等它把这一轮真正跑完（最多再等 15 秒），
+        // 然后复位标志，避免残留状态连累同一页面里的下一次导出
+        const graceUntil = Date.now() + 15000;
+        let settled = false;
+        while (Date.now() < graceUntil) {
+          const st2 = await this.page.evaluate(() => ({
+            done: !!window.__zseMp4,
+            err: !!window.__zseMp4Err,
+          }));
+          if (st2.done || st2.err) { settled = true; break; }
+          await new Promise((r) => setTimeout(r, 200));
+        }
+        await this.page.evaluate(() => {
+          window.__zseCancelMp4 = false;
+          window.__zseMp4 = null;
+          window.__zseMp4Err = null;
+        });
+        throw new Error(
+          `离线编码超时（${Math.round(timeout / 1000)} 秒）` +
+            (settled ? "，页面已退出这一轮编码" : "，页面本轮编码在 15 秒内没停下来，建议重启页面或换 --encoder record")
+        );
       }
       await new Promise((r) => setTimeout(r, 200));
     }
