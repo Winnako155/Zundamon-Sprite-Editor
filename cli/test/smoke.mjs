@@ -13,7 +13,8 @@
  *      区间等音频就绪信号一次性补上；项目里的导出设置不能被 CLI 默认值盖掉；
  *      项目里的立绘不在本机时必须拒绝，而不是把勾选套到当前立绘上。
  *   8. 带 .ust 乐谱时口型按元音驱动：拼音/汉字/假名三种歌词都能解析出元音，
- *      带乐谱与不带乐谱出片不同，且同参数两次导出字节一致（可复现）。
+ *      带乐谱与不带乐谱出片不同，且同参数两次导出字节一致（可复现）；
+ *   9. 嘴部对照表覆盖仓库内置的全部立绘，摘掉后能静默退回响度判断。
  *
  * 运行： npm test
  */
@@ -402,7 +403,7 @@ async function main() {
     assert.equal(vowelProbe.kana, "o", "假名 ほ的元音应解析为 o，实际 " + vowelProbe.kana);
     ok("UST 元音解析：拼音/汉字/假名一致");
 
-    // 5a) 带乐谱导出：嘴部对照表目前只适配三只俊达萌，这里用 zun3.2
+    // 5a) 带乐谱导出：用 zun3.2（嘴部素材最全的一只）验证元音字面量
     await engine.loadActor("zun3.2");
     const ustBuf = Buffer.from(makeUst(["a", "i", "u", "e", "o"]), "utf8");
     const withUst = await engine.exportLipGif({
@@ -439,8 +440,33 @@ async function main() {
     assert.ok(withUst.buffer.equals(withUst2.buffer), "同参数两次带乐谱导出不一致");
     ok("乐谱影响画面且可复现");
 
-    // 5c) 没适配的立绘要静默降级：照旧按响度出片，不能报错、不能空白
-    await engine.loadActor(ACTOR);
+    // 5c) 覆盖检查：内置立绘都要有对照表（不是只有三只俊达萌）
+    const coverage = await engine.page.evaluate(() => ({
+      supported: window.LipUst.supportedActors.slice().sort(),
+      mapped: Object.keys(window.LipUst.resolveMouthMap(
+        window.nowActorKey || "",
+        (window.lipState.mouthList && window.lipState.mouthList.items) || window.lipState.mouthFrames || []
+      )).length,
+    }));
+    assert.ok(coverage.supported.length >= 20, `对照表只覆盖 ${coverage.supported.length} 只立绘`);
+    assert.ok(coverage.mapped >= 5, `当前立绘只对上 ${coverage.mapped} 个元音`);
+
+    // 5d) 摘掉对照表后要静默降级：照旧按响度出片，不报错、不空白
+    const degrade = await engine.page.evaluate(() => {
+      const tbl = window.LipUst.actorMouthTable;
+      const key = window.nowActorKey;
+      const saved = tbl[key];
+      delete tbl[key];
+      try {
+        window.lipUstResolveMouthMap();
+        return { key, vowels: Object.keys(window.lipState.ustMouthMap || {}).length, saved: !!saved };
+      } finally {
+        if (saved) tbl[key] = saved;
+        window.lipUstResolveMouthMap();
+      }
+    });
+    assert.ok(degrade.saved, `测试立绘 ${degrade.key} 本来就没有对照表，测不出降级`);
+    assert.equal(degrade.vowels, 0, `摘掉对照表后还有 ${degrade.vowels} 个元音被映射`);
     const fallback = await engine.exportLipGif({
       audio,
       audioName: "smoke.wav",
@@ -452,8 +478,8 @@ async function main() {
     });
     assert.ok(fallback.bytes > 4096, "降级后 GIF 太小，可能没画内容：" + fallback.bytes);
     assert.equal(fallback.ust.notes, 5, "降级时乐谱仍应解析成功");
-    assert.equal(fallback.ust.vowels.length, 0, `没适配的立绘不该有元音对照，实际 ${fallback.ust.vowels.join(",")}`);
-    ok(`未适配立绘自动降级（${ACTOR}）`);
+    assert.equal(fallback.ust.vowels.length, 6, `恢复对照表后应变回 6 个元音，实际 ${fallback.ust.vowels.length}`);
+    ok(`对照表覆盖 ${coverage.supported.length} 只立绘，摘掉后静默降级`);
 
     process.stdout.write(`\n全部通过（${passed} 项）\n`);
   } finally {

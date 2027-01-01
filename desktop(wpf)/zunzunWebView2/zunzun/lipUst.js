@@ -355,16 +355,205 @@
     }
 
     // ============================================================
-    // 六、三个俊达萌的嘴型对照表（BETA 只适配这三只）
+    // ============================================================
+    // 六、嘴型对照表（BETA）
     // ============================================================
 
     // 键是立绘 id（decideView.js 里的 actorKey），值是该元音用哪张素材。
     // 数组里按优先级排，取第一个能在当前立绘里找到的；匹配时 id 的 F/U 前缀会被忽略，
     // 所以「嘴巴」和「嘴巴(抬头)」共用一套。
+    //
+    // 覆盖仓库内置的全部 23 款立绘。素材是按拟声词命名的，没有真正的
+    // 「a/i/u/e/o 口型」标注，所以这张表是人工对照的结果：优先找语义最近的
+    // （啊哈→a、哎嘿/咿→i、哦/姆呼→u、诶→e、呼哦→o、嗯→闭口），
+    // 素材本身没有对应口型的（例如向日葵那两套只有「嘴巴1..14」），
+    // 就按开口高度排：最高的当 a、次高的当 o、中等偏高的给 e/i。
+    // 新立绘只要把候选名加进来就能用；找不到的元音会被跳过，不影响其它元音。
     var ACTOR_MOUTH = {
-        "zun3.2": { a: ["Aha"], i: ["Ehe"], u: ["O"], e: ["Hoa"], o: ["Hou"], closed: ["N", "Nn-"] },
-        "zun2.3": { a: ["Hoah"], i: ["Nheh-"], u: ["O"], e: ["Hoa"], o: ["Ohoo"], closed: ["Nn-"] },
-        "zun1.1": { a: ["Hoa-"], i: ["Uhee", "Uhe"], u: ["O"], e: ["Hoa"], o: ["Hou"], closed: ["N", "Nn-"] }
+        "zun3.2": {
+            a: ["Aha"],
+            i: ["Ehe"],
+            u: ["O"],
+            e: ["Hoa"],
+            o: ["Hou"],
+            closed: ["N", "Nn-"]
+        },
+        "zun2.3": {
+            a: ["Hoah"],
+            i: ["Nheh-"],
+            u: ["O"],
+            e: ["Hoa"],
+            o: ["Ohoo"],
+            closed: ["Nn-", "Mufu"]
+        },
+        "zun1.1": {
+            a: ["Hoa-"],
+            i: ["Uhee", "Uhe-"],
+            u: ["O"],
+            e: ["Hoa"],
+            o: ["Hou"],
+            closed: ["N", "Nn-"]
+        },
+        "ankomon": {
+            a: ["Waa", "Ea-", "Uoa-"],
+            i: ["Uhe-", "Grin"],
+            u: ["Mufu", "Uoa-"],
+            e: ["E", "E-"],
+            o: ["Oo-", "O"],
+            closed: ["N", "Nn-", "Smile"]
+        },
+        "kiritan": {
+            a: ["Gao-", "Waai", "Wa"],
+            i: ["Uhe-", "Nishishi"],
+            u: ["Fushi-", "Owa-"],
+            e: ["N'e-"],
+            o: ["O", "Owa-"],
+            closed: ["N", "Nn-", "Nikori"]
+        },
+        "kasukabe3.0": {
+            a: ["Waai", "Wa"],
+            i: ["I-", "Nishi-"],
+            u: ["Mufu"],
+            e: ["Ea-", "Hoa-"],
+            o: ["Oa-", "O"],
+            closed: ["Mu", "Mun", "Smile"]
+        },
+        "metan": {
+            a: ["Waa", "Triangle"],
+            i: ["Ii"],
+            u: ["Uee", "Yu"],
+            e: ["Triangle", "Uee"],
+            o: ["O", "InvertedTriangle"],
+            closed: ["Nn", "GentleSmile", "Momu"]
+        },
+        "sozai": {
+            a: ["Ahaa", "Aha", "A", "Uwaa"],
+            i: ["Ii", "Ehe"],
+            u: ["Mufu"],
+            e: ["Ee", "E"],
+            o: ["Oh", "Oo", "O"],
+            closed: ["N", "Nn", "GentleSmile"]
+        },
+        "torakkaaZun": {
+            a: ["A", "Awawa"],
+            i: ["I", "Ii"],
+            u: ["U"],
+            e: ["E"],
+            o: ["O"],
+            closed: ["Mu", "SmileMouth", "Omega"]
+        },
+        "ChuugokuUsagi": {
+            a: ["Aha", "Waa"],
+            i: ["Nihe", "Uhe"],
+            u: ["Pucker", "Uoah"],
+            e: ["Eah"],
+            o: ["Oah", "O"],
+            closed: ["N", "Nnn", "Munyu", "Smile"]
+        },
+        "zunko": {
+            a: ["Aha-", "Aha", "Ae"],
+            i: ["Nmu"],
+            u: ["Oo-"],
+            e: ["Ea-"],
+            o: ["O", "Oo-"],
+            closed: ["N", "omega", "Smile"]
+        },
+        "KotobaAkane": {
+            a: ["Waa", "Uoo"],
+            i: ["Uhehe"],
+            u: ["Hoo", "Uoo"],
+            e: ["E"],
+            o: ["Oo", "Uoo", "O"],
+            closed: ["Nn", "Muu", "Sniff", "GentleSmile"]
+        },
+        "KotobaAoi": {
+            a: ["Waa", "Uoo"],
+            i: ["Uhehe"],
+            u: ["Hoo", "Uoo"],
+            e: ["E"],
+            o: ["Oo", "Uoo", "O"],
+            closed: ["Nn", "Muu", "Sniff", "GentleSmile"]
+        },
+        "KetsugatsuYukari": {
+            a: ["Uaah", "LaughBig", "Oah"],
+            i: ["Hahii", "Grin"],
+            u: ["Ooh", "Nho"],
+            e: ["LaughSmall", "Triangle"],
+            o: ["Oah", "O"],
+            closed: ["N", "Nmu", "Smile"]
+        },
+        "KetsugatsuYukariB": {
+            a: ["Uaah", "LaughBig", "Oah"],
+            i: ["Hahii", "Grin"],
+            u: ["Ooh", "Nho"],
+            e: ["LaughSmall", "Triangle"],
+            o: ["Oah", "O"],
+            closed: ["N", "Nmu", "Smile"]
+        },
+        "noyaZundamon": {
+            a: ["CrossMouthOpenLaughStrong", "LHipMouthOpenLaughStrong"],
+            i: ["CrossMouthOpenSillySmile", "LHipMouthOpenSillySmile"],
+            u: ["CrossMouthOpenDot", "LHipMouthOpenDot"],
+            e: ["CrossMouthHalfLaugh", "LHipMouthHalfLaugh"],
+            o: ["CrossMouthOpenJaggedTeeth", "LHipMouthOpenJaggedTeeth"],
+            closed: ["CrossMouthClosedSmile", "LHipMouthClosedSmile"]
+        },
+        "zunzun": {
+            a: ["BigSmile"],
+            i: ["Smile"],
+            u: ["Oh"],
+            e: ["Dumbfounded"],
+            o: ["Oh"],
+            closed: ["NormalMouth", "Dumbfounded"]
+        },
+        "zunAkihiyo": {
+            a: ["Mouth 10"],
+            i: ["Mouth 11"],
+            u: ["Mouth 6"],
+            e: ["Mouth 9"],
+            o: ["Mouth 2"],
+            closed: ["Mouth 14", "Mouth 13"]
+        },
+        "zunAkihiyoB": {
+            a: ["Mouth 11"],
+            i: ["Mouth 12"],
+            u: ["Mouth 9"],
+            e: ["Mouth 1"],
+            o: ["Mouth 4"],
+            closed: ["Mouth 7", "Mouth 5"]
+        },
+        "zunFlatfish": {
+            a: ["AIUEO A", "A"],
+            i: ["I"],
+            u: ["AIUEO U", "U"],
+            e: ["E"],
+            o: ["O"],
+            closed: ["N", "Omega"]
+        },
+        "kiritanFlatfish": {
+            a: ["MouthALong", "MouthA"],
+            i: ["MouthI"],
+            u: ["MouthUhehe"],
+            e: ["MouthELong", "MouthEhehe"],
+            o: ["MouthO", "MouthOLong"],
+            closed: ["MouthN"]
+        },
+        "kiritanJJ": {
+            a: ["mouth_a_open"],
+            i: ["mouth_i_open"],
+            u: ["mouth_u_big", "mouth_u_small"],
+            e: ["mouth_e_open"],
+            o: ["mouth_o_open"],
+            closed: ["mouth_n", "mouth_nn"]
+        },
+        "zunJJ": {
+            a: ["mouth_a_open"],
+            i: ["mouth_i_open"],
+            u: ["mouth_u_big", "mouth_u_small"],
+            e: ["mouth_e_open"],
+            o: ["mouth_o_open"],
+            closed: ["mouth_n", "mouth_nn"]
+        }
     };
 
     function normalize(s) {
@@ -384,12 +573,15 @@
             var img = String(it.img || "");
             var base = img.slice(img.lastIndexOf("/") + 1).replace(/\.png$/i, "");
             // 同一张嘴在「嘴巴」和「嘴巴(抬头)」里 id 分别是 F / U 开头，去掉前缀再比
-            var id = String(it.id || "").replace(/^[FU]/, "");
+            var id = String(it.id || "");
+            var idStripped = id.replace(/^[FU]/, "");
             pool.push({
                 item: it,
-                idRaw: id.toLowerCase(),
+                idFull: id.toLowerCase(),
+                idRaw: idStripped.toLowerCase(),
                 baseRaw: base.toLowerCase(),
-                idNorm: normalize(id),
+                idFullNorm: normalize(id),
+                idNorm: normalize(idStripped),
                 baseNorm: normalize(base)
             });
         }
@@ -398,17 +590,24 @@
             var rawWant = String(want).toLowerCase();
             var normWant = normalize(want);
             var k;
-            // 1) 原样精确（区分结尾的 -，让 "Hoa-" 不会被 "Hoa" 抢走）
+            // 0) 原样 id 先比：Uoo（呜哦）不能被剥成 oo 抢走真正叫 Oo（哦）的素材
             for (k = 0; k < pool.length; k++) {
-                if (pool[k].idRaw === rawWant || pool[k].baseRaw === rawWant) { return pool[k].item; }
+                if (pool[k].idFull === rawWant || pool[k].baseRaw === rawWant) { return pool[k].item; }
+            }
+            // 1) 去掉 F/U 前缀后原样（区分结尾的 -，让 "Hoa-" 不会被 "Hoa" 抢走）
+            for (k = 0; k < pool.length; k++) {
+                if (pool[k].idRaw === rawWant) { return pool[k].item; }
             }
             // 2) 去掉符号后精确（吃下 N'e- / Nheh- 这种带撇号的）
             for (k = 0; k < pool.length; k++) {
-                if (pool[k].idNorm === normWant || pool[k].baseNorm === normWant) { return pool[k].item; }
+                if (pool[k].idFullNorm === normWant || pool[k].baseNorm === normWant) { return pool[k].item; }
+            }
+            for (k = 0; k < pool.length; k++) {
+                if (pool[k].idNorm === normWant) { return pool[k].item; }
             }
             // 3) 前缀（「呜嘿诶」和「呜嘿—」这种同一张嘴的两种写法）
             for (k = 0; k < pool.length; k++) {
-                if (pool[k].idNorm.indexOf(normWant) === 0 || pool[k].baseNorm.indexOf(normWant) === 0) { return pool[k].item; }
+                if (pool[k].idFullNorm.indexOf(normWant) === 0 || pool[k].idNorm.indexOf(normWant) === 0 || pool[k].baseNorm.indexOf(normWant) === 0) { return pool[k].item; }
             }
             return null;
         }

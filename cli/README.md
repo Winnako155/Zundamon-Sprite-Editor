@@ -292,7 +292,7 @@ zse anim -c zun3.2 --audio 台词.wav --ust 台词.ust -o 说话.gif
 zse anim -c zun3.2 --audio 台词.wav --ust 台词.ust --ust-offset 120 -o 说话.gif
 ```
 
-- 嘴部对照表目前**只适配 `zun1.1` / `zun2.3` / `zun3.2`** 三只俊达萌；其它立绘传 `--ust` 不报错，会静默退回响度判断（`ust.vowels` 为空）。
+- 嘴部对照表覆盖仓库内置的**全部 23 款立绘**；素材名里找不到对应元音时只跳过该项，不会报错。外部导入的 PSD 立绘没有对照表，传 `--ust` 会静默退回响度判断（`ust.vowels` 为空）。
 - 歌词支持五十音（含拗音、外来语小字）、带声调的拼音、以及 GB2312 常用汉字；多音字取常用读音。
 - `--json` 会带回 `ust: { notes, tempo, offsetMs, vowels, enabled }`，批量任务里同样可用 `ust` / `ust-offset` 两个键。
 

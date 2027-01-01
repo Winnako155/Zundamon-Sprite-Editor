@@ -92,7 +92,7 @@ ${color.bold("anim 选项")}
   --blink                 自动眨眼（BETA，需该立绘自带闭眼素材，默认关）
   --blink-speed <倍率>    眨眼速度 0.5~2.0，默认 1.0，间隔和合眼时长一起缩放
   --ust <文件>            UTAU 乐谱（.ust，BETA）：按歌词的元音定口型，
-                          三个俊达萌（zun1.1 / zun2.3 / zun3.2）有内置嘴型对照表
+                          内置 23 款立绘都有嘴型对照表（外部 PSD 立绘会回落响度判断）
   --ust-offset <毫秒>     音频相对乐谱的偏移，默认自动估；估歪了可以用它手动压
   --format <gif|mp4|webm> 输出格式，默认 gif
   --encoder <auto|offline|record>  MP4 编码方式，默认 auto
