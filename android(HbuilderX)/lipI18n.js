@@ -900,6 +900,10 @@
         "读取某个分组当前选中的元素": "Read the currently selected element of a group",
 
         "切换语言": "Switch language",
+        "跟随系统": "Follow system",
+        "浅色": "Light",
+        "深色": "Dark",
+        "主题": "Theme",
         "界面语言说明": "About the language menu",
         "互斥逻辑 / 蓝图 / 立绘调整里还有没保存的修改，切换语言会重新载入页面，这些修改会丢掉。\n确定要切换吗？": "The mutex editor, blueprint or sprite adjustment page still has unsaved edits; switching language reloads the page and those edits will be lost.\nSwitch anyway?",
         "第一次打开会按系统语言自动选择：繁体中文用简体中文界面，其它中文用简体中文，日语用日语，其余语言回退英文。\n在这里可以随时手动改；切换语言会重新载入页面。": "On first launch the UI follows the system language: Traditional Chinese uses the Simplified Chinese UI, other Chinese locales use Simplified Chinese, Japanese uses Japanese, and everything else falls back to English.\nYou can change it here at any time; switching language reloads the page.",
@@ -1726,6 +1730,10 @@
         "读取某个分组当前选中的元素": "あるグループで現在選択中の要素を読みます",
 
         "切换语言": "言語を切り替え",
+        "跟随系统": "システム設定に従う",
+        "浅色": "ライト",
+        "深色": "ダーク",
+        "主题": "テーマ",
         "界面语言说明": "言語メニューの説明",
         "互斥逻辑 / 蓝图 / 立绘调整里还有没保存的修改，切换语言会重新载入页面，这些修改会丢掉。\n确定要切换吗？": "排他ロジック・ブループリント・立ち絵調整に保存していない変更があります。言語を切り替えるとページを再読み込みするため、その変更は失われます。\n切り替えますか？",
         "第一次打开会按系统语言自动选择：繁体中文用简体中文界面，其它中文用简体中文，日语用日语，其余语言回退英文。\n在这里可以随时手动改；切换语言会重新载入页面。": "初回起動時はシステム言語に従います（繁体字中国語は簡体字中国語の画面、その他の中国語も簡体字中国語、日本語は日本語、それ以外は英語）。\nここでいつでも変更できます。言語を切り替えるとページを再読み込みします。",
