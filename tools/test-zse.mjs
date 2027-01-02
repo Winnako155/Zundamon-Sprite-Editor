@@ -6,3 +6,5 @@ import "./test-zse-mutex-store.mjs";
 import "./test-zse-mutex-blueprint.mjs";
 import "./test-zse-custom-structure.mjs";
 import "./test-zse-closed-eye.mjs";
+import "./test-zse-sprite-pack.mjs";
+import "./test-zse-sprite-remote.mjs";

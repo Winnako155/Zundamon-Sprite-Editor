@@ -16,162 +16,6 @@
     var PSD_TEXT_FONT_FAMILY = "'xs', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans', 'Yu Gothic', 'Meiryo', 'MS Gothic', 'Noto Sans CJK JP', 'Noto Sans CJK SC', sans-serif";
     var pendingRecord = null; // 交给结构脚本的 PSD 图层数据
 
-    // ---------- 已导入自定义立绘的署名 / 协议对照表 ----------
-    // 以 actorKey 为键：name=列表显示名（萌娘简体译名 + 括号引擎/衣装），character=按人物分组用的主名，
-    // painter=立绘素材画师，intro=该角色 readMe 开头的归属说明（日文原文），guideline=官方规章链接。
-    // 业务规则（镜像 / 特判）仍按 DB 里保存的旧名匹配，这里只覆盖展示字段与协议，不改写图层数据。
-    var CUSTOM_SPRITE_META = {
-        "custom_myclrc78": {
-            name: "健音帝(UTAU)", character: "健音帝", painter: "saretra05",
-            intro: "この作品は2ch発祥のキャラクター『すこってい/健音テイ』の二次創作物です。キャラクターの規約・ガイドライン(https://www.usamimi.info/~scottei/guide_voicebank.html)もご確認ください。",
-            guideline: { label: "健音テイ 公式規約", url: "https://www.usamimi.info/~scottei/guide_voicebank.html" }
-        },
-        "custom_myclrd0h": {
-            name: "呗音Oto(UTAU)", character: "呗音Oto", painter: "saretra05",
-            intro: "この作品は歌声合成ツールUTAUの音声イメージキャラクター「唄音オト（デフォ妹）」の二次創作物です。",
-            guideline: null
-        },
-        "custom_myclre18": {
-            name: "呗音Uta(UTAU)", character: "呗音Uta", painter: "saretra05",
-            intro: "この作品は歌声合成ツールUTAUのデフォルト音声イメージキャラクター「唄音ウタ（デフォ子）」の二次創作物です。利用の際にはキャラクターガイドライン（https://utaneuta.utau-synth.com/please.html）もご確認ください。",
-            guideline: { label: "唄音ウタ ガイドライン", url: "https://utaneuta.utau-synth.com/please.html" }
-        },
-        "custom_myclrevh": {
-            name: "桃音Momo(momose制服)", character: "桃音Momo", painter: "saretra05",
-            intro: "この作品はUTAUをはじめとする音声合成用女声音源＆キャラクター「桃音モモ」の二次創作物です。利用の際にはキャラクター二次創作規約（https://w.atwiki.jp/momonemomo/pages/40.html）もご確認ください。",
-            guideline: { label: "桃音モモ 二次創作規約", url: "https://w.atwiki.jp/momonemomo/pages/40.html" }
-        },
-        "custom_myclrgv5": {
-            name: "桃音Momo(momo制服)", character: "桃音Momo", painter: "saretra05",
-            intro: "この作品はUTAUをはじめとする音声合成用女声音源＆キャラクター「桃音モモ」の二次創作物です。利用の際にはキャラクター二次創作規約（https://w.atwiki.jp/momonemomo/pages/40.html）もご確認ください。",
-            guideline: { label: "桃音モモ 二次創作規約", url: "https://w.atwiki.jp/momonemomo/pages/40.html" }
-        },
-        "custom_myclrhs7": {
-            name: "桃音Momo", character: "桃音Momo", painter: "saretra05",
-            intro: "この作品はUTAUをはじめとする音声合成用女声音源＆キャラクター「桃音モモ」の二次創作物です。利用の際にはキャラクター二次創作規約（https://w.atwiki.jp/momonemomo/pages/40.html）もご確認ください。",
-            guideline: { label: "桃音モモ 二次創作規約", url: "https://w.atwiki.jp/momonemomo/pages/40.html" }
-        },
-        "custom_myclrixg": {
-            name: "结月缘(Voiceroid2)", character: "结月缘", painter: "saretra05",
-            intro: "この作品はVOCALOMAKETSが管理するキャラクター『結月ゆかり』の二次創作物です。キャラクター使用ガイドライン(https://vocalomakets.com/guidelines)もご確認ください。",
-            guideline: { label: "VOCALOMAKETS ガイドライン", url: "https://vocalomakets.com/guidelines" }
-        },
-        "custom_myclrk0p": {
-            name: "足立零", character: "足立零", painter: "saretra05",
-            intro: "この作品は合同会社メカニカルガールのキャラクター「足立レイ」の二次創作物です。利用の際にはキャラクターガイドライン（https://mechanicalgirl.jp/guidelines/）もご確認ください。",
-            guideline: { label: "足立レイ ガイドライン", url: "https://mechanicalgirl.jp/guidelines/" }
-        },
-        "custom_myclrl5l": {
-            name: "绁星灯(Voiceroid2)", character: "绁星灯", painter: "saretra05",
-            intro: "この作品はVOCALOMAKETSが管理するキャラクター『紲星あかり』の二次創作物です。キャラクター使用ガイドライン(https://vocalomakets.com/guidelines)もご確認ください。",
-            guideline: { label: "VOCALOMAKETS ガイドライン", url: "https://vocalomakets.com/guidelines" }
-        },
-        "custom_myclrlpm": {
-            name: "油库里雾雨魔理沙", character: "雾雨魔理沙", painter: "saretra05",
-            intro: "この作品は東方Projectのキャラクター『霧雨魔理沙』の二次創作物です。東方Projectの二次創作ガイドライン(https://touhou-project.news/guideline/)もご確認ください。",
-            guideline: { label: "東方Project 二次創作ガイドライン", url: "https://touhou-project.news/guideline/" }
-        },
-        "custom_myclrm5g": {
-            name: "油库里博丽灵梦", character: "博丽灵梦", painter: "saretra05",
-            intro: "この作品は東方Projectのキャラクター『博麗霊夢』の二次創作物です。東方Projectの二次創作ガイドライン(https://touhou-project.news/guideline/)もご確認ください。",
-            guideline: { label: "東方Project 二次創作ガイドライン", url: "https://touhou-project.news/guideline/" }
-        },
-        "custom_myclrn30": {
-            name: "束音Loze(UTAU)", character: "束音Loze", painter: "saretra05",
-            intro: "この作品は2ch発祥のキャラクター『束音ローゼンフェルド』の二次創作物です。",
-            guideline: null
-        },
-        "custom_myclrnx9": {
-            name: "亚北音留", character: "亚北音留", painter: "saretra05",
-            intro: "この作品は、ピアプロ・キャラクター・ライセンス（PCL、http://piapro.jp/license/pcl）に基づいて、クリプトン・フューチャー・メディア株式会社のキャラクター「初音ミク」に依拠して制作されたキャラクター「亞北ネル」を描いたものです。",
-            guideline: { label: "ピアプロ・キャラクター・ライセンス", url: "http://piapro.jp/license/pcl" }
-        },
-        "custom_myclrp4t": {
-            name: "重音Teto(Synthesizer V)", character: "重音Teto", painter: "saretra05",
-            intro: "この作品は『線』及び『小山乃舞世』が権利者であり、オフィシャルサークル『ツインドリル』が管理するキャラクター『重音テト』の二次創作物です。利用の際にはキャラクター利用規約（https://kasaneteto.jp/guideline/ctu.html）もご確認ください。",
-            guideline: { label: "重音テト 利用規約", url: "https://kasaneteto.jp/guideline/ctu.html" }
-        },
-        "custom_myclrqa2": {
-            name: "重音Teto(UTAU)", character: "重音Teto", painter: "saretra05",
-            intro: "この作品は『線』及び『小山乃舞世』が権利者であり、オフィシャルサークル『ツインドリル』が管理するキャラクター『重音テト』の二次創作物です。利用の際にはキャラクター利用規約（https://kasaneteto.jp/guideline/ctu.html）もご確認ください。",
-            guideline: { label: "重音テト 利用規約", url: "https://kasaneteto.jp/guideline/ctu.html" }
-        },
-        "custom_myclrrad": {
-            name: "重音Teto(VOICEPEAK)", character: "重音Teto", painter: "saretra05",
-            intro: "この作品は『線』及び『小山乃舞世』が権利者であり、オフィシャルサークル『ツインドリル』が管理するキャラクター『重音テト』の二次創作物です。利用の際にはキャラクター利用規約（https://kasaneteto.jp/guideline/ctu.html）もご確認ください。",
-            guideline: { label: "重音テト 利用規約", url: "https://kasaneteto.jp/guideline/ctu.html" }
-        },
-        "custom_myclrs5t": {
-            name: "雪歌Yufu(UTAU)", character: "雪歌Yufu", painter: "saretra05",
-            intro: "この作品はSnowY projectのキャラクター「雪歌ユフ」の二次創作物です。キャラクター利用規約や公式ページ(http://sekkayufu.web.fc2.com/)もご確認ください。",
-            guideline: { label: "雪歌ユフ 公式ページ", url: "http://sekkayufu.web.fc2.com/" }
-        },
-        "custom_myclrt7v": {
-            name: "初音未来(V2)", character: "初音未来", painter: "saretra05",
-            intro: "この作品はピアプロ・キャラクター・ライセンスに基づいてクリプトン・フューチャー・メディア株式会社のキャラクター「初音ミク」を描いたものです。クリプトン・フューチャー・メディアが定めるキャラクター利用のガイドライン(https://piapro.jp/license/character_guideline)をお守りいただくことをお願いします。",
-            guideline: { label: "クリプトン キャラクターガイドライン", url: "https://piapro.jp/license/character_guideline" }
-        },
-        "custom_myclrubp": {
-            name: "初音未来(NT)", character: "初音未来", painter: "saretra05",
-            intro: "この作品はピアプロ・キャラクター・ライセンスに基づいてクリプトン・フューチャー・メディア株式会社のキャラクター「初音ミク」を描いたものです。クリプトン・フューチャー・メディアが定めるキャラクター利用のガイドライン(https://piapro.jp/license/character_guideline)をお守りいただくことをお願いします。",
-            guideline: { label: "クリプトン キャラクターガイドライン", url: "https://piapro.jp/license/character_guideline" }
-        },
-        "custom_myclrvi2": {
-            name: "爱莲娜·芙缇(Synthesizer V)", character: "爱莲娜·芙缇", painter: "saretra05",
-            intro: "この作品はANIMEN/VOLORが管理するキャラクター『エレノア・フォルテ』の二次創作物です。",
-            guideline: null
-        }
-    };
-
-    // 协议公共条款（各素材 readMe 共通，日文原文）
-    var README_COMMON = [
-        "動画で使っている立ち絵素材です。Live2D無料版で使えます。",
-        "psdファイル単体では立ち絵としての使用はできません。",
-        "",
-        "禁止事項",
-        "・キャラクター権利元に迷惑をかける利用",
-        "・立ち絵やキャラクターの制作者、権利者を偽る行為",
-        "・公序良俗に反する利用",
-        "・商用利用や金銭のやり取りが伴う利用",
-        "\t例：LINEスタンプ化しての販売、立ち絵の有償配布",
-        "\t許可：ニコニコ動画やYouTube、ブログなどでの広告収益化は問題ありません",
-        "・その他、違法行為等の不適切と判断される利用方法",
-        "",
-        "許可されている利用",
-        "・psdファイルを差し替えての利用（モデリングデータの再利用）",
-        "・改変した立ち絵の無償での再配布",
-        "\t再配布の際は「改変した立ち絵」である旨をご記載ください。ただし、一部パーツの流用程度であれば記載は不要です。",
-        "・その他、禁止事項に該当しない利用",
-        "",
-        "その他",
-        "・再モデリングなどして破綻を減らしたリ、衣装違いの作成、差分を多く追加するなどしていただけた場合は制作者にも共有していただけると非常にうれしいです。動かない立ち絵などを作った場合もぜひ共有してください。",
-        "・Live2D側でのパーツの位置調整や変形のため、psdファイルでは各パーツが正確な形状ではない場合があります。改変や再モデリングを行う際はご注意ください。"
-    ];
-
-    // 立绘素材画师主页（全部素材共通）
-    var AUTHOR_LINKS = [
-        { label: "YouTube", url: "https://www.youtube.com/@saretra05" },
-        { label: "X", url: "https://x.com/saretra05_" },
-        { label: "Bluesky", url: "https://bsky.app/profile/saretra05.bsky.social" }
-    ];
-
-    function getCustomMeta(actorKey) { return CUSTOM_SPRITE_META[actorKey] || null; }
-
-    // 拼接日文协议正文（showDialog 纯文本展示）
-    function buildCustomReadme(meta) {
-        var lines = [meta.intro, "", README_COMMON.join("\n"), "========================================", "制作: " + meta.painter];
-        AUTHOR_LINKS.forEach(function (l) { lines.push(l.url); });
-        return lines.join("\n");
-    }
-
-    // 协议弹窗用的可点链接：官方规章在前，画师主页在后
-    function buildCustomNoticeLinks(meta) {
-        var links = [];
-        if (meta.guideline) { links.push(meta.guideline); }
-        AUTHOR_LINKS.forEach(function (l) { links.push({ label: "作者 " + l.label, url: l.url }); });
-        return links;
-    }
-
     // ---------- IndexedDB 小工具 ----------
     function withStore(mode, fn, callback) {
         openExternalSpriteDB(function (db) {
@@ -945,12 +789,13 @@
 
     // ---------- 旧本地扁平记录识别（回迁规则引擎分流用） ----------
     // 上游新解析图层带 uid/folderPath/visible/index；旧本地记录图层带 _idx/blendMode/opacity、无 uid。
+    // 打包往返后 uid 可能被补上，这里以旧记录特有的字段为准，不再依赖有没有 uid。
     function isLegacyRecord(record) {
         if (!record || !Array.isArray(record.layers) || !record.layers.length) { return false; }
         if (record.config && record.config.groups && record.config.groups.length) { return false; }
         var first = record.layers[0] || {};
         if ("_idx" in first) { return true; }
-        return (!("uid" in first) && ("blendMode" in first || "opacity" in first));
+        return ("blendMode" in first || "opacity" in first);
     }
 
     // ---------- 结构生成：PSD 图层文件夹 -> 左侧分组列表 ----------
@@ -1066,8 +911,20 @@
         }
         // 原生记录也补嘴集嘴组：包内携带 lip 帧时登记为图层并建「嘴巴」单选组，
         // 让 UST 对口型在原生透传记录上也能找到嘴部集合。
+        // 已有嘴巴分组（例如往返保存过的配置）时不再追加，避免每次打开都多出一组、越存越多。
+        var hasMouthGroup = false;
+        for (var mg = 0; mg < cfg.groups.length; mg++) {
+            var g = cfg.groups[mg];
+            if (!g) { continue; }
+            var hasLipItem = false;
+            for (var mi = 0; mi < (g.items || []).length; mi++) {
+                var lipLayer = layers[Number(g.items[mi].layerIndex)];
+                if (lipLayer && lipLayer.lipId) { hasLipItem = true; break; }
+            }
+            if (g.mouth === true || hasLipItem) { hasMouthGroup = true; break; }
+        }
         var mouthAnchor = mouthAnchorFromLayers(layers, canvasSizeX, canvasSizeY);
-        var mouthIdx = ensureMouthLayers(record, mouthAnchor);
+        var mouthIdx = hasMouthGroup ? null : ensureMouthLayers(record, mouthAnchor);
         if (mouthIdx && mouthIdx.length) {
             var mouthBin = mouthIdx.map(function (li) {
                 var M = layers[li];
@@ -1085,7 +942,10 @@
                 if (mouthList.items[0]) { mouthList.items[0].isSelected = true; }
             }
             // 持久化进 config.groups，供打包导出随包带走（条目用 layerIndex 引用登记帧）
-            if (!record.config) { record.config = { version: 1, groups: [] }; }
+            if (!record.config || typeof record.config !== "object" || Array.isArray(record.config)) {
+                record.config = { version: 1, groups: [] };
+            }
+            if (!Array.isArray(record.config.groups)) { record.config.groups = []; }
             record.config.groups.push({
                 name: "嘴巴", multiSelect: false, mouth: true,
                 items: mouthIdx.map(function (li) {
@@ -1123,15 +983,15 @@
 
     // 旧扁平记录的规则引擎：分类归并眼/眉/臂/腿/发型/身体，嘴部替换为俊子嘴集单选
     function buildStructureLocal(record, onDone) {
+        var finishStructure = null;
+        var structureDone = new Promise(function (resolve) { finishStructure = resolve; });
         var layers = record.layers || [];
         var canvasW = record.canvasWidth || 1000;
         var canvasH = record.canvasHeight || 1000;
         canvasSizeX = canvasW; canvasSizeY = canvasH;
-        var cmLocal = getCustomMeta(record.actorKey);
-        nowActor = cmLocal ? cmLocal.name : (record.name || "自定义立绘");
-        window.painter = cmLocal ? cmLocal.painter : (record.painter || "自定义");
-        window.readMe = cmLocal ? buildCustomReadme(cmLocal)
-            : ("自定义导入的立绘：" + (record.name || "") + "\n按部件自动分组：眼/眉/左右腕/嘴为单选，身体服装与基本部件叠加。\n素材版权与使用范围由你自行确认。");
+        nowActor = record.name || "自定义立绘";
+        window.painter = record.painter || "自定义";
+        window.readMe = "自定义导入的立绘：" + (record.name || "") + "\n按部件自动分组：眼/眉/左右腕/嘴为单选，身体服装与基本部件叠加。\n素材版权与使用范围由你自行确认。";
         document.body.dataset.actor = nowActor;
 
         function runStructure() {
@@ -1310,6 +1170,7 @@
                 });
             }
             if (typeof onDone === "function") { onDone(); }
+            finishStructure();
         }
 
         function makeItem(composed, label) {
@@ -1441,12 +1302,25 @@
         buildSelectList("左手腕", armLEntries, false);
 
         if (pending <= 0) { finishOnce(); }
-        return { groups: allRowLists.length, items: layers.length, mouthSkipped: mouthSkipped };
         }
 
-        if (record.name === "初音ミク_NT") { prepareNtTail(layers, canvasW, runStructure); }
-        else { runStructure(); }
+        try {
+            if (record.name === "初音ミク_NT") { prepareNtTail(layers, canvasW, runStructure); }
+            else { runStructure(); }
+        } catch (e) {
+            console.error(e);
+            finishStructure();
+        }
+        return structureDone;
     }
+
+    // 旧版扁平记录是异步合成的，结构脚本加载完不代表列表已经建好；
+    // decideView.js 用这个钩子等结构就绪再回填图片 / 统计数量 / 弹导入报告。
+    var structureTask = null;
+    window.zseAwaitCustomStructure = function (done) {
+        if (!structureTask || typeof structureTask.then !== "function") { done(false); return; }
+        structureTask.then(function () { done(true); }, function () { done(true); });
+    };
 
     // 结构脚本（res/js/zse-custom-structure.js）被加载后回调这里
     window.zseBuildCustomStructure = function () {
@@ -1457,7 +1331,12 @@
             return;
         }
         try {
-            buildStructure(record);
+            var ret = buildStructure(record);
+            if (ret && typeof ret.then === "function") {
+                structureTask = ret;
+            } else {
+                structureTask = null;
+            }
         } catch (e) {
             console.error(e);
             showDialog("导入失败", "自定义立绘结构生成失败：" + (e && e.message ? e.message : "未知错误"));
@@ -1467,13 +1346,14 @@
     // 薄包装：自定义立绘没有固定结构，加载结构脚本前先把图层数据递过去
     var origOpenExternalSprite = window.openExternalSpriteWithLayers;
     window.openExternalSpriteWithLayers = function (config) {
+        structureTask = null;
         if (config && config.custom) { pendingRecord = arguments[1] || null; }
         return origOpenExternalSprite.apply(window, arguments);
     };
 
     // ---------- 登记到选立绘列表 ----------
     function makeConfig(meta) {
-        var cfg = {
+        return {
             actorKey: meta.actorKey,
             name: meta.name,
             character: meta.character || "自定义立绘",
@@ -1482,9 +1362,6 @@
             custom: true,
             structureScript: STRUCTURE_SCRIPT
         };
-        if (meta.noticeText != null) { cfg.noticeText = meta.noticeText; }
-        if (meta.noticeLinks) { cfg.noticeLinks = meta.noticeLinks; }
-        return cfg;
     }
 
     function pickSpriteIcon(record) {
@@ -1547,9 +1424,10 @@
     function commitNewCustomSprite(record) {
         var key = record.actorKey;
         var name = record.name || "自定义立绘";
+        var character = record.character || "自定义立绘";
         var icon = pickSpriteIcon(record);
         var config = makeConfig({
-            actorKey: key, name: name, character: "自定义立绘",
+            actorKey: key, name: name, character: character,
             painter: record.painter || "自定义", ico: icon
         });
         readConfigList(function (list) {
@@ -1559,13 +1437,14 @@
                 if (list[i] && list[i].actorKey === key) {
                     found = true;
                     list[i].name = name;
+                    list[i].character = character;
                     list[i].canvasWidth = record.canvasWidth;
                     list[i].canvasHeight = record.canvasHeight;
                 }
             }
             if (!found) {
                 list.push({
-                    actorKey: key, name: name, painter: record.painter || "自定义",
+                    actorKey: key, name: name, character: character, painter: record.painter || "自定义",
                     canvasWidth: record.canvasWidth, canvasHeight: record.canvasHeight
                 });
             }
@@ -1583,12 +1462,14 @@
         record.actorKey = actorKey;
         var name = record.name || "自定义立绘";
         var icon = pickSpriteIcon(record);
+        var character = record.character || (existingConfig && existingConfig.character) || "自定义立绘";
         var config = existingConfig || externalSpriteConfigs[actorKey] || makeConfig({
-            actorKey: actorKey, name: name, character: "自定义立绘",
+            actorKey: actorKey, name: name, character: character,
             painter: record.painter || "自定义", ico: icon
         });
         config.actorKey = actorKey;
         config.name = name;
+        config.character = character;
         config.custom = true;
         config.structureScript = STRUCTURE_SCRIPT;
         config.ico = icon;
@@ -1596,6 +1477,7 @@
         var info = decideViewActorByKey[actorKey];
         if (info) {
             info.name = name;
+            info.character = character;
             info.icon = icon;
             info.painter = config.painter || info.painter;
         }
@@ -1614,6 +1496,7 @@
             for (var k = 0; k < list.length; k++) {
                 if (list[k] && list[k].actorKey === actorKey) {
                     list[k].name = name;
+                    list[k].character = character;
                     list[k].painter = record.painter || "自定义";
                     list[k].canvasWidth = record.canvasWidth;
                     list[k].canvasHeight = record.canvasHeight;
@@ -1723,16 +1606,13 @@
                 loadExternalSpriteModel(meta.actorKey, function (model) {
                     if (model && model.layers && model.layers.length) {
                         externalSpriteModels[meta.actorKey] = model;
-                        var icon = model.ico || pickSpriteIcon(model);
-                        var cm = getCustomMeta(meta.actorKey);
+                        var icon = pickSpriteIcon(model);
                         registerEntry(makeConfig({
                             actorKey: meta.actorKey,
-                            name: cm ? cm.name : (meta.name || model.name || "自定义立绘"),
-                            character: cm ? cm.character : "自定义立绘",
-                            painter: cm ? cm.painter : (meta.painter || model.painter || "自定义"),
-                            ico: icon,
-                            noticeText: cm ? buildCustomReadme(cm) : "",
-                            noticeLinks: cm ? buildCustomNoticeLinks(cm) : []
+                            name: meta.name || model.name || "自定义立绘",
+                            character: meta.character || model.character || "自定义立绘",
+                            painter: meta.painter || model.painter || "自定义",
+                            ico: icon
                         }), icon);
                     }
                     next();

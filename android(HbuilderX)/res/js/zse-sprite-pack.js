@@ -53,6 +53,46 @@
         return "custom_" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
     }
 
+    // 校验包内携带的互斥规则：形状不对、或语法 / 蓝图校验不通过就拒绝导入，不把坏规则写进本机
+    function validateMutex(raw) {
+        if (raw == null) { return null; }
+        if (typeof raw !== "object" || Array.isArray(raw)) {
+            throw new Error("打包文件里的互斥规则校验没通过。");
+        }
+        if (typeof raw.source !== "string") {
+            throw new Error("打包文件里的互斥规则校验没通过。");
+        }
+        var out = { source: raw.source };
+        if (raw.blueprint && typeof raw.blueprint === "object" && !Array.isArray(raw.blueprint)) {
+            out.blueprint = raw.blueprint;
+            out.blueprintSource = typeof raw.blueprintSource === "string" ? raw.blueprintSource : raw.source;
+        } else if (raw.blueprintSource != null) {
+            if (typeof raw.blueprintSource !== "string") {
+                throw new Error("打包文件里的互斥规则校验没通过。");
+            }
+            out.blueprintSource = raw.blueprintSource;
+        }
+        var engine = (window.zseMutexEngine && typeof window.zseMutexEngine.check === "function")
+            ? window.zseMutexEngine : null;
+        if (engine) {
+            var checked = engine.check(out.source);
+            if (!checked || !checked.ok) {
+                throw new Error("打包文件里的互斥规则校验没通过。");
+            }
+        }
+        if (out.blueprint) {
+            var blueprint = (window.zseMutexBlueprint && typeof window.zseMutexBlueprint.validate === "function")
+                ? window.zseMutexBlueprint : null;
+            if (blueprint) {
+                var graphCheck = blueprint.validate(out.blueprint);
+                if (!graphCheck || !graphCheck.ok) {
+                    throw new Error("打包文件里的互斥规则校验没通过。");
+                }
+            }
+        }
+        return out;
+    }
+
     // 归一化包内携带的 UST 口型数据（嘴集帧位图 + 元音映射）；非法或缺省时返回 null
     function sanitizeLip(lip) {
         if (!lip || typeof lip !== "object") { return null; }
@@ -109,7 +149,7 @@
             canvasHeight: Number(record.canvasHeight) || 1000,
             // 图层只保留渲染与对位需要的字段，去掉运行时才有的临时状态
             layers: layers.map(function (L) {
-                return {
+                var out = {
                     uid: L.uid || "",
                     name: L.name || "",
                     path: L.path || "",
@@ -124,6 +164,15 @@
                     img: L.img || "",
                     lipId: L.lipId || undefined
                 };
+                // 旧版扁平记录靠这些字段识别与还原层级 / 混合模式，打包往返要原样保留
+                if (L._idx !== undefined) { out._idx = Number(L._idx) || 0; }
+                if (L.blendMode !== undefined) { out.blendMode = String(L.blendMode || "normal"); }
+                if (L.opacity !== undefined) {
+                    var op = Number(L.opacity);
+                    out.opacity = isFinite(op) ? op : 1;
+                }
+                if (L._flip) { out._flip = true; }
+                return out;
             }),
             // 软件私有配置：分组结构、单选互斥、元素变换、闭眼与嘴眼标记
             config: record.config || null
@@ -186,8 +235,8 @@
             throw new Error("这看起来不是立绘打包文件。");
         }
         var v = Number(data.version || 0);
-        if (!(v >= 1)) { throw new Error("立绘打包文件版本无法识别。"); }
-        if (v > PACK_VERSION) { throw new Error("立绘打包文件版本过新，请升级编辑器。"); }
+        if (!(v >= 1)) { throw new Error("打包文件版本无法识别。"); }
+        if (v > PACK_VERSION) { throw new Error("打包文件版本过新，请升级编辑器。"); }
 
         var sprite = data.sprite || {};
         var layers = Array.isArray(sprite.layers) ? sprite.layers : [];
@@ -195,10 +244,11 @@
             throw new Error("打包文件里没有可用的图层。");
         }
         var cleanedLayers = [];
+        var indexMap = {};
         for (var i = 0; i < layers.length; i++) {
             var L = layers[i] || {};
             if (!L.img || String(L.img).length < 32) { continue; }
-            cleanedLayers.push({
+            var layer = {
                 uid: L.uid || ("zseLayer_" + (i + 1)),
                 name: String(L.name || ("图层" + (i + 1))),
                 path: String(L.path || L.name || ""),
@@ -212,7 +262,16 @@
                 visible: L.visible !== undefined ? !!L.visible : !L.hidden,
                 img: String(L.img),
                 lipId: L.lipId || ""
-            });
+            };
+            if (L._idx !== undefined) { layer._idx = Number(L._idx) || 0; }
+            if (L.blendMode !== undefined) { layer.blendMode = String(L.blendMode || "normal"); }
+            if (L.opacity !== undefined) {
+                var op = Number(L.opacity);
+                layer.opacity = isFinite(op) ? op : 1;
+            }
+            if (L._flip) { layer._flip = true; }
+            indexMap[i] = cleanedLayers.length;
+            cleanedLayers.push(layer);
         }
         if (!cleanedLayers.length) {
             throw new Error("打包文件里的图层都缺少图片。");
@@ -227,10 +286,12 @@
             canvasWidth: Number(sprite.canvasWidth) || 1000,
             canvasHeight: Number(sprite.canvasHeight) || 1000,
             layers: cleanedLayers,
-            config: sprite.config || null,
-            // 互斥规则原样带回，导入登记后再写回本机存储
-            mutex: sprite.mutex || null
+            // 缺图图层被过滤后，配置里的图层序号要跟着重排，免得指错图层
+            config: remapConfigIndexes(sprite.config || null, indexMap)
         };
+        // 互斥规则先校验再带回，导入登记时再写回本机存储
+        var mutex = validateMutex(sprite.mutex);
+        if (mutex) { record.mutex = mutex; }
         // UST 口型数据（可选）：包里带了就归一化带回，没带则为空，不影响旧包导入
         var lip = sanitizeLip(sprite.lip);
         if (lip) { record.lip = lip; }
@@ -245,6 +306,46 @@
             }
         }
         return { record: record };
+    }
+
+    // 过滤缺图图层后重排配置里的 layerIndex（分组条目、闭眼顺序），被丢弃图层的条目一并移除
+    function remapConfigIndexes(raw, indexMap) {
+        if (!raw || typeof raw !== "object") { return raw; }
+        function cloneObj(obj) {
+            var out = {};
+            Object.keys(obj).forEach(function (k) { out[k] = obj[k]; });
+            return out;
+        }
+        function mapKey(k) {
+            var old = Number(k);
+            if (!isFinite(old)) { return undefined; }
+            return indexMap[old];
+        }
+        var out = cloneObj(raw);
+        if (Array.isArray(raw.groups)) {
+            out.groups = raw.groups.map(function (rg) {
+                if (!rg || typeof rg !== "object") { return rg; }
+                var g = cloneObj(rg);
+                var items = Array.isArray(rg.items) ? rg.items : [];
+                g.items = [];
+                items.forEach(function (ri) {
+                    if (!ri || typeof ri !== "object") { return; }
+                    var ni = mapKey(ri.layerIndex);
+                    if (ni === undefined) { return; }
+                    var copy = cloneObj(ri);
+                    copy.layerIndex = ni;
+                    g.items.push(copy);
+                });
+                if (Array.isArray(rg.closedEyes)) {
+                    g.closedEyes = rg.closedEyes.map(mapKey).filter(function (v) { return v !== undefined; });
+                }
+                return g;
+            });
+        }
+        if (Array.isArray(raw.closedEyes)) {
+            out.closedEyes = raw.closedEyes.map(mapKey).filter(function (v) { return v !== undefined; });
+        }
+        return out;
     }
 
     // 读文件文本 -> 校验 -> 归一化 record（异步，不直接登记）
@@ -279,17 +380,27 @@
         if (!api || typeof api.commitNew !== "function") {
             throw new Error("自定义立绘模块没有加载，无法登记打包立绘。");
         }
-        api.commitNew(record);
         var mutex = mutexApi();
+        function commit() {
+            api.commitNew(record);
+            return record;
+        }
         if (record.mutex && mutex && typeof mutex.saveRule === "function") {
-            return new Promise(function (resolve) {
+            // 先把规则写进本机，写成功再登记立绘；写失败就整个放弃，避免只导入一半
+            return new Promise(function (resolve, reject) {
                 mutex.saveRule(record.actorKey, record.mutex.source, {
                     blueprint: record.mutex.blueprint || null,
                     blueprintSource: record.mutex.blueprintSource
-                }, function () { resolve(record); });
+                }, function (ok) {
+                    if (ok === false) {
+                        reject(new Error("互斥规则保存失败，请重试。"));
+                        return;
+                    }
+                    try { resolve(commit()); } catch (e) { reject(e); }
+                });
             });
         }
-        return record;
+        return commit();
     }
 
     // 解析后走现有自定义立绘通道登记到本机
@@ -306,9 +417,12 @@
                 var file = input.files && input.files[0];
                 input.value = "";
                 if (!file) { return; }
+                if (typeof showLoading === "function") { showLoading("正在导入立绘打包..."); }
                 importFile(file).then(function () {
+                    if (typeof hideLoading === "function") { hideLoading(); }
                     if (typeof tip === "function") { tip("打包立绘已导入"); }
                 }).catch(function (e) {
+                    if (typeof hideLoading === "function") { hideLoading(); }
                     if (typeof showDialog === "function") {
                         showDialog("导入失败", (e && e.message) || "打包文件无法识别，请重试。");
                     }

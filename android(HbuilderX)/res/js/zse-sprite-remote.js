@@ -9,6 +9,8 @@
        （同样带 ACAO: *），文件内容以 base64 返回，解码后再解析。
    - 素材仓与代码仓分开：.zsepsd 内嵌图层图，属于素材，不随 GPL 代码仓分发；
      素材仓必须公开（前端匿名读，不带任何私人令牌）。
+   - 当前 SOURCES 里的 styisme/zundamon-sprite-packs 是开发期临时素材源，
+     正式发布前要替换成官方素材仓地址，不是最终定稿地址。
    - 本模块只负责「拉清单 / 拉包文本并归一化」，登记到本机复用 zse-sprite-pack
      的 validate + importRecord，不另造登记通道。
    - 对外接口：
@@ -25,6 +27,8 @@
 
     // 双源顺序：Gitee 优先，GitHub 兜底。素材仓与代码仓分仓，均为公开匿名可读。
     // gitee-api：走 contents API，content 是 base64；github-raw：直接读 raw 文本。
+    // 注意：下面两个 styisme/zundamon-sprite-packs 地址是开发期临时素材源，
+    // 正式合并发布前必须替换为官方素材仓地址，不能当成已经定稿的长期地址。
     // 若以后上游接管素材分发，只需改这里的地址、分支与取件方式。
     var SOURCES = [
         {
@@ -91,7 +95,8 @@
 
     // base64 解码为 UTF-8 文本（Gitee API 返回的 content）
     function decodeBase64Text(encoded) {
-        var bin = atob(String(encoded || ""));
+        // contents 接口返回的 base64 可能带换行，先去掉空白再解码
+        var bin = atob(String(encoded || "").replace(/\s+/g, ""));
         var bytes = new Uint8Array(bin.length);
         for (var i = 0; i < bin.length; i++) { bytes[i] = bin.charCodeAt(i); }
         return new TextDecoder("utf-8").decode(bytes);

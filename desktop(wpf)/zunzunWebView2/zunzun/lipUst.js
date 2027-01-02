@@ -583,16 +583,6 @@
         }
     };
 
-    // 20 个旧本地自定义立绘复用俊子（zun1.1）嘴集 13 帧，元音切帧与 zun1.1 一致
-    var ZUN11_CUSTOM_KEYS = [
-        "custom_myclrc78", "custom_myclrd0h", "custom_myclre18", "custom_myclrevh",
-        "custom_myclrgv5", "custom_myclrhs7", "custom_myclrixg", "custom_myclrk0p",
-        "custom_myclrl5l", "custom_myclrlpm", "custom_myclrm5g", "custom_myclrn30",
-        "custom_myclrnx9", "custom_myclrp4t", "custom_myclrqa2", "custom_myclrrad",
-        "custom_myclrs5t", "custom_myclrt7v", "custom_myclrubp", "custom_myclrvi2"
-    ];
-    ZUN11_CUSTOM_KEYS.forEach(function (k) { ACTOR_MOUTH[k] = ACTOR_MOUTH["zun1.1"]; });
-
     function normalize(s) {
         return String(s || "").toLowerCase().replace(/\.png$/, "").replace(/[^a-z0-9]/g, "");
     }

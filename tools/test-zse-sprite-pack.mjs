@@ -10,10 +10,10 @@ import { createSandbox, runScriptInSandbox, readAndroid, plain } from "./zse-tes
 const DOT_PNG =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
-function loadPack() {
+function loadPack(extraWindow = {}) {
   const code = readAndroid("res/js", "zse-sprite-pack.js");
   const sandbox = createSandbox({
-    window: {},
+    window: { ...extraWindow },
     document: {
       readyState: "complete",
       getElementById: () => null,
@@ -169,4 +169,76 @@ test("归一化：缺图帧被丢弃，帧与映射都为空时不保留 lip 字
   const dataEmpty = pack.build(empty);
   assert.equal(dataEmpty.sprite.lip, undefined);
   assert.equal(pack.validate(dataEmpty).record.lip, undefined);
+});
+
+test("往返：角色名 character 随包保留", () => {
+  const pack = loadPack();
+  const record = { ...makeRecord(), character: "测试角色" };
+  const rec = pack.validate(pack.build(record)).record;
+  assert.equal(rec.character, "测试角色");
+});
+
+test("往返：旧版扁平记录字段（_idx / blendMode / opacity / _flip）不丢", () => {
+  const pack = loadPack();
+  const record = makeRecord();
+  record.config = null;
+  record.layers = [{
+    name: "旧图层", x: 1, y: 2, width: 3, height: 4, img: DOT_PNG,
+    _idx: 5, blendMode: "multiply", opacity: 0.5, _flip: true,
+  }];
+  const data = pack.build(record);
+  assert.equal(data.sprite.layers[0]._idx, 5);
+  assert.equal(data.sprite.layers[0].blendMode, "multiply");
+  assert.equal(data.sprite.layers[0].opacity, 0.5);
+  assert.equal(data.sprite.layers[0]._flip, true);
+  const rec = pack.validate(data).record;
+  assert.equal(rec.layers[0]._idx, 5);
+  assert.equal(rec.layers[0].blendMode, "multiply");
+  assert.equal(rec.layers[0].opacity, 0.5);
+  assert.equal(rec.layers[0]._flip, true);
+  assert.equal(rec.config, null);
+});
+
+test("校验：缺图图层被过滤后，配置里的 layerIndex 跟着重排", () => {
+  const pack = loadPack();
+  const record = makeRecord();
+  record.layers = [
+    { uid: "bad", name: "缺图", img: "short" },
+    { uid: "l1", name: "图层一", img: DOT_PNG },
+    { uid: "l2", name: "图层二", img: DOT_PNG },
+  ];
+  record.config = {
+    version: 1,
+    groups: [{ name: "眼", items: [{ layerIndex: 1 }, { layerIndex: 2 }], closedEyes: ["2"] }],
+    closedEyes: ["1", "2"],
+  };
+  const rec = pack.validate(pack.build(record)).record;
+  assert.equal(rec.layers.length, 2);
+  assert.equal(rec.layers[0].name, "图层一");
+  const cfg = plain(rec.config);
+  assert.deepEqual(cfg.groups[0].items.map((it) => it.layerIndex), [0, 1]);
+  assert.deepEqual(cfg.groups[0].closedEyes, [1]);
+  assert.deepEqual(cfg.closedEyes, [0, 1]);
+});
+
+test("校验：互斥规则形状不对或引擎校验不通过时拒绝导入", () => {
+  const pack = loadPack();
+  const badShape = plain(pack.build(makeRecord()));
+  badShape.sprite.mutex = { source: 123 };
+  assert.throws(() => pack.validate(badShape), /互斥规则校验没通过/);
+
+  const checked = loadPack({
+    zseMutexEngine: { check: () => ({ ok: false, errors: ["bad"] }) },
+  });
+  const badCode = plain(checked.build(makeRecord()));
+  badCode.sprite.mutex = { source: "return 1;" };
+  assert.throws(() => checked.validate(badCode), /互斥规则校验没通过/);
+
+  const okPack = loadPack({
+    zseMutexEngine: { check: () => ({ ok: true, errors: [] }) },
+  });
+  const good = plain(okPack.build(makeRecord()));
+  good.sprite.mutex = { source: "return 1;" };
+  const rec = okPack.validate(good).record;
+  assert.equal(rec.mutex.source, "return 1;");
 });

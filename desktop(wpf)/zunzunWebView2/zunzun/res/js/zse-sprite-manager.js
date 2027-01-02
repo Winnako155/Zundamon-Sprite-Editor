@@ -313,6 +313,14 @@
     // 最近一次成功拉到清单的源，下载包文件时优先走它
     var remoteSourceId = "";
     var remoteEntries = [];
+    // 远程清单是否正在加载：收起面板时要把 GIF loading 一起收掉
+    var remoteLoading = false;
+
+    function finishRemoteLoading() {
+        if (!remoteLoading) { return; }
+        remoteLoading = false;
+        if (typeof hideLoading === "function") { hideLoading(); }
+    }
 
     function openRemoteSpriteView() {
         var bg = document.getElementById("remoteSpriteView_backGround");
@@ -334,6 +342,11 @@
         var view = document.getElementById("remoteSpriteView");
         if (!bg || !view) { return; }
         if (view.style.display === "none" || remoteSpriteViewHideTimer) { return; }
+        // 清单还在拉的时候关掉面板：作废这次结果，并把 loading 收掉
+        if (remoteLoading) {
+            remoteRenderGen++;
+            finishRemoteLoading();
+        }
         bg.style.animation = "hideDialog_BackGround 0.3s forwards ease";
         view.style.animation = "hideDialog 0.3s forwards ease";
         remoteSpriteViewHideTimer = setTimeout(function () {
@@ -346,7 +359,8 @@
     function showRemoteSpriteHelp() {
         showDialog("远程立绘",
             "这里列出远程素材仓里提供的可导入立绘打包，点「导入」即可下载并加入本机。\n"
-            + "立绘素材版权归各画师所有，使用与再配布请遵守画师的官方规章；远程源 Gitee 优先，拉不通时会自动回退 GitHub。");
+            + "立绘素材版权归各画师所有，使用与再配布请遵守画师的官方规章；远程源 Gitee 优先，拉不通时会自动回退 GitHub。\n"
+            + "当前素材仓地址是开发期临时源，正式版会切换到官方素材仓。");
     }
 
     // 拉远程清单：双源由 zse-sprite-remote 内部回退，这里只负责出结果或报错
@@ -356,20 +370,25 @@
         if (!list || !hint) { return; }
         var myGen = ++remoteRenderGen;
         list.innerHTML = "";
-        hint.style.display = "block";
-        hint.textContent = "正在获取远程立绘清单...";
+        hint.style.display = "none";
+        hint.textContent = "";
 
         if (!window.zseSpriteRemote || typeof window.zseSpriteRemote.getManifest !== "function") {
             hint.textContent = "远程立绘模块没有加载";
+            hint.style.display = "block";
             return;
         }
+        remoteLoading = true;
+        if (typeof showLoading === "function") { showLoading("正在获取远程立绘清单..."); }
         window.zseSpriteRemote.getManifest().then(function (result) {
             if (myGen !== remoteRenderGen) { return; }
+            finishRemoteLoading();
             remoteEntries = result.sprites || [];
             remoteSourceId = result.source ? result.source.id : "";
             renderRemoteList(myGen);
         }).catch(function (e) {
             if (myGen !== remoteRenderGen) { return; }
+            finishRemoteLoading();
             hint.style.display = "block";
             hint.textContent = "获取远程清单失败";
             if (typeof showDialog === "function") {
@@ -404,6 +423,7 @@
                 var metaBits = [];
                 if (entry.character) { metaBits.push(entry.character); }
                 if (entry.painter) { metaBits.push("画师：" + entry.painter); }
+                info.appendChild(name);
                 if (metaBits.length) {
                     var meta = document.createElement("p");
                     meta.className = "localSpriteRow_meta";
@@ -416,7 +436,6 @@
                     note.textContent = entry.note;
                     info.appendChild(note);
                 }
-                info.appendChild(name);
                 main.appendChild(info);
                 row.appendChild(main);
 
@@ -447,16 +466,19 @@
             button.textContent = "正在下载...";
         }
         var restore = function () {
+            if (typeof hideLoading === "function") { hideLoading(); }
             if (button) {
                 button.disabled = false;
                 button.textContent = "导入";
             }
         };
+        if (typeof showLoading === "function") { showLoading("正在下载..."); }
         remote.fetchPack(entry, remoteSourceId).then(function (result) {
             var record = pack.validate(result.pack).record;
             return Promise.resolve(pack.importRecord(record));
         }).then(function () {
             restore();
+            if (typeof hideRemoteSpriteView === "function") { hideRemoteSpriteView(); }
             if (typeof tip === "function") { tip("打包立绘已导入"); }
             renderLocalSpriteList();
         }).catch(function (e) {

@@ -1225,7 +1225,9 @@
     }
 }
 /* 立绘管理：列出已安装的本地立绘并支持卸载，样式跟随全局主题色 */
-#localSpriteView_backGround{
+/* 远程立绘弹窗复用同一套遮罩 / 面板 / 标题 / 提示 / 列表样式，只把层级抬高一层，盖在管理面板之上 */
+#localSpriteView_backGround,
+#remoteSpriteView_backGround{
     position: fixed;
     top: 0;
     left: 0;
@@ -1236,7 +1238,8 @@
     z-index: 10003;
     display: none;
 }
-#localSpriteView{
+#localSpriteView,
+#remoteSpriteView{
     position: fixed;
     top: 50%;
     left: 50%;
@@ -1253,7 +1256,10 @@
     flex-direction: column;
     align-items: center;
 }
-#localSpriteView h2{
+#remoteSpriteView_backGround{ z-index: 10005; }
+#remoteSpriteView{ z-index: 10006; }
+#localSpriteView h2,
+#remoteSpriteView h2{
     margin: 0;
     color: var(--color-primary-dark);
 }
@@ -1267,7 +1273,8 @@
     width: 100%;
     margin-bottom: 12px;
 }
-#localSpriteView_hint{
+#localSpriteView_hint,
+#remoteSpriteView_hint{
     width: 100%;
     margin: 0 0 10px 0;
     font-size: 14px;
@@ -1275,7 +1282,8 @@
     color: var(--ui-text-dim);
     text-align: center;
 }
-#localSpriteView_list{
+#localSpriteView_list,
+#remoteSpriteView_list{
     width: 100%;
     max-height: 46vh;
     overflow: auto;
@@ -1356,7 +1364,8 @@
     color: var(--ui-text-dim);
     word-break: break-all;
 }
-.localSpriteRow_uninstall{
+.localSpriteRow_uninstall,
+.localSpriteRow_pack{
     flex-shrink: 0;
     padding: 8px 14px;
     border: 1px solid var(--color-primary-dark);
@@ -1369,13 +1378,15 @@
     transition: all 0.1s ease;
 }
 @media (hover: hover){
-    .localSpriteRow_uninstall:hover{
+    .localSpriteRow_uninstall:hover,
+    .localSpriteRow_pack:hover{
         background-color: var(--color-primary-dark);
         color: #ffffff;
     }
 }
 
-.localSpriteRow_uninstall:active{
+.localSpriteRow_uninstall:active,
+.localSpriteRow_pack:active{
     transform: scale(0.95);
 }
 /* 操作按钮组：设置（每个立绘都有）与卸载（仅本地立绘）并排 */
@@ -1405,31 +1416,6 @@
 .localSpriteRow_settings:active{
     transform: scale(0.95);
 }
-/* 导出打包：透明底描边，与卸载按钮同档，避免和主操作「设置」抢视觉 */
-.localSpriteRow_pack,
-.localSpriteRow_psd{
-    flex-shrink: 0;
-    padding: 8px 14px;
-    border: 1px solid var(--color-primary-dark);
-    border-radius: 5px;
-    background-color: transparent;
-    color: var(--color-primary-dark);
-    font-family: inherit;
-    font-size: 14px;
-    cursor: pointer;
-    transition: all 0.1s ease;
-}
-@media (hover: hover){
-    .localSpriteRow_pack:hover,
-    .localSpriteRow_psd:hover{
-        background-color: var(--color-primary-dark);
-        color: #ffffff;
-    }
-}
-.localSpriteRow_pack:active,
-.localSpriteRow_psd:active{
-    transform: scale(0.95);
-}
 .localSpriteView_buttons{
     display: flex;
     justify-content: center;
@@ -1450,54 +1436,10 @@
 #button_localSpriteClose:active{
     transform: scale(0.95);
 }
-/* 远程立绘弹窗：遮罩与面板沿用立绘管理面板的排布，层级抬高一层，盖在管理面板之上；
-   列表行复用 .localSpriteRow / .localSpriteRow_* 这一套类，不重复写样式 */
-#remoteSpriteView_backGround{
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background-color: rgba(0, 0, 0, 0.5);
-    z-index: 10005;
-    display: none;
-}
-#remoteSpriteView{
-    position: fixed;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: 90%;
-    max-width: 520px;
-    max-height: 80%;
-    box-sizing: border-box;
-    padding: 20px;
-    border-radius: 10px;
-    background-color: var(--ui-surface);
-    z-index: 10006;
-    display: none;
-    flex-direction: column;
-    align-items: center;
-}
-#remoteSpriteView h2{
-    margin: 0;
-    color: var(--color-primary-dark);
-}
-#remoteSpriteView_hint{
-    width: 100%;
-    margin: 0 0 10px 0;
-    font-size: 14px;
-    line-height: 1.6;
-    color: var(--ui-text-dim);
-    text-align: center;
-}
-#remoteSpriteView_list{
-    width: 100%;
-    max-height: 46vh;
-    overflow: auto;
-}
+/* 远程立绘弹窗：遮罩、面板和列表行都复用立绘管理面板的样式，这里只覆盖层级 */
 @media screen and (max-width: 600px) {
-    #localSpriteView{
+    #localSpriteView,
+    #remoteSpriteView{
         padding: 16px;
     }
     .localSpriteRow{
@@ -1509,7 +1451,6 @@
     }
     .localSpriteRow_settings,
     .localSpriteRow_pack,
-    .localSpriteRow_psd,
     .localSpriteRow_uninstall{
         flex: 1;
     }

@@ -816,58 +816,66 @@ function openExternalSpriteWithLayers(config, record, onLoaded, options){
     var script = document.createElement("script");
     script.src = config.structureScript;
     script.onload = function(){
-        var result = patchExternalSpriteImages(record.layers);
-        //内置 / 外部立绘的本机调整：结构列表建好后按本机保存的顺序和名称套一遍的说~
-        if(typeof window.zseApplyLocalSpriteAdjust === "function"){
-            window.zseApplyLocalSpriteAdjust(config.actorKey);
-        }
-        //互斥逻辑：本机保存过用户规则就替换 actorHooks，没有就用立绘脚本自带的规则~
-        if(typeof window.zseApplyMutexRule === "function"){
-            window.zseApplyMutexRule(config.actorKey);
-        }
-        render();
-        if (isQuiet) {
-            if(typeof onLoaded === "function"){ onLoaded(true); }
-            return;
-        }
-        //预览页只负责试看：不保存导入记录、不弹介绍界面~
-        if (isLoadingPreview) {
-            if (typeof onLoaded === "function") { onLoaded(); }
+        var afterStructure = function(skipPatch){
+            var result = skipPatch ? { missing: [], unused: [] } : patchExternalSpriteImages(record.layers);
+            //内置 / 外部立绘的本机调整：结构列表建好后按本机保存的顺序和名称套一遍的说~
+            if(typeof window.zseApplyLocalSpriteAdjust === "function"){
+                window.zseApplyLocalSpriteAdjust(config.actorKey);
+            }
+            //互斥逻辑：本机保存过用户规则就替换 actorHooks，没有就用立绘脚本自带的规则~
+            if(typeof window.zseApplyMutexRule === "function"){
+                window.zseApplyMutexRule(config.actorKey);
+            }
+            render();
+            if (isQuiet) {
+                if(typeof onLoaded === "function"){ onLoaded(true); }
+                return;
+            }
+            //预览页只负责试看：不保存导入记录、不弹介绍界面~
+            if (isLoadingPreview) {
+                if (typeof onLoaded === "function") { onLoaded(); }
+                hideLoading();
+                return;
+            }
             hideLoading();
+            //记录分组和图层数量，立绘管理面板要显示
+            var itemCount = 0;
+            for(var i = 0; i < allRowLists.length; i++){ itemCount += allRowLists[i].items.length; }
+            record.actorKey = config.actorKey;
+            record.stats = { groups: allRowLists.length, items: itemCount, psdLayers: record.layers.length };
+            record.savedAt = record.savedAt || Date.now();
+            saveExternalSpriteModel(config.actorKey, record, function(ok){
+                if(!ok){ tip(getActorDisplayName(config.actorKey, config.name) + "已导入；当前环境无法保存，下次需要重新导入"); }
+            });
+            //导入预设码时要在介绍界面截图之前套用勾选，所以先回调
+            if(typeof onLoaded === "function"){ onLoaded(); }
+            var startIntro = function(){
+                var displayName = getActorDisplayName(config.actorKey, config.name);
+                showActorIntro({
+                    name: displayName,
+                    painter: window.painter || config.painter,
+                    hint: window.readMe || config.importedHint
+                });
+                waitRenderFirstFrame(function(){
+                    updateActorIntroSprite(config.ico);
+                }, 1500);
+                button_nowActor.innerHTML = (window.lipT ? lipT("当前立绘:") : "当前立绘:") + displayName;
+                tip(displayName + "导入成功");
+            };
+            //对不上的图层名要列出来报告，不静默丢弃
+            if(result.missing.length || result.unused.length){
+                showDialog("导入报告", buildExternalSpriteReport(result), startIntro);
+            }
+            else{
+                startIntro();
+            }
+        };
+        //旧版自定义立绘是异步合成的，等结构脚本把列表建好再回填图片 / 统计数量
+        if(typeof window.zseAwaitCustomStructure === "function"){
+            window.zseAwaitCustomStructure(afterStructure);
             return;
         }
-        hideLoading();
-        //记录分组和图层数量，立绘管理面板要显示
-        var itemCount = 0;
-        for(var i = 0; i < allRowLists.length; i++){ itemCount += allRowLists[i].items.length; }
-        record.actorKey = config.actorKey;
-        record.stats = { groups: allRowLists.length, items: itemCount, psdLayers: record.layers.length };
-        record.savedAt = record.savedAt || Date.now();
-        saveExternalSpriteModel(config.actorKey, record, function(ok){
-            if(!ok){ tip(getActorDisplayName(config.actorKey, config.name) + "已导入；当前环境无法保存，下次需要重新导入"); }
-        });
-        //导入预设码时要在介绍界面截图之前套用勾选，所以先回调
-        if(typeof onLoaded === "function"){ onLoaded(); }
-        var startIntro = function(){
-            var displayName = getActorDisplayName(config.actorKey, config.name);
-            showActorIntro({
-                name: displayName,
-                painter: window.painter || config.painter,
-                hint: window.readMe || config.importedHint
-            });
-            waitRenderFirstFrame(function(){
-                updateActorIntroSprite(config.ico);
-            }, 1500);
-            button_nowActor.innerHTML = (window.lipT ? lipT("当前立绘:") : "当前立绘:") + displayName;
-            tip(displayName + "导入成功");
-        };
-        //对不上的图层名要列出来报告，不静默丢弃
-        if(result.missing.length || result.unused.length){
-            showDialog("导入报告", buildExternalSpriteReport(result), startIntro);
-        }
-        else{
-            startIntro();
-        }
+        afterStructure(false);
     };
     script.onerror = function(){
         if (isQuiet) {
