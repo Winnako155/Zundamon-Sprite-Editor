@@ -145,6 +145,16 @@ test("兼容：旧包不带 lip 字段时还原为空", () => {
   assert.equal(rec.lip, undefined);
 });
 
+test("打包：嘴集帧图层的 lipId 随包往返保留（供往返去重，避免重复追加嘴帧）", () => {
+  const pack = loadPack();
+  const record = makeRecord();
+  record.layers[0].lipId = "Mufu";
+  const data = pack.build(record);
+  assert.equal(data.sprite.layers[0].lipId, "Mufu");
+  const rec = pack.validate(data).record;
+  assert.equal(rec.layers[0].lipId, "Mufu");
+});
+
 test("归一化：缺图帧被丢弃，帧与映射都为空时不保留 lip 字段", () => {
   const pack = loadPack();
   const record = makeRecord();

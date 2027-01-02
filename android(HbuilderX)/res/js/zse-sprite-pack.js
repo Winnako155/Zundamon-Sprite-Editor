@@ -122,7 +122,8 @@
                     height: Number(L.height) || 0,
                     hidden: !!L.hidden,
                     visible: L.visible !== undefined ? !!L.visible : !L.hidden,
-                    img: L.img || ""
+                    img: L.img || "",
+                    lipId: L.lipId || undefined
                 };
             }),
             // 软件私有配置：分组结构、单选互斥、元素变换、闭眼与嘴眼标记
@@ -242,7 +243,8 @@
                 height: Number(L.height) || 0,
                 hidden: !!L.hidden,
                 visible: L.visible !== undefined ? !!L.visible : !L.hidden,
-                img: String(L.img)
+                img: String(L.img),
+                lipId: L.lipId || ""
             });
         }
         if (!cleanedLayers.length) {

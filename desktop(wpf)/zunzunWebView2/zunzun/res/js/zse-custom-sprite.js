@@ -640,6 +640,61 @@
         }
     }
 
+    // 由图层路径判断是否嘴部层（与 classifyPart 的 mouth 判定一致）
+    function isMouthLayerPath(p) {
+        p = String(p || "");
+        return p.split("/").indexOf("口") >= 0 || /唇|歯|キバ/.test(p);
+    }
+
+    // 推算嘴部锚点：可见嘴层包围盒中心；没有可见嘴层则退回脸盘中心默认值
+    function mouthAnchorFromLayers(layers, W, H) {
+        var cx = W / 2, cy = Math.round(H * 0.24);
+        var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, found = false;
+        (layers || []).forEach(function (L) {
+            if (L.hidden) { return; }
+            if (!isMouthLayerPath(L.path || L.name)) { return; }
+            found = true;
+            minX = Math.min(minX, L.x); minY = Math.min(minY, L.y);
+            maxX = Math.max(maxX, L.x + L.width); maxY = Math.max(maxY, L.y + L.height);
+        });
+        if (found) { cx = (minX + maxX) / 2; cy = (minY + maxY) / 2; }
+        return { cx: cx, cy: cy };
+    }
+
+    // 把包内嘴集帧登记为记录图层成员，返回嘴组条目的 layerIndex 列表。
+    // 原生透传分支复用现有 layerIndex 渲染 / 打包链路，不内嵌合成位图；帧位图随 layers 一并带走。
+    function ensureMouthLayers(record, anchor) {
+        var lip = readRecordLip(record);
+        var frames = (lip && lip.frames) || [];
+        if (!frames.length) { return null; }
+        var layers = record.layers || (record.layers = []);
+        var indexes = [];
+        frames.forEach(function (fr, k) {
+            var fid = String(fr.id || k);
+            // 往返导入时嘴帧可能已随 layers 落盘，按 lipId 复用，避免重复追加
+            var existing = -1;
+            for (var li = 0; li < layers.length; li++) {
+                if (layers[li] && layers[li].lipId === fid) { existing = li; break; }
+            }
+            if (existing >= 0) { indexes.push(existing); return; }
+            var w = Number(fr.w != null ? fr.w : fr.width) || 0;
+            var h = Number(fr.h != null ? fr.h : fr.height) || 0;
+            var x = Math.round(anchor.cx + ((Number(fr.x) || 0) - MOUTH_ANCHOR.cx));
+            var y = Math.round(anchor.cy + ((Number(fr.y) || 0) - MOUTH_ANCHOR.cy));
+            layers.push({
+                uid: "zseLip_" + fid,
+                name: String(fr.name || fr.id || ("嘴帧" + (k + 1))),
+                path: "嘴集/" + (fr.name || fr.id || k),
+                folderPath: "嘴集", folderName: "嘴集",
+                lipId: fid,
+                x: x, y: y, width: w, height: h,
+                hidden: false, visible: true, img: String(fr.img || "")
+            });
+            indexes.push(layers.length - 1);
+        });
+        return indexes;
+    }
+
     function contentBox(canvas) {
         var w = canvas.width, h = canvas.height;
         var whole = { x: 0, y: 0, w: w, h: h };
@@ -1022,6 +1077,36 @@
                     }
                 }
             }
+            built++;
+        }
+        // 原生记录也补嘴集嘴组：包内携带 lip 帧时登记为图层并建「嘴巴」单选组，
+        // 让 UST 对口型在原生透传记录上也能找到嘴部集合。
+        var mouthAnchor = mouthAnchorFromLayers(layers, canvasSizeX, canvasSizeY);
+        var mouthIdx = ensureMouthLayers(record, mouthAnchor);
+        if (mouthIdx && mouthIdx.length) {
+            var mouthBin = mouthIdx.map(function (li) {
+                var M = layers[li];
+                return {
+                    img: M.img, name: M.name, id: M.lipId || ("zseCustomItem_" + (++legacyIdSeed)),
+                    x: M.x, y: M.y, width: M.width, height: M.height,
+                    blendMode: "source-over", opacity: 1, flipX: false, rotation: 0,
+                    psdName: M.path, _lipFrame: true
+                };
+            });
+            rowList_init("嘴巴", false, mouthBin);
+            var mouthList = allRowLists[allRowLists.length - 1];
+            if (mouthList) {
+                mouthList.mouthMarked = true;
+                if (mouthList.items[0]) { mouthList.items[0].isSelected = true; }
+            }
+            // 持久化进 config.groups，供打包导出随包带走（条目用 layerIndex 引用登记帧）
+            if (!record.config) { record.config = { version: 1, groups: [] }; }
+            record.config.groups.push({
+                name: "嘴巴", multiSelect: false, mouth: true,
+                items: mouthIdx.map(function (li) {
+                    return { layerIndex: li, name: layers[li].name, dx: 0, dy: 0 };
+                })
+            });
             built++;
         }
         if (typeof syncAllRowListStyles === "function") { syncAllRowListStyles(); }
