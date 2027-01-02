@@ -9,10 +9,15 @@
  *    运行时缓存（解码后的音频、口型包络、图片对象）不存，读回来再算。
  * 3) 音频默认不打包，只在 `audio` 里记文件名 / 大小 / 时长；勾了「连音频一起打包」时
  *    以 data URL（base64）内嵌，项目文件就变成自包含的单文件，代价是体积约 4/3。
- * 4) 自动保存复用同一份格式，写进 localStorage（键 zse-auto-project），永远不带音频，
- *    免得几 MB 的 base64 把本地存储塞爆。下次打开时问一句要不要恢复。
- * 5) 区间是按时间轴存的绝对秒数，所以只有在音频时长已知时才能落到位：音频还没选时
- *    先把区间挂起，等 lipState.duration 出来（见 zseProjWaitAudio）再套上去。
+ * 4) 自动保存复用同一份格式，写进 localStorage（键 zse-auto-project），永远不带音频字节，
+ *    免得几 MB 的 base64 把本地存储塞爆；但区间快照是带的（区间就是用户排的活）。
+ * 5) 区间是按时间轴存的绝对秒数，所以只有在音频就绪时才落得下去：音频还在解的时候先挂起，
+ *    等页面把新音频的默认区间铺好、派发 zse:lip-audio-ready 之后再一次性套上去
+ *    （不能靠轮询 lipState.envelope——包络比默认区间早一步就绪，早套会被随后的
+ *    lipResetRegions 冲掉，这正是评审里点出来的那个竞态）。
+ * 6) 自动保存的比较基准里不含 savedAt：时间戳每次都变，带进比较等于每轮都判定「变了」，
+ *    于是每 4 秒无条件重写一遍本地存储、还一直刷新「上次自动保存」。时间戳只在真要
+ *    写盘的那一刻生成。
  *
  * 对外接口（页面里直接 onclick 调的就是这些）：
  *   zseProjSave(embedAudio)      保存项目（下载 .zseproj）
@@ -21,6 +26,8 @@
  *   zseProjApplyData(data, opt)  把一份项目数据套到当前界面（CLI 也走这个入口）
  *   zseProjRestoreSaved()        恢复自动保存的那份
  *   zseProjSetAutoSave(enabled)  开关自动保存
+ *   zseProjHelp()                打开「项目文件」说明弹窗
+ *   zseProjReady()               没有挂起未落的区间（CLI 等它再导出）
  */
 (function () {
     "use strict";
@@ -29,13 +36,19 @@
     var PROJ_VERSION = 1;
     var PROJ_EXT = ".zseproj";
     var AUTO_KEY = "zse-auto-project";      // 自动保存的载荷
-    var AUTO_ON_KEY = "zse-auto-save-on";   // 自动保存开关（默认开）
+    var AUTO_ON_KEY = "zse-auto-save-on";   // 自动保存开关（默认关，用户自己开）
+    var AUTO_ASK_KEY = "zse-auto-ask-off";  // 恢复提示被取消后就记住，不再追着问
     var AUTO_TICK = 4000;                   // 变化检测间隔（毫秒）
+    // 音频与默认区间都就绪的信号：由 lipSync.js 在 lipResetRegions 之后派发
+    var AUDIO_READY_EVENT = "zse:lip-audio-ready";
+    var ASK_POLL = 400;                     // 等别的弹窗收起时的轮询间隔
+    var ASK_MAX_WAIT = 180000;              // 最多等这么久（等用户挑完立绘），还没空就不问了
 
     var autoTimer = 0;
-    var autoLastJson = "";
+    var autoLastJson = "";                  // 上一份真正写进本地存储的内容（不含时间戳）
     var pendingRegions = null;              // 音频还没就绪时挂起的区间
-    var pendingTimer = 0;
+    var askTimer = 0;
+    var askWaited = 0;
 
     // ---------------- 小工具 ----------------
 
@@ -52,6 +65,16 @@
     function projChecked(id) {
         var el = projId(id);
         return !!(el && el.checked);
+    }
+    // 立绘名之类会拼进 innerHTML 的内容一律转义，名字里带 < & 也不能把弹窗弄坏
+    function projEscape(text) {
+        return String(text == null ? "" : text).replace(/[&<>"']/g, function (c) {
+            if (c === "&") { return "&amp;"; }
+            if (c === "<") { return "&lt;"; }
+            if (c === ">") { return "&gt;"; }
+            if (c === '"') { return "&quot;"; }
+            return "&#39;";
+        });
     }
     // 改控件 + 派发事件：这些控件靠 oninput / onchange 把值写回 lipState，
     // 只改 value 不会生效，走和真人拖滑块同一条路径
@@ -102,7 +125,7 @@
             + "T" + projPad(d.getHours(), 2) + ":" + projPad(d.getMinutes(), 2) + ":" + projPad(d.getSeconds(), 2)
             + sign + projPad(Math.floor(a / 60), 2) + ":" + projPad(a % 60, 2);
     }
-    // 状态行文字：text_ 前缀的元素不在词表替换范围内，所以这里自己过一遍 lipTd
+    // 状态行文字：text_ 前缀的元素不在词表替换范围内，所以这里自己过一遍 lipT
     function projStatus(text) {
         var el = projId("text_zseProjStatus");
         if (el) { el.textContent = text || ""; }
@@ -112,6 +135,9 @@
     }
     function projMode() {
         return (typeof window.nowMode === "string") ? window.nowMode : "";
+    }
+    function projShowTime(iso) {
+        return String(iso || "").replace("T", " ").slice(0, 16);
     }
 
     // ---------------- 采集 ----------------
@@ -144,10 +170,10 @@
         }
         return out;
     }
-    // 自动保存用的轻量快照：不含音频 data，也不含区间（区间随项目一起存）
+    // 完整快照（存文件用）：带 savedAt、带（可选的）音频 data
     function projCollect() {
         var st = window.lipState || {};
-        var data = {
+        return {
             format: PROJ_FORMAT,
             version: PROJ_VERSION,
             savedAt: projIso(),
@@ -194,7 +220,15 @@
                 data: null
             }
         };
-        return data;
+    }
+    // 自动保存的比较用快照：去掉 savedAt（每次都变，留着会每轮都判定为「有变化」），
+    // 也去掉音频字节（本地存储放不下几 MB 的 base64）
+    function projSnapshotJson() {
+        var data = projCollect();
+        delete data.savedAt;
+        data.auto = true;
+        if (data.audio) { data.audio.data = null; }
+        return JSON.stringify(data);
     }
 
     // ---------------- 应用 ----------------
@@ -208,11 +242,12 @@
         return "";
     }
 
-    // 把区间挂回 lipState：id 重新分配，避免和现有区间撞号
+    // 把区间挂回 lipState：id 重新分配，避免和现有区间撞号。
+    // 返回值：>0 落好的区间数；0 一个都没落；-1 音频还没就绪（调用方挂起等信号）
     function projApplyRegions(list) {
         var st = window.lipState;
         if (!st) { return 0; }
-        if (!(st.duration > 0)) { return -1; }   // 音频没就绪，交给调用方挂起
+        if (!(st.duration > 0)) { return -1; }
         var regions = [];
         for (var i = 0; i < list.length; i++) {
             var r = list[i];
@@ -240,32 +275,44 @@
             if (typeof window.lipPreloadRegion === "function") { window.lipPreloadRegion(regions[j]); }
         }
         if (typeof window.lipRenderRegions === "function") { window.lipRenderRegions(); }
+        if (typeof window.lipRefreshStatic === "function") { window.lipRefreshStatic(); }
         if (typeof window.lipDrawPreviewNow === "function") { window.lipDrawPreviewNow(true); }
         return regions.length;
     }
 
-    // 音频还没选 / 还没解码完时，等 lipState.duration 出来再把区间套上去（最多等 3 分钟）
-    function projWaitAudio() {
-        if (pendingTimer) { return; }
-        var waited = 0;
-        pendingTimer = setInterval(function () {
-            waited += 500;
-            var st = window.lipState;
-            if (!st || !pendingRegions) { clearInterval(pendingTimer); pendingTimer = 0; return; }
-            if (st.duration > 0) {
-                var n = projApplyRegions(pendingRegions);
-                pendingRegions = null;
-                clearInterval(pendingTimer);
-                pendingTimer = 0;
-                if (n > 0) { projStatus(projT("项目里还原了") + " " + n + " " + projT("个区间")); }
-                return;
-            }
-            if (waited >= 180000) {
-                pendingRegions = null;
-                clearInterval(pendingTimer);
-                pendingTimer = 0;
-            }
-        }, 500);
+    // 打开项目前先把上一份的音频与区间清干净：
+    // 不清的话，项目里没内嵌音频时旧音频的包络还在驱口型和导出，新项目的区间也会叠在旧区间上
+    function projClearLip() {
+        pendingRegions = null;
+        var st = window.lipState;
+        if (typeof window.lipPause === "function") { window.lipPause(); }
+        if (st) {
+            // 加载序号 +1：还在跑的那次解码回来后自己作废，别把旧的包络写回来
+            st.loadReq = (st.loadReq || 0) + 1;
+            st.file = null;
+            st.envelope = null;
+            st.duration = 0;
+            st.audioBuffer = null;
+            st.smooth = 0;
+            st.ustName = "";
+            st.ustOffset = 0;
+            st.ustTrack = null;
+        }
+        var audio = projId("lipAudio");
+        if (audio) {
+            try { audio.pause(); } catch (e) { }
+            audio.removeAttribute("src");
+            try { audio.load(); } catch (e2) { }
+        }
+        if (st && st.objectUrl) {
+            try { URL.revokeObjectURL(st.objectUrl); } catch (e3) { }
+            st.objectUrl = "";
+        }
+        var nameEl = projId("text_lipAudioName");
+        if (nameEl) { nameEl.textContent = projT("未选择"); nameEl.title = ""; }
+        if (typeof window.lipSetStatus === "function") { window.lipSetStatus(projT("未选择音频")); }
+        if (typeof window.lipResetRegions === "function") { window.lipResetRegions(false); }
+        if (window.LipUst && typeof window.LipUst.clear === "function") { window.LipUst.clear(); }
     }
 
     // 套用音频：内嵌过就直接喂给页面（等价于点「选择音频」），否则只提示文件名
@@ -296,6 +343,11 @@
 
     function projApplyParams(data) {
         var lip = data.lip || {};
+        var ex = data.export || {};
+        // 导出类型要先还原：尺寸下拉是按导出类型重建的，先选尺寸再切类型会被冲掉
+        if (ex.kind && typeof window.lipSelectExportKind === "function") {
+            window.lipSelectExportKind(String(ex.kind));
+        }
         projSetRange("input_lipSensitivity", lip.sensitivity);
         projSetRange("input_lipSmooth", lip.smooth);
         if (lip.bob) {
@@ -309,10 +361,9 @@
         }
         if (lip.ust) { projSetCheck("input_lipUstEnabled", lip.ust.enabled); }
         projSetRange("input_lipZoom", lip.zoom);
-        var ex = data.export || {};
+        projSetSelect("input_lipMp4Mode", ex.mp4Mode);
         projSetSelect("input_lipExportSize", ex.size);
         projSetRange("input_lipExportFps", ex.fps);
-        projSetSelect("input_lipMp4Mode", ex.mp4Mode);
         var bgEl = projId("input_lipMp4Bg");
         if (bgEl && ex.bg) {
             bgEl.value = String(ex.bg);
@@ -327,23 +378,40 @@
         var err = projValidate(data);
         if (err) { return Promise.reject(new Error(err)); }
 
+        var sprite = data.sprite || {};
+        var key = String(sprite.actorKey || "");
+        var actor = key ? ((window.decideViewActorByKey || {})[key] || null) : null;
+        // 项目里的立绘不在本机：直接拒绝，别把它的勾选套到当前这只立绘上装作成功
+        if (key && !actor) {
+            var missing = projT("项目里的立绘不在本机：") + key;
+            projTip(missing, 3000, "#ff6b6b");
+            projStatus(missing);
+            var e = new Error(missing);
+            e.code = "SPRITE_MISSING";
+            e.actorKey = key;
+            return Promise.reject(e);
+        }
+
         // 1) 先切模式：项目里记的是朗读模式就切过去，参数才有地方落
         if (data.mode === "lip" && projMode() !== "lip" && typeof window.switchMode === "function") {
             window.switchMode("lip");
         }
-        // 2) 音频（内嵌时）。音轨解码是异步的，区间会自己等（见 projWaitAudio）
+        // 2) 清掉上一份的音频 / 区间 / 乐谱，再从项目里重新装
+        projClearLip();
+        // 3) 音频（内嵌时）。解码是异步的，区间由 zse:lip-audio-ready 那个信号确定性地补上
         if (!opt.skipAudio) { projApplyAudio(data.audio || {}); }
 
-        var sprite = data.sprite || {};
-        var applySprite = function () {
+        // 朗读模式下嘴部由音频驱动，项目里的嘴部勾选不覆盖（和预设码导入同一套规则）；
+        // 这里按项目记下的模式判断，不看当前界面停在哪个模式上
+        var skipMouth = (data.mode === "lip" || projMode() === "lip");
+
+        var applyRest = function () {
             var picks = [];
             var raw = sprite.picks || [];
             for (var i = 0; i < raw.length; i++) {
                 if (!raw[i]) { continue; }
                 picks.push({ list: raw[i][0], item: raw[i][1] });
             }
-            // 朗读模式下嘴部由音频驱动，项目里的嘴部勾选不覆盖（和预设码导入同一套规则）
-            var skipMouth = (projMode() === "lip");
             if (picks.length && typeof window.applyPresetPicks === "function") {
                 window.applyPresetPicks(picks, true, skipMouth);
             }
@@ -356,41 +424,37 @@
             if (typeof window.lipRenderRegions === "function") { window.lipRenderRegions(); }
             if (typeof window.lipDrawPreviewNow === "function") { window.lipDrawPreviewNow(true); }
 
-            // 3) 区间：音频时长已知就直接落，否则挂起等音频
+            // 4) 区间：音频时长已知就直接落，否则挂起，等音频就绪信号来补
             var regions = (data.lip && data.lip.regions) || [];
             if (regions.length) {
-                if (projApplyRegions(regions) < 0) {
-                    pendingRegions = regions;
-                    projWaitAudio();
-                }
+                var n = projApplyRegions(regions);
+                if (n < 0) { pendingRegions = regions; }
+                else if (n > 0) { projStatus(projT("项目里还原了") + " " + n + " " + projT("个区间")); }
             }
             return true;
         };
 
-        // 4) 换立绘：同一个立绘不用重载脚本，直接套勾选
-        var key = sprite.actorKey || "";
-        var actor = (window.decideViewActorByKey || {})[key];
-        if (!key || !actor) {
-            if (key && !actor) {
-                // 外部导入的立绘或版本不同的立绘：先把现有状态套上，再提示缺立绘
-                applySprite();
-                projTip(projT("找不到项目里的立绘（") + key + "）", 3000, "#ff6b6b");
-                return Promise.resolve(data);
-            }
-            applySprite();
-            return Promise.resolve(data);
-        }
-        if (window.nowActorKey === key && window.allRowLists && window.allRowLists.length) {
-            applySprite();
+        // 5) 换立绘：同一个立绘不用重载脚本，直接套勾选
+        if (!key || (window.nowActorKey === key && window.allRowLists && window.allRowLists.length)) {
+            applyRest();
             return Promise.resolve(data);
         }
         return new Promise(function (resolve) {
             window.switchActor(actor.name, actor.jsPath, key, function () {
-                applySprite();
+                applyRest();
                 resolve(data);
             });
         });
     }
+
+    // 音频就绪信号：页面把新音频的默认区间铺好之后才派发，这时套项目区间才不会被冲掉
+    document.addEventListener(AUDIO_READY_EVENT, function () {
+        if (!pendingRegions) { return; }
+        var list = pendingRegions;
+        pendingRegions = null;
+        var n = projApplyRegions(list);
+        if (n > 0) { projStatus(projT("项目里还原了") + " " + n + " " + projT("个区间")); }
+    });
 
     // ---------------- 保存 / 打开 ----------------
 
@@ -444,15 +508,14 @@
         }
         var go = function () {
             var name = projFileName(data);
-            projDownload(JSON.stringify(data, null, 2), name);
             data.savedAt = projIso();
+            projDownload(JSON.stringify(data, null, 2), name);
             projStatus(projT("已保存项目") + "：" + name);
             projTip(projT("项目已保存"), 2000);
             return data;
         };
         if (!embedAudio) { return Promise.resolve(go()); }
-        var btnText = projT("正在打包音频…");
-        projStatus(btnText);
+        projStatus(projT("正在打包音频…"));
         return projEmbedAudio(data).then(go);
     }
 
@@ -488,10 +551,12 @@
                     projStatus(projT("已打开项目") + "：" + (file.name || "") + (who ? "（" + who + "）" : ""));
                     projTip(projT("项目已打开"), 2000);
                     resolve(d);
-                }).catch(function (e) {
-                    projStatus("");
-                    projTip(projT("项目打开失败"), 3000, "#ff6b6b");
-                    reject(e);
+                }).catch(function (e2) {
+                    if (!(e2 && e2.code === "SPRITE_MISSING")) {
+                        projStatus("");
+                        projTip(projT("项目打开失败"), 3000, "#ff6b6b");
+                    }
+                    reject(e2);
                 });
             };
             reader.onerror = function () {
@@ -508,30 +573,34 @@
     function projAutoEnabled() {
         try {
             var v = localStorage.getItem(AUTO_ON_KEY);
-            return v === null ? true : v === "1";   // 默认开
-        } catch (e) { return true; }
+            return v === null ? false : v === "1";   // 默认关：想要的人自己开，别默认往本地写东西
+        } catch (e) { return false; }
     }
 
-    function projAutoPayload() {
-        // 自动保存不写音频 data，避免本地存储被几十 MB 的 base64 撑爆
-        var data = projCollect();
-        data.auto = true;
-        data.audio.data = null;
-        return data;
+    function projAskMuted() {
+        try { return localStorage.getItem(AUTO_ASK_KEY) === "1"; } catch (e) { return false; }
+    }
+    function projMuteAsk() {
+        try { localStorage.setItem(AUTO_ASK_KEY, "1"); } catch (e) { }
     }
 
+    // 真正写盘；比较基准里没有时间戳，所以没有变化时这里一行都不会写
     function projAutoWriteSpeak() {
-        var body = JSON.stringify(projAutoPayload());
-        if (body === autoLastJson) { return; }
-        autoLastJson = body;
+        var body = projSnapshotJson();
+        if (body === autoLastJson) { return false; }
+        var data = JSON.parse(body);
+        data.savedAt = projIso();          // 时间戳只在真要写的那一刻生成
         try {
-            localStorage.setItem(AUTO_KEY, JSON.stringify({ savedAt: projIso(), data: JSON.parse(body) }));
+            localStorage.setItem(AUTO_KEY, JSON.stringify({ savedAt: data.savedAt, data: data }));
         } catch (e) {
             // 超额（比如区间快照特别大）就先放弃这一轮，不打扰用户
             console.warn("自动保存失败", e);
+            return false;
         }
+        autoLastJson = body;               // 写成功才更新基准
         var el = projId("text_zseProjAutoTime");
-        if (el) { el.textContent = projIso().replace("T", " ").slice(0, 16); }
+        if (el) { el.textContent = projShowTime(data.savedAt); }
+        return true;
     }
 
     function zseProjAutoTick() {
@@ -544,10 +613,20 @@
     function zseProjSetAutoSave(enabled) {
         try { localStorage.setItem(AUTO_ON_KEY, enabled ? "1" : "0"); } catch (e) { }
         projStatus(projT(enabled ? "自动保存已开启" : "自动保存已关闭"));
+        var el = projId("text_zseProjAutoTime");
         if (!enabled) {
-            try { localStorage.removeItem(AUTO_KEY); } catch (e) { }
-            var el = projId("text_zseProjAutoTime");
+            try { localStorage.removeItem(AUTO_KEY); } catch (e2) { }
+            autoLastJson = "";
             if (el) { el.textContent = projT("尚未保存过"); }
+            return;
+        }
+        // 刚打开就把当前状态立个基准，免得第一轮就把「上次保存」的时间顶掉
+        autoLastJson = projSnapshotJson();
+        if (window.nowActorKey) {
+            var data = JSON.parse(autoLastJson);
+            data.savedAt = projIso();
+            try { localStorage.setItem(AUTO_KEY, JSON.stringify({ savedAt: data.savedAt, data: data })); } catch (e3) { }
+            if (el) { el.textContent = projShowTime(data.savedAt); }
         }
     }
 
@@ -568,44 +647,99 @@
             return Promise.resolve(null);
         }
         return zseProjApplyData(box.data).then(function (d) {
-            projStatus(projT("已恢复上次设置") + "（" + String(box.savedAt || "").replace("T", " ").slice(0, 16) + "）");
+            projStatus(projT("已恢复上次设置") + "（" + projShowTime(box.savedAt) + "）");
             projTip(projT("已恢复上次设置"), 2000);
             return d;
         });
     }
 
-    // 启动时：有存档就问一句要不要恢复。刻意放在模式选择弹窗之后，避免两层遮罩打架
+    // 还轮不到问的时候：立绘选择还没定（project 里记的就是某只立绘，没立绘也没法套），
+    // 或者模式选择 / 说明弹窗还开着，别让两层遮罩叠在一起
+    function projDialogsBusy() {
+        if (!window.nowActorKey) { return true; }
+        var ids = ["dialogView_mode", "dialogView"];
+        for (var i = 0; i < ids.length; i++) {
+            var el = projId(ids[i]);
+            if (el && el.style.display && el.style.display !== "none") { return true; }
+        }
+        return false;
+    }
+
+    // 启动时：有存档就问一句要不要恢复。等模式选择等弹窗都收起来再问，且同一份存档只问一次
     function projAskRestore() {
         if (typeof window.zsePreviewMode !== "undefined" && window.zsePreviewMode) { return; }
         if (!projAutoEnabled()) { return; }
+        if (projAskMuted()) { return; }
         var box = projReadSaved();
         if (!box) { return; }
-        var when = String(box.savedAt || "").replace("T", " ").slice(0, 16);
-        var who = (box.data.sprite && (box.data.sprite.actor || box.data.sprite.actorKey)) || "";
-        var what = projT("上次保存于") + " " + when + (who ? "，" + projT("立绘") + "：" + who : "");
-        if (typeof window.showConfirmView === "function") {
+        var tick = function () {
+            askTimer = 0;
+            askWaited += ASK_POLL;
+            if (projDialogsBusy()) {
+                if (askWaited < ASK_MAX_WAIT) { askTimer = setTimeout(tick, ASK_POLL); }
+                return;
+            }
+            if (typeof window.showConfirmView !== "function") {
+                projStatus(projT("上次保存于") + " " + projShowTime(box.savedAt));
+                return;
+            }
+            var who = (box.data.sprite && (box.data.sprite.actor || box.data.sprite.actorKey)) || "";
+            // 立绘名是用户数据，塞进 innerHTML 前必须转义（弹窗内容走 innerHTML）
+            var what = projT("上次保存于") + " " + projShowTime(box.savedAt)
+                + (who ? "，" + projT("立绘") + "：" + projEscape(who) : "");
             window.showConfirmView(
                 projT("恢复上次设置"),
                 what + "\n" + projT("自动保存不含音频，恢复后请重新选择音频。"),
-                function () { zseProjRestoreSaved(); }
+                function () { zseProjRestoreSaved(); },
+                function () {
+                    // 取消就记住：这份存档以后不再主动问，需要时去设置里点「恢复上次」
+                    projMuteAsk();
+                    projStatus(projT("这次先不恢复，之后可在设置里点「恢复上次」"));
+                }
             );
-        }
-        else {
-            projStatus(what);
-        }
+        };
+        askTimer = setTimeout(tick, ASK_POLL);
+    }
+
+    // ---------------- 说明弹窗 ----------------
+
+    function zseProjHelp() {
+        if (typeof window.showDialog !== "function") { return; }
+        var lines = [
+            projT("项目文件会把立绘、图层勾选、朗读参数、区间样式和导出设置存成一个 .zseproj 文件，下次打开就能接着改。"),
+            projT("项目里默认不含音频；勾「连音频一起打包」可以把音频一起塞进文件。"),
+            projT("自动保存走浏览器本地存储，永远不含音频；关掉页面再打开，会问一次要不要恢复。"),
+            projT("命令行也能用：zse anim --project 项目.zseproj --audio 音频.wav -o 输出.gif")
+        ];
+        window.showDialog(projT("项目文件"), lines.join("\n"));
     }
 
     // ---------------- 初始化 ----------------
 
+    function projBindSwitch(boxId, inputId, onChange) {
+        var box = projId(boxId);
+        var input = projId(inputId);
+        if (!input) { return; }
+        box.classList.toggle("isOn", !!input.checked);
+        if (!input._zseProjSwitch) {
+            input._zseProjSwitch = true;
+            input.addEventListener("change", function () {
+                if (box) { box.classList.toggle("isOn", this.checked); }
+                if (onChange) { onChange(this.checked); }
+            });
+        }
+    }
+
     function projInitUi() {
-        var box = projId("input_zseProjAuto");
-        if (box) { box.checked = projAutoEnabled(); }
+        var autoBox = projId("input_zseProjAuto");
+        if (autoBox) { autoBox.checked = projAutoEnabled(); }
+        projBindSwitch("switchBox_zseProjAuto", "input_zseProjAuto", zseProjSetAutoSave);
+        projBindSwitch("switchBox_zseProjEmbed", "input_zseProjEmbed", null);
+
         var saved = projReadSaved();
         var el = projId("text_zseProjAutoTime");
         if (el) {
-            el.textContent = saved && saved.savedAt
-                ? String(saved.savedAt).replace("T", " ").slice(0, 16)
-                : projT("尚未保存过");
+            el.textContent = saved && saved.savedAt ? projShowTime(saved.savedAt) : projT("尚未保存过");
         }
         var input = projId("input_zseProjOpen");
         if (input && !input._zseProjBound) {
@@ -615,6 +749,15 @@
                 input.value = "";
                 if (file) { zseProjOpenFile(file); }
             });
+        }
+        // 存档里那份内容先当作「已保存」的基准：这样起来第一轮只比对、不会立刻把存档覆盖成空状态
+        if (saved && saved.data) {
+            var base = saved.data;
+            var clone = JSON.parse(JSON.stringify(base));
+            delete clone.savedAt;
+            clone.auto = true;
+            if (clone.audio) { clone.audio.data = null; }
+            autoLastJson = JSON.stringify(clone);
         }
     }
 
@@ -635,6 +778,8 @@
     window.zseProjSetAutoSave = zseProjSetAutoSave;
     window.zseProjCollect = projCollect;
     window.zseProjAutoTick = zseProjAutoTick;
+    window.zseProjHelp = zseProjHelp;
+    window.zseProjReady = function () { return !pendingRegions; };
     window.zseProjFormat = PROJ_FORMAT;
     window.zseProjVersion = PROJ_VERSION;
 
@@ -642,7 +787,7 @@
         projInitUi();
         projStartTimers();
         // 等模式选择弹窗和立绘加载稳定后再问，避免两个遮罩同时出现
-        setTimeout(projAskRestore, 1600);
+        setTimeout(projAskRestore, 1200);
     }
     if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", projBoot);
