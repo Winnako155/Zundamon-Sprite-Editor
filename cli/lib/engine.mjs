@@ -50,7 +50,7 @@ export class Engine {
 
     this.browser = await chromium.launch({
       headless: !this.opts.headed,
-      executablePath: this.opts.chrome || process.env.ZSE_CHROME || undefined,
+      executablePath: this.opts.chrome || undefined,
       args: ["--disable-gpu", "--hide-scrollbars", "--mute-audio"],
     });
 
@@ -913,6 +913,10 @@ export class Engine {
     //      之后画面不用再管元音，lipVowelAt 会在每帧自己查表。
     if (ust) {
       const ub64 = ust.toString("base64");
+      // 等「这次导入产生了结果」：lipState.ustImportTick 每次成功 / 失败都会自增，
+      // 所以要在喂文件之前先记下当前值。只看 ustTrack !== null 的话，同一页面会话里
+      // 先成功导入再导入一份坏谱，会立刻通过等待并拿旧乐谱继续导出~
+      const tickBefore = await this.page.evaluate(() => window.lipState.ustImportTick || 0);
       await this.page.evaluate(
         async ({ b64, name }) => {
           const bin = atob(b64);
@@ -923,11 +927,20 @@ export class Engine {
         { b64: ub64, name: ustName }
       );
       try {
-        await this.page.waitForFunction(() => window.lipState.ustTrack !== null, null, {
-          timeout: Math.min(timeout, 30000),
-        });
+        await this.page.waitForFunction(
+          (before) => (window.lipState.ustImportTick || 0) > before,
+          tickBefore,
+          { timeout: Math.min(timeout, 30000) }
+        );
       } catch {
-        throw new Error("UST 解析失败：没有读到音符（确认是第一轨、文件没坏）");
+        throw new Error("UST 解析失败：页面没有给出导入结果");
+      }
+      const ustState = await this.page.evaluate(() => ({
+        ok: !!window.lipState.ustTrack,
+        err: window.lipState.ustError || "",
+      }));
+      if (!ustState.ok) {
+        throw new Error(ustState.err || "UST 解析失败：没有读到音符（确认是第一轨、文件没坏）");
       }
       if (ustOffset !== null && ustOffset !== undefined && isFinite(Number(ustOffset))) {
         await this.page.evaluate((off) => {
@@ -938,10 +951,15 @@ export class Engine {
     } else {
       // 没给乐谱时把上一份清掉，别让同一次会话里前后两次导出互相串味
       await this.page.evaluate(() => {
-        window.lipState.ustTrack = null;
-        window.lipState.ustName = "";
-        window.lipState.ustNoteCount = 0;
-        window.lipState.ustOffset = 0;
+        if (typeof window.lipUstClearTrack === "function") {
+          window.lipUstClearTrack();
+        } else {
+          window.lipState.ustTrack = null;
+          window.lipState.ustName = "";
+          window.lipState.ustNoteCount = 0;
+          window.lipState.ustOffset = 0;
+        }
+        window.lipState.ustError = "";
         window.lipState.ustEnabled = false;
         if (window.lipUstUpdateStatus) window.lipUstUpdateStatus();
       });
