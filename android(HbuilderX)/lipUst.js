@@ -198,7 +198,7 @@
         var globalPre = 0;
         var notes = [];
         var cur = null;
-        var pendingTracks = 0;   // 多轨 ust 只看第一轨
+        var seenSetting = false; // 第一轨开头的 [#SETTING] 只放全局设置，再遇到就说明换轨了
         var ended = false;
 
         function flush() {
@@ -217,7 +217,12 @@
                 continue;
             }
             if (line === "[#TRACKEND]") { flush(); ended = true; continue; }
-            if (/^\[#SETTING\]$/i.test(line)) { flush(); pendingTracks += 1; ended = (pendingTracks > 1); continue; }
+            if (/^\[#SETTING\]$/i.test(line)) {
+                flush();
+                if (seenSetting) { ended = true; }
+                seenSetting = true;
+                continue;
+            }
             if (/^\[#[A-Z_!]+\]$/i.test(line)) {
                 flush();
                 if (/^\[#PREUTTERANCE\]$/i.test(line)) { continue; }
@@ -347,7 +352,7 @@
     // 五、自动对齐：估一个全局偏移量
     // ============================================================
 
-    // 拿「音符有歌声」的掩码和音频包络做互相关，在 ±400ms 里找最贴合的位置。
+    // 拿「音符有歌声」的掩码和音频包络做互相关，在 ±250ms 里找最贴合的位置。
     // 只做全局偏移（不做逐音对齐），BETA 阶段够用。
     function estimateOffset(track, envelope, envRate, durationSec) {
         if (!track || !track.segs.length || !envelope || !envelope.length) { return 0; }
