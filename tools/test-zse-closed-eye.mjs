@@ -42,6 +42,7 @@ function loadLipEyeFunctions() {
     "lipPickMarkedClosedEyes",
     "lipPickMarkedClosedEye",
     "lipCollectMarkedClosedFrames",
+    "lipInferEyeFramesForList",
     "lipFindEyeSwapInList",
     "lipPickEyeByPixel",
     "lipEyePixelBusy",
@@ -165,7 +166,7 @@ test("眨眼优先级：显式单闭眼元素绝对优先，不再混入名字�
   }
 });
 
-test("眨眼优先级：多个闭眼元素按 closedEyeOrder 顺序逐段切换", () => {
+test("眨眼优先级：多个闭眼元素按 closedEyeOrder 正放再倒放，最后才睁眼", () => {
   const sb = loadLipEyeFunctions();
   const items = zun23EyeItems();
   // 故意让数组顺序和播放顺序不一样，确认按 closedEyeOrder 排序~
@@ -182,9 +183,13 @@ test("眨眼优先级：多个闭眼元素按 closedEyeOrder 顺序逐段切换"
   assert.deepEqual([...swap.frames].map((it) => it.name), ["半闭眼", "微笑", "温和眼"]);
   assert.equal(swap.closed.name, "温和眼");
   const op = sb.lipEyeSlotOp(swap);
-  assert.equal(sb.lipEyeItemForPhase(op, 0.05).img, "Half-closed eyes.png");
-  assert.equal(sb.lipEyeItemForPhase(op, 0.4).img, "Smile.png");
-  assert.equal(sb.lipEyeItemForPhase(op, 0.9).img, "Gentle eyes.png");
+  // 3 帧序列：半闭→微笑→温和眼（全闭）→温和眼→微笑→半闭，整个眨眼结束后才回睁眼~
+  assert.equal(sb.lipEyeItemForPhase(op, 0.1).img, "Half-closed eyes.png");
+  assert.equal(sb.lipEyeItemForPhase(op, 0.22).img, "Smile.png");
+  assert.equal(sb.lipEyeItemForPhase(op, 0.4).img, "Gentle eyes.png");
+  assert.equal(sb.lipEyeItemForPhase(op, 0.6).img, "Gentle eyes.png");
+  assert.equal(sb.lipEyeItemForPhase(op, 0.72).img, "Smile.png");
+  assert.equal(sb.lipEyeItemForPhase(op, 0.9).img, "Half-closed eyes.png");
   assert.equal(sb.lipEyeItemForPhase(op, -1), op.open);
 });
 
@@ -270,6 +275,7 @@ function loadLipPlanSandbox() {
     "lipPickMarkedClosedEyes",
     "lipPickMarkedClosedEye",
     "lipCollectMarkedClosedFrames",
+    "lipInferEyeFramesForList",
     "lipFindEyeSwaps",
     "lipGetBlinkMutexInfo",
     "lipCreateVirtualMutexHost",
@@ -385,13 +391,42 @@ test("跨组闭眼：模拟点击闭眼帧时按现有互斥规则清掉其它�
   assert.equal(sb.lipPlanBlockedReason({ mode: "multi", needsMutex: false, mutexKind: "none" }), "");
 });
 
-test("跨组闭眼：多帧均分眨眼进度，窗口边界逐帧不跳帧", () => {
+test("跨组闭眼：多帧眨眼先正放再倒放，单帧保持原样", () => {
   const sb = loadLipEyeFunctions();
+  // 3 帧：正放 0→1→2，倒放 2→1→0，全闭帧落在整段中间，前后各占一半~
   assert.equal(sb.lipEyeFrameIndexForPhase(0, 3), 0);
-  assert.equal(sb.lipEyeFrameIndexForPhase(0.33, 3), 0);
-  assert.equal(sb.lipEyeFrameIndexForPhase(0.34, 3), 1);
-  assert.equal(sb.lipEyeFrameIndexForPhase(0.67, 3), 2);
-  assert.equal(sb.lipEyeFrameIndexForPhase(1, 3), 2);
-  assert.equal(sb.lipEyeFrameIndexForPhase(0.99, 1), 0);
+  assert.equal(sb.lipEyeFrameIndexForPhase(0.16, 3), 0);
+  assert.equal(sb.lipEyeFrameIndexForPhase(0.17, 3), 1);
+  assert.equal(sb.lipEyeFrameIndexForPhase(0.34, 3), 2);
+  assert.equal(sb.lipEyeFrameIndexForPhase(0.66, 3), 2);
+  assert.equal(sb.lipEyeFrameIndexForPhase(0.67, 3), 1);
+  assert.equal(sb.lipEyeFrameIndexForPhase(0.84, 3), 0);
+  assert.equal(sb.lipEyeFrameIndexForPhase(0.99, 3), 0);
+  assert.equal(sb.lipEyeFrameIndexForPhase(1, 3), 0);
+  // 2 帧：半闭 1/4、全闭 1/2、半闭 1/4，全闭时长和原来一样，不会因为倒放而拉长~
+  assert.equal(sb.lipEyeFrameIndexForPhase(0, 2), 0);
+  assert.equal(sb.lipEyeFrameIndexForPhase(0.1, 2), 0);
+  assert.equal(sb.lipEyeFrameIndexForPhase(0.3, 2), 1);
+  assert.equal(sb.lipEyeFrameIndexForPhase(0.7, 2), 1);
+  assert.equal(sb.lipEyeFrameIndexForPhase(0.8, 2), 0);
+  assert.equal(sb.lipEyeFrameIndexForPhase(0.99, 2), 0);
+  // 单帧整个眨眼都是第 0 帧，不能正反播两遍把停留拉长~
+  for (const u of [0, 0.1, 0.5, 0.99, 1]) {
+    assert.equal(sb.lipEyeFrameIndexForPhase(u, 1), 0);
+  }
   assert.equal(sb.lipEyeFrameIndexForPhase(0.5, 0), 0);
+});
+
+test("自动推断：调整页和运行时的推断规则一致，半闭在前全闭在后", () => {
+  const sb = loadLipEyeFunctions();
+  const items = zun23EyeItems();
+  items[0].isSelected = true; // 当前睁眼是「向上看」，不撞闭眼 / 半闭关键词~
+  items.push(mkItem("Closed", "闭眼"));
+  const list = { id: "眼睛", items, eyeMarked: true };
+  sb.allRowLists = [list];
+  const res = sb.lipInferEyeFramesForList(list);
+  assert.equal(res.busy, false);
+  assert.deepEqual([...res.frames].map((it) => it.name), ["半闭眼", "闭眼"]);
+  assert.equal(res.half.name, "半闭眼");
+  assert.equal(res.closed.name, "闭眼");
 });

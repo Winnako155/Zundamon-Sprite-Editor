@@ -720,6 +720,44 @@ function lipCollectMarkedClosedFrames(lists) {
     return out;
 }
 
+// 按素材名 / 画面特征推断一组眼睛素材里能当闭眼帧的元素：
+// 先找半闭当过渡帧，再找全闭当最后一帧；调整页的「自动推断」和运行时没显式指定时的回退共用这一套~
+// 返回 { frames, half, closed, open, byPixel, busy }，busy 表示像素还在统计，等加载完要再调一次的说~
+function lipInferEyeFramesForList(list) {
+    var items = (list && list.items) || [];
+    var selected = [];
+    for (var si = 0; si < items.length; si++) {
+        if (items[si] && items[si].isSelected) { selected.push(items[si]); }
+    }
+    var empty = { frames: [], half: null, closed: null, open: null, byPixel: false, busy: false };
+    if (selected.length > 1) { return empty; }
+    var open = selected.length === 1 ? selected[0] : null;
+    if (open && !open.img) { return empty; }
+    empty.open = open;
+    // 用户本来选的就是闭眼/半闭眼，没有“睁眼”可以换回来，直接不眨~
+    if (open && lipMatchAny(lipItemText(open), lipEyeShutPats)) { return empty; }
+    if (open && lipMatchAny(lipItemText(open), lipEyeSquintPats)) { return empty; }
+    // 先找真闭眼（「半闭」这类不算：眯一下不是眨眼，那几个在下面当中间帧）
+    var shut = lipPickEyeByPattern(list, open, lipEyeShutPats, lipEyeSquintPats);
+    var byPixel = false;
+    if (!shut) {
+        // 素材没有语义命名（比如向日葵俊达萌的「眼睛1~25」）时，按像素特征兜底找一条闭合线
+        shut = lipPickEyeByPixel(list, open);
+        byPixel = !!shut;
+        if (!shut && lipEyePixelBusy(list)) {
+            return { frames: [], half: null, closed: null, open: open, byPixel: false, busy: true };
+        }
+    }
+    if (!shut) { return empty; }
+    // 中间那帧（合眼过程）：优先半闭/半睁，和闭眼 / 睁眼是同一张就不要了~
+    var half = lipPickEyeByPattern(list, open, [/半闭/, /半閉/, /half/i, /半睁/, /half.?open/i], lipEyeBadPats);
+    if (half === shut || half === open) { half = null; }
+    var frames = [];
+    if (half) { frames.push(half); }
+    if (frames.indexOf(shut) < 0) { frames.push(shut); }
+    return { frames: frames, half: half, closed: shut, open: open, byPixel: byPixel, busy: false };
+}
+
 // 在一组眼睛素材里找眨眼方案：调整页显式指定的闭眼元素绝对优先（可以按顺序多个），
 // 只有完全没指定时才按素材名 / 画面特征 / 半闭帧推断~
 function lipFindEyeSwapInList(list, useUserMark) {
@@ -740,7 +778,7 @@ function lipFindEyeSwapInList(list, useUserMark) {
         return {
             list: list,
             open: open,
-            frames: frames,              // 有序闭眼帧列表，眨眼时按这份顺序逐段切换
+            frames: frames,              // 有序闭眼帧列表，眨眼时正放到底再倒放回来
             half: frames.length > 1 ? frames[0] : null,   // 兼容旧字段：多帧时第一帧当过渡帧
             closed: frames[frames.length - 1],            // 兼容旧字段：最后一帧当完全闭眼帧
             approx: false,
@@ -749,24 +787,19 @@ function lipFindEyeSwapInList(list, useUserMark) {
         };
     }
 
-    // 2) 没有显式指定才走老推断：用户本来选的就是闭眼/半闭眼，没有“睁眼”可以换回来，直接不眨眼
-    if (open && lipMatchAny(lipItemText(open), lipEyeShutPats)) { return null; }
-    if (open && lipMatchAny(lipItemText(open), lipEyeSquintPats)) { return null; }
-
-    // 先找真闭眼（「半闭」这类不算：眯一下不是眨眼，那几个在下面当中间帧）
-    var shut = lipPickEyeByPattern(list, open, lipEyeShutPats, lipEyeSquintPats);
-    var byPixel = false;
-    if (!shut) {
-        // 素材没有语义命名（比如向日葵俊达萌的「眼睛1~25」）时，按像素特征兜底找一条闭合线
-        shut = lipPickEyeByPixel(list, open);
-        byPixel = !!shut;
-        if (!shut && lipEyePixelBusy(list)) { lipEyeFindBusy = true; return null; }  // 还在统计像素，统计完会重新调一次
-    }
-    if (!shut) { return null; }
-    // 中间那帧（合眼过程）：优先半闭/半睁，和闭眼 / 睁眼是同一张就不要了
-    var half = lipPickEyeByPattern(list, open, [/半闭/, /半閉/, /half/i, /半睁/, /half.?open/i], lipEyeBadPats);
-    if (half === shut || half === open) { half = null; }
-    return { list: list, open: open, half: half, closed: shut, approx: false, byPixel: byPixel, byMark: false };
+    // 2) 没有显式指定才走老推断：同样按名称 / 画面特征找帧~
+    var inferred = lipInferEyeFramesForList(list);
+    if (inferred.busy) { lipEyeFindBusy = true; return null; }  // 还在统计像素，统计完会重新调一次
+    if (!inferred.frames.length) { return null; }
+    return {
+        list: list,
+        open: inferred.open,
+        half: inferred.half,
+        closed: inferred.closed,
+        approx: false,
+        byPixel: !!inferred.byPixel,
+        byMark: false
+    };
 }
 
 // 当前立绘能不能眨眼：返回所有可用的眼睛方案。优先认调整页标记的眼睛分组（可多组，左右眼各标各的），
@@ -1458,23 +1491,29 @@ function lipBlinkPhaseAt(timeSec) {
     return (u >= 0 && u < 1) ? u : -1;
 }
 
-// 多帧闭眼时，按眨眼进度 u（0~1）算当前该播第几帧：整段均分成 n 段，边界夹紧~
+// 多帧闭眼时，按眨眼进度 u（0~1）算当前该播第几帧：
+// 整段眨眼先正放一遍（第 0 帧→完全闭眼），再倒着播回来（完全闭眼→第 0 帧），最后才睁眼；
+// 正放倒放平分时长，完全闭眼那帧跨在中间、前后各占一半，所以单帧时长和以前一致。
+// 单帧序列没有倒放意义，整段直接返回第 0 帧，行为和老版本完全一样~
 function lipEyeFrameIndexForPhase(u, n) {
     if (!(n > 0)) { return 0; }
-    var idx = Math.floor(lipClamp(u, 0, 1) * n);
-    if (idx < 0) { idx = 0; }
-    if (idx >= n) { idx = n - 1; }
-    return idx;
+    if (n === 1) { return 0; }
+    var total = n * 2;   // 正放 n 段 + 倒放 n 段，全闭帧在交界处连着占两段~
+    var seg = Math.floor(lipClamp(u, 0, 1) * total);
+    if (seg < 0) { seg = 0; }
+    if (seg >= total) { seg = total - 1; }
+    // 前 n 段正放到全闭，后 n 段按相反顺序回到第 0 帧~
+    return seg < n ? seg : (total - 1 - seg);
 }
 
 // 按眨眼进度取素材：
-// - 有显式指定的闭眼帧序列时，按顺序把整段眨眼均分成 N 段，每段显示一帧（单帧时整段都是它）；
+// - 有显式指定的闭眼帧序列时，整段眨眼先正放再倒放（单帧时整段都是它，不重复播）；
 // - 老推断方案没有 frames，就沿用 睁 → 半闭 → 闭 → 半闭 → 睁 的三段节奏~
 function lipEyeItemForPhase(op, u) {
     if (u < 0) { return op.open; }
     var frames = op.frames;
     if (Array.isArray(frames) && frames.length) {
-        // 多帧按顺序均分整段眨眼时长，第 0 帧最先出现，最后一帧是完全闭眼~
+        // 多帧按 正放→倒放 的节奏播，第一帧和最后一帧之间来回过渡，全闭帧落在整段的正中间~
         var idx = lipEyeFrameIndexForPhase(u, frames.length);
         return frames[idx];
     }

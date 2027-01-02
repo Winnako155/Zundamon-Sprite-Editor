@@ -2080,6 +2080,8 @@
         var idx = list.indexOf(item);
         if (idx >= 0) { list.splice(idx, 1); }
         else { list.push(item); }
+        // 手动动过列表以后「自动推断」再覆盖就得先问一句了~
+        adjustState.closedEyesAutoFilled = false;
         syncClosedEyesState();
     }
 
@@ -2090,6 +2092,7 @@
         var tmp = list[index];
         list[index] = list[target];
         list[target] = tmp;
+        adjustState.closedEyesAutoFilled = false;
         syncClosedEyesState();
     }
 
@@ -2097,7 +2100,57 @@
         var list = getClosedEyeItems();
         if (index < 0 || index >= list.length) { return; }
         list.splice(index, 1);
+        adjustState.closedEyesAutoFilled = false;
         syncClosedEyesState();
+    }
+
+    // 给「自动推断」拼一份和 lipSync 推断函数兼容的眼睛列表：
+    // 调整页元素本身只有名字和来源，这里借 getItemSource 补上图片地址和位置，推断规则才能直接用~
+    function buildAdjustInferEyeList(group) {
+        var fakeItems = [];
+        var srcItems = (group && group.items) || [];
+        for (var i = 0; i < srcItems.length; i++) {
+            var it = srcItems[i];
+            if (!it) { continue; }
+            var src = getItemSource(it) || {};
+            fakeItems.push({
+                _adjustItem: it,
+                id: String(it.itemId || it.ref || ""),
+                name: itemDisplayName(it),
+                img: src.img ? String(src.img) : "",
+                x: Number(src.x) || 0,
+                y: Number(src.y) || 0,
+                width: Number(src.width) || 0,
+                height: Number(src.height) || 0,
+                isSelected: !!it._simPicked
+            });
+        }
+        return { id: getGroupMarkId(group), items: fakeItems };
+    }
+
+    // 真正跑一遍自动推断：复用 lipSync 里那套「素材名优先、像素特征兜底、半闭在前全闭在后」的规则，
+    // 按眼睛分组的顺序收集成「已选顺序」能直接用的元素数组；pixelBusy 表示像素还在统计，调用方稍后重试~
+    function inferClosedEyeItems() {
+        var result = { items: [], pixelBusy: false };
+        var infer = (typeof window.lipInferEyeFramesForList === "function") ? window.lipInferEyeFramesForList : null;
+        if (!infer) { return result; }
+        var groups = (adjustState && adjustState.groups) || [];
+        for (var gi = 0; gi < groups.length; gi++) {
+            var g = groups[gi];
+            if (!g || !g.eye) { continue; }
+            var fakeList = buildAdjustInferEyeList(g);
+            if (!fakeList.items.length) { continue; }
+            var res = null;
+            try { res = infer(fakeList); } catch (e) { res = null; }
+            if (!res) { continue; }
+            if (res.busy) { result.pixelBusy = true; }
+            var frames = res.frames || [];
+            for (var fi = 0; fi < frames.length; fi++) {
+                var adjustItem = frames[fi] && frames[fi]._adjustItem;
+                if (adjustItem && result.items.indexOf(adjustItem) < 0) { result.items.push(adjustItem); }
+            }
+        }
+        return result;
     }
 
     // 工具条上的「闭眼元素」入口只在有眼睛分组时露出来，没标记过眼睛的立绘整页都不显示这个按钮~
@@ -2162,6 +2215,8 @@
             showDialog("闭眼元素说明",
                 "从当前所有已标记的眼睛分组里挑闭眼元素（可以跨组挑）：\n"
                 + "可以多选，眨眼时会按下面的顺序逐帧切换；播放闭眼帧时，其他眼睛分组里显示着的睁眼元素会按立绘互斥规则暂时消失，睁眼后再换回原来的元素~\n"
+                + "多帧序列会先按顺序正放到底，再倒着播回来，最后才睁眼；只选一帧时保持原来的单帧时长不变~\n"
+                + "点「自动推断」会把推断结果填进「已选顺序」里，可以继续调整或删除，点「应用」才算保存；列表里已有手动选择时会先确认再覆盖~\n"
                 + "点元素加入或移出，右侧按钮调整先后和删除的说~");
         });
         row.appendChild(text);
@@ -2200,17 +2255,68 @@
         autoBtn.textContent = "自动推断";
         autoBtn.title = uiText("自动推断");
         autoBtn.setAttribute("aria-label", uiText("自动推断"));
-        autoBtn.addEventListener("click", function () {
-            if (adjustState) { adjustState.closedEyes = []; }
+        var autoBusy = false; // 像素推断在等图片加载时防连点~
+        function applyAutoInfer(inferred) {
+            if (!adjustState) { return; }
+            adjustState.closedEyes = inferred.slice();
+            adjustState.closedEyesAutoFilled = true;
             syncClosedEyesState();
             refreshSelectionUI();
             afterChange();
+        }
+        // 推断可能要等图片像素统计完，这时候用现成的 GIF loading 窗口盖着，别让界面看着像没反应~
+        function runAutoInfer(done) {
+            function finish(items) {
+                autoBusy = false;
+                if (typeof window.hideLoading === "function") { window.hideLoading(); }
+                done(items);
+            }
+            function attempt(startedAt) {
+                if (!adjustState) { autoBusy = false; return; }
+                var res = inferClosedEyeItems();
+                if (res.pixelBusy) {
+                    autoBusy = true;
+                    if (!startedAt) {
+                        startedAt = Date.now();
+                        if (typeof window.showLoading === "function") { window.showLoading(uiText("正在推断闭眼元素...")); }
+                    }
+                    if (Date.now() - startedAt > 4000) {
+                        // 等太久就先拿现在已经能靠名字推出来的结果，别一直卡着 loading~
+                        finish(res.items);
+                        return;
+                    }
+                    setTimeout(function () { attempt(startedAt); }, 60);
+                    return;
+                }
+                finish(res.items);
+            }
+            attempt(0);
+        }
+        autoBtn.addEventListener("click", function () {
+            if (!adjustState || autoBusy) { return; }
+            runAutoInfer(function (inferred) {
+                if (!adjustState) { return; }
+                if (!inferred.length) {
+                    // 没推到就明确说一声，原有列表保持不动~
+                    tip(uiText("没有推断到闭眼元素：可以看看元素名称里有没有「闭眼」「半闭」这类关键词，或者直接在下面手动点选的说~"), 3200);
+                    return;
+                }
+                var current = getClosedEyeItems();
+                // 用户手动选过就先确认；刚自动填的结果再点一次直接覆盖成新结果~
+                if (current.length && adjustState.closedEyesAutoFilled !== true) {
+                    showConfirmView(uiText("自动推断"),
+                        uiText("「已选顺序」里已经有手动选的闭眼元素，确定用自动推断的结果覆盖吗？\n覆盖后还能继续调整顺序或删除，点「应用」才算真正保存的说~"),
+                        function () { applyAutoInfer(inferred); });
+                    return;
+                }
+                applyAutoInfer(inferred);
+            });
         });
         selectedHead.appendChild(selectedTitle);
         selectedHead.appendChild(autoBtn);
         var emptyEl = document.createElement("div");
         emptyEl.className = "zseAdjustEyeEmpty";
-        emptyEl.textContent = "还没有已选闭眼元素：在下面点一下元素加入，再点一下移出；用右侧按钮调整先后顺序，眨眼时会按顺序逐帧切换。不选就交回按名称自动推断~";
+        emptyEl.textContent = "还没有已选闭眼元素：在下面点一下元素加入，再点一下移出；用右侧按钮调整先后顺序，眨眼时会按顺序逐帧切换。也可以点「自动推断」把推断结果填进来，不选就交回按名称自动推断~";
         var rowsBox = document.createElement("div");
         rowsBox.className = "zseAdjustEyeSelectedRows";
         selectedWrap.appendChild(selectedHead);
