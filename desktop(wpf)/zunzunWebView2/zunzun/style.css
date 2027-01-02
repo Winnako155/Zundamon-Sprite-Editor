@@ -245,6 +245,9 @@ body{
     /*画板展示区始终压在最上层：设置面板滑入动画带 transform 会新建层叠上下文，
       不抬高这里的层级时面板会盖到展示区上面*/
     z-index: 5;
+    /*双指捏合自己接管：别让 WebView 把两指手势当成页面缩放 / 滚动~
+      单指拖动（手型平移、表情包拖图层）走各自的 touch 处理，这里不拦*/
+    touch-action: none;
 
     display: flex;
     flex-direction: column;

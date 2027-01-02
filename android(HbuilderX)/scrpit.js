@@ -1696,6 +1696,8 @@ function resetSpriteView(){
     var hint = document.getElementById("zoomHint");
     if(hint){ hint.classList.remove("zoomHintOn"); }
     if(zoomHintTimer){ clearTimeout(zoomHintTimer); zoomHintTimer = 0; }
+    //离开缩放模式时顺手收掉还按着的捏合手势，别把 .panning 留在画布上~
+    pinchEnd();
 }
 //工具按钮只在立绘编辑模式和对口型模式显示；离开时清掉缩放/平移
 function updateZoomControls(){
@@ -1737,6 +1739,8 @@ function clampSpritePan(x, y){
 //手型平移到手势层上：与表情包拖图层互斥（那边只在 bqb 模式响应）
 function viewPanStart(e){
     if(!isHandMode || !isViewZoomMode()){ return; }
+    //手型平移只认单指：两指同时落下交给画布捏合缩放，别互相抢~
+    if(e.touches && e.touches.length > 1){ return; }
     e.preventDefault();
     var p = getDragClient(e);
     isPanningView = true;
@@ -1776,6 +1780,145 @@ document.getElementById("canvasView").addEventListener("wheel", function(e){
     e.preventDefault();
     setSpriteZoom(spriteZoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1));
 }, {passive: false});
+// ---------- 手机端：画布双指捏合缩放 ----------
+// 和滚轮 / 加减按钮共用 spriteZoom / spritePanX / spritePanY 这一套状态，
+// 上下限同样是 SPRITE_ZOOM_MIN ~ SPRITE_ZOOM_MAX；
+// 缩放焦点落在两指中点：靠同步修 spritePan 把中点底下的那一点钉住，
+// 整个捏合过程不跳不抖，松手后保持当前缩放不回弹的说~
+var pinchActive = false;       //当前是否正在双指捏合
+var pinchIdA = null;           //第一根手指的 identifier
+var pinchIdB = null;           //第二根手指的 identifier
+var pinchStartDist = 0;        //起始两指距离
+var pinchStartZoom = 1;        //起始缩放倍率
+var pinchStartPanX = 0;        //起始平移偏移
+var pinchStartPanY = 0;
+var pinchStartMidX = 0;        //起始两指中点（屏幕坐标）
+var pinchStartMidY = 0;
+
+function findTouchById(list, id){
+    if(!list){ return null; }
+    for(var i = 0; i < list.length; i++){
+        if(list[i].identifier === id){ return list[i]; }
+    }
+    return null;
+}
+//两指的中点和距离
+function pinchMetrics(a, b){
+    var dx = a.clientX - b.clientX;
+    var dy = a.clientY - b.clientY;
+    return {
+        dist: Math.sqrt(dx * dx + dy * dy),
+        midX: (a.clientX + b.clientX) / 2,
+        midY: (a.clientY + b.clientY) / 2
+    };
+}
+//未变换时缩放目标就摆在画布视图正中（缩放也是绕它进行的），这里取这个中心
+function viewZoomCenter(){
+    var view = document.getElementById("canvasView");
+    if(!view){ return {x: 0, y: 0}; }
+    var rect = view.getBoundingClientRect();
+    return {x: rect.left + rect.width / 2, y: rect.top + rect.height / 2};
+}
+//点画布里的工具按钮不算捏合（不然点缩放键会被手势抢走）
+function pinchIgnoreTarget(target){
+    for(var n = target; n && n.nodeType === 1; n = n.parentNode){
+        if(n.id === "canvasTools" || n.id === "button_copyResult"){ return true; }
+    }
+    return false;
+}
+//捏合开始时如果手型平移正在跑，先把平移收掉，避免两边一起改 spritePan
+function cancelViewPanForPinch(){
+    if(!isPanningView){ return; }
+    isPanningView = false;
+    dragOverlay.style.cursor = (isHandMode && isViewZoomMode()) ? "grab" : "";
+}
+function pinchStart(e){
+    if(!isViewZoomMode()){ return; }
+    if(pinchIgnoreTarget(e.target)){ return; }
+    if(!e.touches || e.touches.length < 2){ return; }
+    var a = e.touches[0];
+    var b = e.touches[1];
+    var m = pinchMetrics(a, b);
+    if(!(m.dist > 0)){ return; }
+    if(e.cancelable) e.preventDefault();
+    cancelViewPanForPinch();
+    pinchActive = true;
+    pinchIdA = a.identifier;
+    pinchIdB = b.identifier;
+    pinchStartDist = m.dist;
+    pinchStartZoom = spriteZoom;
+    pinchStartPanX = spritePanX;
+    pinchStartPanY = spritePanY;
+    pinchStartMidX = m.midX;
+    pinchStartMidY = m.midY;
+    //捏合期间关掉 CSS 过渡（复用 .panning），手指才能 1:1 跟手
+    document.getElementById("canvasView").classList.add("panning");
+}
+function pinchMove(e){
+    if(!pinchActive){ return; }
+    if(!isViewZoomMode()){ pinchEnd(); return; }
+    var a = findTouchById(e.touches, pinchIdA);
+    var b = findTouchById(e.touches, pinchIdB);
+    if(!a || !b){
+        //原来那两根手指少了一根：直接收尾，等剩下的手指抬起再重新算，避免跳~
+        pinchEnd();
+        return;
+    }
+    var m = pinchMetrics(a, b);
+    if(!(m.dist > 0)){ return; }
+    if(e.cancelable) e.preventDefault();
+    var z = Math.min(SPRITE_ZOOM_MAX, Math.max(SPRITE_ZOOM_MIN, pinchStartZoom * (m.dist / pinchStartDist)));
+    var k = z / pinchStartZoom;
+    var c = viewZoomCenter();
+    //起始时两指中点底下的画布点，相对缩放中心的偏移是 (M0 - C) - pan0；
+    //乘上 k 后要让它落在现在的两指中点 M 下面，所以新的 pan 是
+    //  pan' = (M - C) - ((M0 - C) - pan0) * k
+    var panX = (m.midX - c.x) - ((pinchStartMidX - c.x) - pinchStartPanX) * k;
+    var panY = (m.midY - c.y) - ((pinchStartMidY - c.y) - pinchStartPanY) * k;
+    spriteZoom = z;
+    var pos = clampSpritePan(panX, panY);
+    spritePanX = pos.x;
+    spritePanY = pos.y;
+    applySpriteZoom();
+    showZoomHint();
+}
+function pinchEnd(){
+    if(!pinchActive){ return; }
+    pinchActive = false;
+    pinchIdA = null;
+    pinchIdB = null;
+    //手型平移还占着 .panning 就先留着；没有的话把过渡恢复
+    if(!isPanningView){
+        document.getElementById("canvasView").classList.remove("panning");
+    }
+}
+//手势监听挂在 #canvasView 上：手型平移的 dragOverlay 是它的子节点，触摸照样冒泡上来~
+//单指一根都不碰，原来的拖动 / 点击选中照旧走各自的处理，不会被误判成捏合
+var scrubCanvasView = document.getElementById("canvasView");
+scrubCanvasView.addEventListener("touchstart", function(e){
+    if(!isViewZoomMode()){ return; }
+    if(e.touches && e.touches.length >= 2){
+        if(!pinchActive){ pinchStart(e); }
+        else if(e.cancelable){ e.preventDefault(); }
+    }
+}, {passive: false});
+scrubCanvasView.addEventListener("touchmove", function(e){
+    if(pinchActive){ pinchMove(e); }
+}, {passive: false});
+window.addEventListener("touchend", function(e){
+    if(!pinchActive){ return; }
+    if(!e.touches || e.touches.length < 2
+        || !findTouchById(e.touches, pinchIdA) || !findTouchById(e.touches, pinchIdB)){
+        pinchEnd();
+    }
+});
+window.addEventListener("touchcancel", function(e){
+    if(!pinchActive){ return; }
+    if(!e.touches || e.touches.length < 2
+        || !findTouchById(e.touches, pinchIdA) || !findTouchById(e.touches, pinchIdB)){
+        pinchEnd();
+    }
+});
 updateZoomControls(); //初始为完整立绘模式，显示右下角工具按钮
 
 //拦截原生图片拖拽和长按菜单
