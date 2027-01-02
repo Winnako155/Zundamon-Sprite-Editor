@@ -198,7 +198,7 @@
         var globalPre = 0;
         var notes = [];
         var cur = null;
-        var pendingTracks = 0;   // 多轨 ust 只看第一轨
+        var seenSetting = false; // 第一轨开头的 [#SETTING] 只放全局设置，再遇到就说明换轨了
         var ended = false;
 
         function flush() {
@@ -217,7 +217,12 @@
                 continue;
             }
             if (line === "[#TRACKEND]") { flush(); ended = true; continue; }
-            if (/^\[#SETTING\]$/i.test(line)) { flush(); pendingTracks += 1; ended = (pendingTracks > 1); continue; }
+            if (/^\[#SETTING\]$/i.test(line)) {
+                flush();
+                if (seenSetting) { ended = true; }
+                seenSetting = true;
+                continue;
+            }
             if (/^\[#[A-Z_!]+\]$/i.test(line)) {
                 flush();
                 if (/^\[#PREUTTERANCE\]$/i.test(line)) { continue; }
@@ -347,7 +352,7 @@
     // 五、自动对齐：估一个全局偏移量
     // ============================================================
 
-    // 拿「音符有歌声」的掩码和音频包络做互相关，在 ±400ms 里找最贴合的位置。
+    // 拿「音符有歌声」的掩码和音频包络做互相关，在 ±250ms 里找最贴合的位置。
     // 只做全局偏移（不做逐音对齐），BETA 阶段够用。
     function estimateOffset(track, envelope, envRate, durationSec) {
         if (!track || !track.segs.length || !envelope || !envelope.length) { return 0; }
@@ -381,7 +386,9 @@
 
     // 键是立绘 id（decideView.js 里的 actorKey），值是该元音用哪张素材。
     // 数组里按优先级排，取第一个能在当前立绘里找到的；匹配时 id 的 F/U 前缀会被忽略，
-    // 所以「嘴巴」和「嘴巴(抬头)」共用一套。
+    // 所以同一份对照表能分别对上「嘴巴」和「嘴巴(抬头)」两套素材。
+    // 注意：渲染时按当前状态二选一取其中一套分组，resolveMouthMap 每次只传那一组的 items，
+    // 不会把两套嘴混在一个池子里挑的说~
     //
     // 覆盖仓库内置的全部 23 款立绘。素材是按拟声词命名的，没有真正的
     // 「a/i/u/e/o 口型」标注，所以这张表是人工对照的结果：优先找语义最近的
@@ -590,19 +597,19 @@
         return String(s || "").toLowerCase().replace(/\.png$/, "").replace(/[^a-z0-9]/g, "");
     }
 
-    // 在一个嘴部列表里把五个元音 + 闭口都找出来
-    // items：rowList 的 item 数组（有 id / img / name）
-    function resolveMouthMap(actorKey, items) {
-        var table = ACTOR_MOUTH[actorKey];
-        var map = {};
-        if (!table || !items || !items.length) { return map; }
+    // 六个要指的口型：五个元音 + 闭嘴/静音（休止和闭嘴共用 closed 那一帧）
+    var MOUTH_VOWELS = ["a", "i", "u", "e", "o", "closed"];
 
+    // 把嘴部素材整理成查找池：id 去掉 F/U 前缀后放一份，img 文件名也放一份。
+    // 同一张嘴在「嘴巴」和「嘴巴(抬头)」里 id 分别是 F / U 开头，去掉前缀后候选名在两组里都能对上；
+    // 实际选哪一组由 lipSync 按当前显示 / 勾选的状态决定，这里只负责组内匹配~
+    function buildMouthPool(items) {
         var pool = [];
         for (var i = 0; i < items.length; i++) {
             var it = items[i];
+            if (!it) { continue; }
             var img = String(it.img || "");
             var base = img.slice(img.lastIndexOf("/") + 1).replace(/\.png$/i, "");
-            // 同一张嘴在「嘴巴」和「嘴巴(抬头)」里 id 分别是 F / U 开头，去掉前缀再比
             var id = String(it.id || "");
             var idStripped = id.replace(/^[FU]/, "");
             pool.push({
@@ -615,37 +622,86 @@
                 baseNorm: normalize(base)
             });
         }
+        return pool;
+    }
 
-        function findOne(want) {
-            var rawWant = String(want).toLowerCase();
-            var normWant = normalize(want);
-            var k;
-            // 0) 原样 id 先比：Uoo（呜哦）不能被剥成 oo 抢走真正叫 Oo（哦）的素材
+    // 按一个候选名在查找池里找素材：先原样 id，再剥前缀，再忽略符号，最后按前缀兜底。
+    // 手动指定存的是分组里那张素材的完整 id，这里再兜一层剥前缀，旧数据里没带前缀的也能认出来~
+    function findMouthInPool(pool, want) {
+        var rawWant = String(want == null ? "" : want).toLowerCase();
+        if (!rawWant) { return null; }
+        var normWant = normalize(want);
+        // 手动指定存的是完整 id（可能带 F/U 前缀），换到另一套嘴巴列表时也要认出来~
+        var rawWantStripped = rawWant.replace(/^[fu]/, "");
+        var normWantStripped = normalize(rawWantStripped);
+        var k;
+        // 0) 原样 id 先比：Uoo（呜哦）不能被剥成 oo 抢走真正叫 Oo（哦）的素材
+        for (k = 0; k < pool.length; k++) {
+            if (pool[k].idFull === rawWant || pool[k].baseRaw === rawWant) { return pool[k].item; }
+        }
+        // 1) 去掉 F/U 前缀后原样（区分结尾的 -，让 "Hoa-" 不会被 "Hoa" 抢走）
+        for (k = 0; k < pool.length; k++) {
+            if (pool[k].idRaw === rawWant) { return pool[k].item; }
+        }
+        // 2) 去掉符号后精确（吃下 N'e- / Nheh- 这种带撇号的）
+        for (k = 0; k < pool.length; k++) {
+            if (pool[k].idFullNorm === normWant || pool[k].baseNorm === normWant) { return pool[k].item; }
+        }
+        for (k = 0; k < pool.length; k++) {
+            if (pool[k].idNorm === normWant) { return pool[k].item; }
+        }
+        // 2.5) 两边都去掉 F/U 前缀再比：F 开头列表里指的帧，U 开头列表里也能对上
+        if (rawWantStripped && rawWantStripped !== rawWant) {
             for (k = 0; k < pool.length; k++) {
-                if (pool[k].idFull === rawWant || pool[k].baseRaw === rawWant) { return pool[k].item; }
+                if (pool[k].idRaw === rawWantStripped || pool[k].idNorm === normWantStripped) { return pool[k].item; }
             }
-            // 1) 去掉 F/U 前缀后原样（区分结尾的 -，让 "Hoa-" 不会被 "Hoa" 抢走）
-            for (k = 0; k < pool.length; k++) {
-                if (pool[k].idRaw === rawWant) { return pool[k].item; }
-            }
-            // 2) 去掉符号后精确（吃下 N'e- / Nheh- 这种带撇号的）
-            for (k = 0; k < pool.length; k++) {
-                if (pool[k].idFullNorm === normWant || pool[k].baseNorm === normWant) { return pool[k].item; }
-            }
-            for (k = 0; k < pool.length; k++) {
-                if (pool[k].idNorm === normWant) { return pool[k].item; }
-            }
-            // 3) 前缀（「呜嘿诶」和「呜嘿—」这种同一张嘴的两种写法）
+        }
+        // 3) 前缀（「呜嘿诶」和「呜嘿—」这种同一张嘴的两种写法）
+        if (normWant) {
             for (k = 0; k < pool.length; k++) {
                 if (pool[k].idFullNorm.indexOf(normWant) === 0 || pool[k].idNorm.indexOf(normWant) === 0 || pool[k].baseNorm.indexOf(normWant) === 0) { return pool[k].item; }
             }
-            return null;
         }
+        if (normWantStripped && normWantStripped !== normWant) {
+            for (k = 0; k < pool.length; k++) {
+                if (pool[k].idNorm.indexOf(normWantStripped) === 0) { return pool[k].item; }
+            }
+        }
+        return null;
+    }
 
-        Object.keys(table).forEach(function (vowel) {
-            var cands = table[vowel];
+    // 给界面用：按手动指定的 key 在候选素材里找对应的那一项~
+    function matchMouthItem(items, want) {
+        if (!items || !items.length) { return null; }
+        return findMouthInPool(buildMouthPool(items), want);
+    }
+
+    // 在一个嘴部分组里把五个元音 + 闭口都找出来
+    // items：这一套嘴的 item 数组（有 id / img / name）；有抬头 / 不抬头两套嘴时，
+    //        调用方按当前状态只传生效那一套，两套不会混着挑
+    // picks：这一组用户手动指定的「元音 → 素材 key」（可选），比写死的对照表优先；
+    //        手动指了但当前勾选的帧里找不到，就退回对照表，不会把口型卡死~
+    function resolveMouthMap(actorKey, items, picks) {
+        var map = {};
+        if (!items || !items.length) { return map; }
+        var table = ACTOR_MOUTH[actorKey] || {};
+        var pool = buildMouthPool(items);
+
+        var keys = {};
+        for (var v = 0; v < MOUTH_VOWELS.length; v++) { keys[MOUTH_VOWELS[v]] = true; }
+        Object.keys(table).forEach(function (k) { keys[k] = true; });
+        if (picks && typeof picks === "object") {
+            Object.keys(picks).forEach(function (k) { keys[k] = true; });
+        }
+        Object.keys(keys).forEach(function (vowel) {
+            // 手动指定优先：用户在界面里指的那一帧说了算
+            if (picks && typeof picks[vowel] === "string" && picks[vowel]) {
+                var manualHit = findMouthInPool(pool, picks[vowel]);
+                if (manualHit) { map[vowel] = manualHit; return; }
+            }
+            var cands = table[vowel] || [];
             for (var c = 0; c < cands.length; c++) {
-                var hit = findOne(cands[c]);
+                var hit = findMouthInPool(pool, cands[c]);
                 if (hit) { map[vowel] = hit; break; }
             }
         });
@@ -662,6 +718,8 @@
         vowelAt: vowelAt,
         estimateOffset: estimateOffset,
         resolveMouthMap: resolveMouthMap,
+        matchMouthItem: matchMouthItem,
+        mouthVowels: MOUTH_VOWELS,
         actorMouthTable: ACTOR_MOUTH,
         supportedActors: Object.keys(ACTOR_MOUTH)
     };

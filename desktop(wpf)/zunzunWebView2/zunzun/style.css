@@ -1278,3 +1278,19 @@ input[type="range"]:disabled{
     filter: grayscale(1);
     cursor: not-allowed;
 }
+/* UST 开着时，对口型模式里的嘴巴分组压灰锁住，不能改勾选；UST 关掉就恢复 */
+#setView .rowList.lipUstMouthLocked,
+#setView p.lipUstMouthLocked{
+    opacity: 0.45;
+    filter: grayscale(1);
+}
+#setView .rowList.lipUstMouthLocked{
+    pointer-events: none;
+    cursor: not-allowed;
+}
+/* UST 偏移输入框没导入乐谱时压灰，和上面不可用的滑条一个样子 */
+#input_lipUstOffset:disabled{
+    opacity: 0.45;
+    filter: grayscale(1);
+    cursor: not-allowed;
+}

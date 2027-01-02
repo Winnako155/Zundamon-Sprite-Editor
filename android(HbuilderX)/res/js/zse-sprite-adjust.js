@@ -26,6 +26,8 @@
         image: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><circle cx="6" cy="6.5" r="1"/><path d="M3.5 11.5l3-3 2.5 2.5 1.5-1.5 2 2"/></svg>',
         // 闭眼元素入口：一只眼睛的轮廓
         eye: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M1.8 8S4.3 4 8 4s6.2 4 6.2 4-2.5 4-6.2 4S1.8 8 1.8 8z"/><circle cx="8" cy="8" r="1.8"/></svg>',
+        // 元音嘴部帧入口：一张张开的嘴，和闭眼元素按钮排在一起~
+        mouth: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2.5 7.2C4.2 5.1 6.1 4.2 8 4.2s3.8.9 5.5 3c-1.7 2.1-3.6 3-5.5 3s-3.8-.9-5.5-3z"/><path d="M4.6 8.1c1.2.7 2.3 1 3.4 1s2.2-.3 3.4-1"/></svg>',
         // 元素调节：三条滑杆，提示这个按钮是调位置参数的~
         adjust: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/><circle cx="5.5" cy="4" r="1.4"/><circle cx="10.5" cy="8" r="1.4"/><circle cx="6.5" cy="12" r="1.4"/></svg>',
         trash: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 4.5h10"/><path d="M6 4.5V3h4v1.5"/><path d="M4.5 4.5l.6 8a1 1 0 0 0 1 .9h3.8a1 1 0 0 0 1-.9l.6-8"/><path d="M6.7 7v4M9.3 7v4"/></svg>'
@@ -572,27 +574,14 @@
         return String(group.name == null ? "" : group.name);
     }
 
-    // 每个立绘最多一个嘴部分组：已保存过标记就按保存值（并只保留第一个 true），
-    // 没保存过（老记录 / 首次打开）就按老 id 前缀推断第一个匹配的分组~
+    // 嘴部分组可以标记多组（同一立绘有抬头 / 不抬头两套嘴时各标一组，渲染时按当前状态二选一）：
+    // 已保存过标记就按保存值；没保存过（老记录 / 首次打开）就按老 id 前缀推断所有匹配的分组，
+    // 和眼睛分组的兜底规则保持一致的说~
     function finalizeMouthMarks(groups, hasSavedMouth) {
-        var marked = null;
         for (var i = 0; i < groups.length; i++) {
             var g = groups[i];
             if (!g) { continue; }
-            if (hasSavedMouth) {
-                if (g.mouth && !marked) { marked = g; g.mouth = true; }
-                else { g.mouth = false; }
-            } else {
-                g.mouth = false;
-            }
-        }
-        if (!hasSavedMouth) {
-            for (var j = 0; j < groups.length; j++) {
-                if (groups[j] && isDefaultMouthGroupId(getGroupMarkId(groups[j]))) {
-                    groups[j].mouth = true;
-                    break;
-                }
-            }
+            g.mouth = hasSavedMouth ? !!g.mouth : isDefaultMouthGroupId(getGroupMarkId(g));
         }
     }
 
@@ -653,7 +642,8 @@
         for (var gi = 0; gi < list.length; gi++) {
             var src = list[gi] || {};
             var group = {
-                key: "custom:" + gi,
+                // 和运行时 rowList_init 包装器打的 _zseGroupKey 对齐，嘴部映射按这个 key 分桶~
+                key: "src:" + gi,
                 srcIndex: null,
                 id: src.name || "未命名分组",
                 name: src.name || "未命名分组",
@@ -997,6 +987,10 @@
                         '<button type="button" class="zseAdjustNewGroupBtn" id="zseAdjustClosedEyes" style="display:none;" title="选择闭眼元素" aria-label="选择闭眼元素">' +
                             ICO.eye + '<span>闭眼元素</span>' +
                         '</button>' +
+                        // 元音嘴部帧入口紧跟在闭眼元素后面，点开是 rowList 风格的选嘴弹窗~
+                        '<button type="button" class="zseAdjustNewGroupBtn" id="zseAdjustMouthMap" title="元音嘴部帧" aria-label="元音嘴部帧">' +
+                            ICO.mouth + '<span>元音嘴部帧</span>' +
+                        '</button>' +
                     '</div>' +
                     '<div class="zseAdjustGroups" id="zseAdjustGroups"></div>' +
                     '<div class="zseAdjustInspector" id="zseAdjustInspector">' +
@@ -1062,6 +1056,13 @@
         byId("zseAdjustNewGroup").addEventListener("click", function () { addNewGroup(); });
         byId("zseAdjustInsertAssets").addEventListener("click", function () { openInsertAssetPicker(); });
         byId("zseAdjustClosedEyes").addEventListener("click", function () { openClosedEyeDialog(null); });
+        byId("zseAdjustMouthMap").addEventListener("click", function () {
+            if (typeof window.lipOpenMouthMapDialog !== "function") {
+                showDialog("提示", "元音嘴部帧功能没有加载，请检查 lipSync.js 是否存在的说~");
+                return;
+            }
+            window.lipOpenMouthMapDialog(getMouthMapContext());
+        });
         var previewCanvasEl = byId("zseSpriteAdjustPreview");
         if (previewCanvasEl) {
             bindPreviewCanvasInteractions(previewCanvasEl);
@@ -1279,7 +1280,7 @@
             + "分组名和元素名都可以直接输入修改；顶部淡绿色的立绘名也可以点一下直接改，改名只改显示用的名字，不会改动内置立绘的原始数据，点「应用」后列表和立绘管理面板都会跟着改名~ 需要新分组时点「新建分组」，想加自己的图片就点旁边的「插入素材」，分组右侧的垃圾桶图标可以删除分组（至少保留一个分组，删除前会先让你确认，分组里还有元素时会再让你选择要移到哪个分组）。\n"
             + "「分组与图层」页只负责编辑草稿：点元素卡片是切换这个元素的显示 / 隐藏，初始显示状态和结构加载时的默认选中项一致；开了「多选」的分组可以同时显示多个，没开多选的分组点另一个元素时会先关掉同组原来的显示，只留一个；画板只绘制显示着的元素，显示 / 隐藏只在下面的卡片上切换~\n"
             + "点卡片上的「调节」按钮或画板里显示着的元素是单选聚焦，聚焦元素用于下方面板，调节未显示的元素时会顺手把它显示出来；画板给聚焦元素加主题色虚线框，只有显示着的元素能被拖动改偏移，点画板不会把元素隐藏掉；在画板上点选元素时下面列表会平滑滚到它所在的卡片~\n"
-            + "分组上的「多选」开关同时管这页的显示 / 隐藏和保存到真实立绘的配置；「嘴部」开关用来指定对口型模式使用的嘴部分组，每个立绘最多标记一个，切换时会自动取消上一个；没标记过的老立绘会按「嘴巴 / 嘴 / 口」开头的分组自动推断并点亮~\n"
+            + "分组上的「多选」开关同时管这页的显示 / 隐藏和保存到真实立绘的配置；「嘴部」开关用来指定对口型模式使用的嘴部分组，可以同时标记多组（比如抬头 / 不抬头各一套嘴），渲染时按当前显示 / 勾选的那一套二选一，不会两套叠着画；没标记过的老立绘会按「嘴巴 / 嘴 / 口」开头的分组自动推断并点亮~\n"
             + "「眼睛」开关用来指定自动眨眼模式使用的眼睛分组，可以同时标记多组（左右眼分开的立绘各标一组），取消勾选就会取消标记并清掉这组的闭眼元素；点亮后工具条上会出现「闭眼元素」按钮，点它可以从所有已标记的眼睛分组里跨组挑一张或多张当闭眼帧，多选时按已选顺序逐帧切换，还能调整先后和删除；眨眼时其他眼睛分组里显示着的睁眼元素会按本机互斥规则暂时消失，睁眼后再换回原来的元素，所以要在对口型里开着互斥（自动适配人物图层）；选「自动推断」就交回按素材名 / 画面特征兜底；没标记过的老立绘会按「眼睛 / Eye」开头的分组自动推断并点亮~\n"
             + "这页点击不会执行互斥规则，拖动、偏移、缩放等修改仍然写回当前显示状态下的草稿，点「应用」才保存~\n"
             + "想试看多选和互斥效果请切到「预览」页：里面直接复用主界面的立绘编辑模式，操作的是当前草稿结构，点选元素会按真实互斥规则联动，只用于试看、不写入配置~\n"
@@ -2180,6 +2181,41 @@
         btn.style.display = visible ? "" : "none";
     }
 
+    // 元音嘴部帧弹窗要用的嘴部素材清单：按当前调整页标了「嘴」的分组逐组收集，
+    // 每个分组带自己的 key / 名字 / 素材，弹窗里按组分块，同一元音在不同组可以指不同帧；
+    // 这样在立绘管理里打开别的立绘调整时也能配，不会被当前预览的立绘串掉~
+    function getMouthMapContext() {
+        if (!adjustState) { return null; }
+        var groups = adjustState.groups || [];
+        var outGroups = [];
+        for (var gi = 0; gi < groups.length; gi++) {
+            var g = groups[gi];
+            if (!g || !g.mouth) { continue; }
+            var items = [];
+            var list = g.items || [];
+            for (var ii = 0; ii < list.length; ii++) {
+                var it = list[ii];
+                if (!it) { continue; }
+                var source = getItemSource(it);
+                var key = getDraftRuntimeItemId(adjustState, it);
+                if (!key) { continue; }
+                items.push({
+                    id: String(key),
+                    name: itemDisplayName(it),
+                    img: (source && source.img) ? String(source.img) : "",
+                    height: (source && source.height) ? Number(source.height) : 0
+                });
+            }
+            outGroups.push({
+                // 分组 key 和运行时 rowList 的 _zseGroupKey 是同一套，项目文件也按它分桶~
+                key: g.key != null ? String(g.key) : String(g.id || g.name || ""),
+                name: groupDisplayName(g),
+                items: items
+            });
+        }
+        return { actorKey: String(adjustState.actorKey || ""), groups: outGroups };
+    }
+
     // 闭眼弹窗里的元素缩略图：和图层卡片一样走 getItemSource 取图，坏图 / 没图时换虚线占位，
     // 图片多的弹窗里用懒加载和异步解码，不一口气全解出来卡住主线程的说~
     function createClosedEyeThumb(item, className) {
@@ -2541,7 +2577,7 @@
         return { row: row, input: input, box: box, text: text };
     }
 
-    // 嘴部分组互相排斥，改完一个要把所有分组头部里的嘴部开关都同步一遍~
+    // 嘴部分组现在可以同时标记多组，改完一个（尤其是窄屏弹窗里改的）要把所有分组头部里的嘴部开关都同步一遍~
     function syncAllMouthInputs() {
         var box = byId("zseAdjustGroups");
         if (!box || !adjustState) { return; }
@@ -2607,10 +2643,7 @@
             inputClass: "zseAdjustMouthInput",
             textTag: "span",
             onChange: function (checked) {
-                var groups = (adjustState && adjustState.groups) || [];
-                for (var i = 0; i < groups.length; i++) {
-                    groups[i].mouth = (groups[i] === group) ? checked : false;
-                }
+                group.mouth = checked;
                 syncAllMouthInputs();
             }
         });
@@ -2704,17 +2737,15 @@
                         group.multiSelect = checked;
                     }
                 });
-                // 嘴部分组标记：每个立绘最多一个分组可标记，用于对口型模式找嘴部列表~
+                // 嘴部分组标记：可以同时标记多组（抬头 / 不抬头两套嘴各标一组），
+                // 对口型渲染时按当前显示 / 勾选的那一套二选一，不会两套叠着画~
                 var mouthSwitch = buildGroupSwitch({
                     label: "嘴部",
                     ariaLabel: "此分组是嘴部分组（用于对口型）",
                     checked: !!group.mouth,
                     inputClass: "zseAdjustMouthInput",
                     onChange: function (checked) {
-                        for (var mgi = 0; mgi < adjustState.groups.length; mgi++) {
-                            adjustState.groups[mgi].mouth = (adjustState.groups[mgi] === group) ? checked : false;
-                        }
-                        // 同步所有分组的嘴部开关显示，保证同一时间最多只有一个点亮~
+                        group.mouth = checked;
                         syncAllMouthInputs();
                     }
                 });
@@ -4768,7 +4799,7 @@
         for (var i = 0; i < groups.length; i++) {
             var g = groups[i];
             parts.push("G" + (g.id || "") + "|" + (g.name || "") + "|" + (g.multiSelect ? 1 : 0)
-                + "|" + (g.eye ? 1 : 0)
+                + "|" + (g.mouth ? 1 : 0) + "|" + (g.eye ? 1 : 0)
                 + "|" + rowList_closedEyeKeys(getClosedEyeItems(g)).join(","));
             var items = g.items || [];
             for (var j = 0; j < items.length; j++) {
@@ -4858,6 +4889,8 @@
         },
         // 切换语言要整页重载，靠这个先问一句「还有没保存的修改」
         hasUnsavedChanges: hasUnsavedChanges,
+        // 元音嘴部帧弹窗取当前调整页的嘴部素材清单
+        getMouthMapContext: getMouthMapContext,
         // 设置页恢复全部立绘默认值用：清掉本机所有立绘调整
         clearAll: clearAllAdjustments
     };

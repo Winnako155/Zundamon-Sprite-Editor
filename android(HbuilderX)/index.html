@@ -254,19 +254,30 @@
                 <p>音频</p>
                 <button class="lipHelpButton" type="button" onclick="lipShowHelp('audio')" aria-label="音频说明">?</button>
             </div>
+            <!-- 导入入口统一成一个按钮：点开再选导入声音还是 UST 乐谱，文件名跟在按钮旁边 -->
             <div style="display: flex; flex-direction: row; align-items: center; gap: 5px;">
-                <button onclick="lipPickAudio()">选择音频</button>
+                <button onclick="lipShowImportMenu()">导入</button>
                 <p id="text_lipAudioName" style="font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">未选择</p>
                 <input type="file" accept="audio/*" id="input_lipAudio" style="display: none;" />
-            </div>
-            <div style="display: flex; flex-direction: row; align-items: center; gap: 5px; margin-top: 5px;">
-                <button onclick="lipPickUst()">导入 UST<span class="lipBetaTag lipBetaTag--onButton">BETA</span></button>
-                <p id="text_lipUstName" style="font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">未导入</p>
                 <input type="file" accept=".ust,.txt" id="input_lipUst" style="display: none;" />
-                <label style="font-size: 13px; display: flex; align-items: center; gap: 4px;">
-                    <input type="checkbox" id="input_lipUstEnabled" checked onchange="lipToggleUst(this.checked)" />
-                    用乐谱定口型
+            </div>
+            <!-- 用乐谱定口型：换成项目通用的滑动开关，乐谱文件名放在行尾；关掉就退回按响度判断 -->
+            <div class="switchRow">
+                <label class="switchLabel">
+                    <span class="switchBox" id="switchBox_lipUstEnabled">
+                        <input type="checkbox" id="input_lipUstEnabled" onchange="lipToggleUst(this.checked)" />
+                        <span class="switchTrack"></span>
+                    </span>
+                    <p>用乐谱定口型</p>
                 </label>
+                <p id="text_lipUstName" style="font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">未导入</p>
+            </div>
+            <!-- 手动偏移：自动对齐后还能微调，正数表示音频晚；没导入乐谱时由脚本压灰禁用 -->
+            <div style="display: flex; flex-direction: row; align-items: center; gap: 5px; margin-top: 5px;">
+                <p>偏移:</p>
+                <button class="lipHelpButton" type="button" onclick="lipShowHelp('ustOffset')" aria-label="偏移说明">?</button>
+                <input type="number" id="input_lipUstOffset" class="lipValueEdit" style="width: 5.5em;" inputmode="numeric" step="1" value="0" disabled />
+                <p>ms</p>
             </div>
             <p id="text_lipUstStatus" style="margin-top: 3px; font-size: 12px; color: var(--color-primary-dark);">未导入乐谱：现在按响度判断口型</p>
 
