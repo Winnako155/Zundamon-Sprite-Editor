@@ -154,11 +154,13 @@ pick_web_root() {
     return 1
 }
 
+# 结果写进全局 WEB_SRC，不用 $(...) 取返回值：那样函数整个跑在子 shell 里，
+# 它 mktemp 出来的临时目录和 EXIT trap 都留在子 shell，父 shell 看不见也删不掉。
 resolve_source() {
     if [ -n "$SOURCE" ]; then
         [ -e "$SOURCE" ] || die "来源不存在：$SOURCE"
         if [ -d "$SOURCE" ]; then
-            pick_web_root "$SOURCE" || die "$SOURCE 里找不到 index.html"
+            WEB_SRC=$(pick_web_root "$SOURCE") || die "$SOURCE 里找不到 index.html"
             return 0
         fi
         staging=$(mktemp -d "${TMPDIR:-/tmp}/zse-install.XXXXXX")
@@ -172,14 +174,14 @@ resolve_source() {
                 ;;
             *) die "不认识的来源类型：$SOURCE（要目录 / .zip / .tar.gz）" ;;
         esac
-        pick_web_root "$staging" || die "压缩包里找不到 index.html"
+        WEB_SRC=$(pick_web_root "$staging") || die "压缩包里找不到 index.html"
         return 0
     fi
 
     local cand
     for cand in "$SCRIPT_DIR/web" "$SCRIPT_DIR/../web" "$SCRIPT_DIR/../../android(HbuilderX)" "$SCRIPT_DIR/../android(HbuilderX)"; do
         if [ -f "$cand/index.html" ]; then
-            printf '%s\n' "$cand"
+            WEB_SRC="$cand"
             return 0
         fi
     done
@@ -200,8 +202,9 @@ if [ "$TITLE_GIVEN" -eq 0 ] && [ "$APP_ID" != "$APP_ID_DEFAULT" ]; then
     APP_TITLE="$APP_TITLE（$APP_ID）"
 fi
 
-WEB_SRC=$(resolve_source)
-[ -f "$WEB_SRC/index.html" ] || die "网页资源目录里没有 index.html：$WEB_SRC"
+WEB_SRC=""
+resolve_source
+[ -n "$WEB_SRC" ] && [ -f "$WEB_SRC/index.html" ] || die "网页资源目录里没有 index.html：${WEB_SRC:-（没找到）}"
 
 # ---------- 目标目录 ----------
 
@@ -447,5 +450,8 @@ say "运行依赖只有 python3 和一个 Chromium 系浏览器；断网可用�
 if [ "$WITH_LAUNCH" -eq 1 ]; then
     say ""
     step "启动一次…"
+    # exec 会顶掉当前进程，EXIT trap 就不再执行，临时目录得在这里先收掉
+    cleanup_staging
+    staging=""
     exec "$LAUNCHER"
 fi
