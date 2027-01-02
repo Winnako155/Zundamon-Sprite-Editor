@@ -4223,6 +4223,9 @@ function lipSelectExportKind(kind) {
     if (sizeRow) { sizeRow.style.display = isManual ? "none" : ""; }
     var fpsRow = document.getElementById("lipExportFpsRow");
     if (fpsRow) { fpsRow.style.display = isManual ? "none" : ""; }
+    // 编码方式只对 MP4 有意义：GIF 和手动录屏都不走编码器
+    var modeRow = document.getElementById("lipExportModeRow");
+    if (modeRow) { modeRow.style.display = lipExportKind === "mp4" ? "" : "none"; }
     // 手动录屏不生成文件，按钮文案改成“开始录屏”
     var okBtn = document.getElementById("dialogView_export_ok");
     if (okBtn && nowMode === "lip") {
@@ -4592,14 +4595,37 @@ function lipPickVideoMime() {
     return "";
 }
 
+// MP4 编码方式：页面「编码方式」下拉与 CLI --encoder 同义。
+//   auto（默认）：先探测 WebCodecs，能用就离线编码，不能用再退实时录制；
+//   offline：只走离线编码，环境不支持直接报错，不再偷偷退；
+//   record：直接实时录制，不先探测，长音频在低内存机器上更稳。
+function lipGetMp4Mode() {
+    var el = document.getElementById("input_lipMp4Mode");
+    var v = el ? String(el.value || "").toLowerCase() : "";
+    return (v === "offline" || v === "record") ? v : "auto";
+}
+
+// 下拉切换时同步提示：三种方式的说明各写成一个 span，按当前值显隐，
+// 这样多语言走的是静态词表（动态 innerHTML 的字串观察器接不住）
+function lipSelectMp4Mode() {
+    var wrap = document.getElementById("hint_lipExportMode");
+    if (!wrap) { return; }
+    var m = lipGetMp4Mode();
+    var spans = wrap.querySelectorAll("[data-mode-hint]");
+    for (var i = 0; i < spans.length; i++) {
+        spans[i].style.display = spans[i].getAttribute("data-mode-hint") === m ? "" : "none";
+    }
+}
+
 // MP4 导出入口：优先走离线编码（WebCodecs），环境不支持时退回实时录制。
 // 导出面板上的「MP4输出」和 CLI 都走这里，行为保持一致。
-// force：不传 / "auto" 走默认逻辑；"record" 强制实时录制（CLI --encoder record 用）；
+// force：不传 / "auto" 走页面下拉的「编码方式」；"record" 强制实时录制（CLI --encoder record 用）；
 // "offline" 只走离线编码，失败直接报错，不再偷偷退回收录。
 function lipExportMp4(force) {
     if (lipState.exporting) { tip("正在导出中，请稍等"); return; }
     if (!lipState.envelope) { tip("请先选择一段音频"); return; }
-    var want = (force === "record" || force === "offline") ? force : "";
+    // 命令行 force 优先（CLI --encoder），页面上没传 force 时读「编码方式」下拉
+    var want = (force === "record" || force === "offline") ? force : lipGetMp4Mode();
     if (!lipState.staticReady || !lipRegionsReady()) {
         // 图层 / 区间快照图片还没加载完，稍等一下再开始，避免导出缺图层
         lipShowExportProgress("准备图层中");

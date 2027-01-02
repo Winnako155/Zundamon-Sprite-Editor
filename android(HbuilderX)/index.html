@@ -485,6 +485,17 @@
                     <input type="color" id="input_lipMp4Bg" value="#0000FF" />
                     <p class="lipExportHint" id="text_lipExportBgHint">仅 MP4 使用</p>
                 </div>
+                <!-- MP4 编码方式：自动（离线优先）/ 离线编码 / 实时录制。
+                     实时录制不先探测 WebCodecs，直接开录，长音频在低内存机器上更稳 -->
+                <div class="lipExportRow" id="lipExportModeRow">
+                    <p>编码方式:</p>
+                    <select id="input_lipMp4Mode" onchange="lipSelectMp4Mode()">
+                        <option value="auto" selected>自动（离线优先）</option>
+                        <option value="offline">离线编码</option>
+                        <option value="record">实时录制</option>
+                    </select>
+                    <p class="lipExportHint" id="hint_lipExportMode"><span data-mode-hint="auto">先探测编码能力</span><span data-mode-hint="offline" style="display:none">只走离线编码，失败直接报错</span><span data-mode-hint="record" style="display:none">实时录制：耗时≈音频时长，但不吃内存</span></p>
+                </div>
                 <!-- 帧数：GIF 与 MP4 共用，1~120，输入非法时回到上次的有效值（GIF 内部仍按 60 上限） -->
                 <div class="lipExportRow" id="lipExportFpsRow">
                     <p>帧数:</p>
