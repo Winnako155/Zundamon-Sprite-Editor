@@ -1305,7 +1305,8 @@
     transform: scale(0.95);
 }
 /* 导出打包：透明底描边，与卸载按钮同档，避免和主操作「设置」抢视觉 */
-.localSpriteRow_pack{
+.localSpriteRow_pack,
+.localSpriteRow_psd{
     flex-shrink: 0;
     padding: 8px 14px;
     border: 1px solid var(--color-primary-dark);
@@ -1318,12 +1319,14 @@
     transition: all 0.1s ease;
 }
 @media (hover: hover){
-    .localSpriteRow_pack:hover{
+    .localSpriteRow_pack:hover,
+    .localSpriteRow_psd:hover{
         background-color: var(--color-primary-dark);
         color: #ffffff;
     }
 }
-.localSpriteRow_pack:active{
+.localSpriteRow_pack:active,
+.localSpriteRow_psd:active{
     transform: scale(0.95);
 }
 .localSpriteView_buttons{
@@ -1405,6 +1408,7 @@
     }
     .localSpriteRow_settings,
     .localSpriteRow_pack,
+    .localSpriteRow_psd,
     .localSpriteRow_uninstall{
         flex: 1;
     }

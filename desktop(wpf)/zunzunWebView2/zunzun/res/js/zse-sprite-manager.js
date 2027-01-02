@@ -109,6 +109,15 @@
             pack.onclick = opts.onExport;
             actions.appendChild(pack);
         }
+        // 留存了原始 PSD 的立绘可以单独把 PSD 工程文件取出来
+        if (typeof opts.onExportPsd === "function") {
+            var psdBtn = document.createElement("button");
+            psdBtn.type = "button";
+            psdBtn.className = "localSpriteRow_psd";
+            psdBtn.textContent = "导出 PSD";
+            psdBtn.onclick = opts.onExportPsd;
+            actions.appendChild(psdBtn);
+        }
         // 内置立绘不能删除：只有传了 onUninstall 的本地立绘才画卸载按钮
         if (typeof opts.onUninstall === "function") {
             var uninstall = document.createElement("button");
@@ -203,6 +212,9 @@
                             })(config),
                             onExport: isCustom ? (function (m) {
                                 return function () { exportSpritePack(m); };
+                            })(model) : null,
+                            onExportPsd: (isCustom && model.psd && model.psd.base64) ? (function (m) {
+                                return function () { exportSpritePsd(m); };
                             })(model) : null
                         }));
                     })(l);
@@ -293,6 +305,19 @@
             tip("已导出打包文件");
         } catch (e) {
             showDialog("导出失败", (e && e.message) || "打包时出错，请重试。");
+        }
+    }
+
+    function exportSpritePsd(model) {
+        if (!window.zseSpritePack || typeof window.zseSpritePack.downloadPsd !== "function") {
+            showDialog("提示", "立绘打包模块没有加载，请检查 res/js/zse-sprite-pack.js 是否存在的说~");
+            return;
+        }
+        try {
+            window.zseSpritePack.downloadPsd(model);
+            tip("已导出原始 PSD 文件");
+        } catch (e) {
+            showDialog("导出失败", (e && e.message) || "导出 PSD 时出错，请重试。");
         }
     }
 

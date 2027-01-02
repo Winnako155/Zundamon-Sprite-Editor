@@ -83,3 +83,26 @@ test("拒绝：版本无法识别 / 版本过新", () => {
   assert.throws(() => pack.validate({ ...base, version: 0 }), /版本无法识别/);
   assert.throws(() => pack.validate({ ...base, version: 999 }), /版本过新/);
 });
+
+test("打包：留存的原始 PSD 源随包内嵌并在校验后还原", () => {
+  const pack = loadPack();
+  const record = makeRecord();
+  record.psd = { fileName: "角色.psd", mime: "image/vnd.adobe.photoshop", bytes: 1234, base64: "QUJDREVGRw==" };
+  const data = pack.build(record);
+  assert.equal(data.sprite.psd.base64, "QUJDREVGRw==");
+  assert.equal(data.sprite.psd.fileName, "角色.psd");
+  assert.equal(data.sprite.psd.bytes, 1234);
+
+  const rec = pack.validate(data).record;
+  assert.equal(rec.psd.base64, "QUJDREVGRw==");
+  assert.equal(rec.psd.bytes, 1234);
+  assert.equal(rec.psd.mime, "image/vnd.adobe.photoshop");
+});
+
+test("兼容：旧包不带 psd 字段时还原为 null", () => {
+  const pack = loadPack();
+  const data = pack.build(makeRecord());
+  assert.equal(data.sprite.psd, undefined);
+  const rec = pack.validate(data).record;
+  assert.equal(rec.psd, null);
+});

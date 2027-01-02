@@ -129,6 +129,21 @@
         return img;
     }
 
+    // 把 PSD 原始 ArrayBuffer 转成纯 base64（分块拼接，避免大文件一次性 btoa 爆栈）
+    function arrayBufferToBase64(buffer) {
+        if (!buffer || !buffer.byteLength) { return ""; }
+        var bytes = new Uint8Array(buffer);
+        var CHUNK = 0x8000;
+        var parts = [];
+        for (var i = 0; i < bytes.length; i += CHUNK) {
+            var slice = bytes.subarray(i, i + CHUNK);
+            var bin = "";
+            for (var j = 0; j < slice.length; j++) { bin += String.fromCharCode(slice[j]); }
+            parts.push(btoa(bin));
+        }
+        return parts.join("");
+    }
+
     // PSD 文字图层没有栅格像素时，用浏览器画布兜底渲染文字；
     // ctx.font 里指定中日文兜底字体，避免日文显示成方块或空白
     function renderPsdTextLayerCanvas(node) {
@@ -749,9 +764,14 @@
         });
         var reader = new FileReader();
         reader.onload = function () {
+            var buffer = reader.result;
             var psd = null;
+            var psdBase64 = "";
+            var psdBytes = buffer && buffer.byteLength ? buffer.byteLength : 0;
+            // 先把原始 PSD 二进制转 base64 留存，避免解析后再取不到源文件
+            try { psdBase64 = arrayBufferToBase64(buffer); } catch (e) { psdBase64 = ""; }
             try {
-                psd = agPsd.readPsd(reader.result, { skipCompositeImageData: true, skipThumbnail: true });
+                psd = agPsd.readPsd(buffer, { skipCompositeImageData: true, skipThumbnail: true });
             } catch (e) {
                 hideLoading();
                 showDialog("导入失败", "PSD 解析失败：" + (e && e.message ? e.message : "未知错误"));
@@ -767,6 +787,15 @@
             hideLoading();
             var name = String(file.name || "自定义立绘").replace(/\.[^.]+$/, "") || "自定义立绘";
             var key = "custom_" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
+            var psdSource = null;
+            if (psdBase64 && psdBytes) {
+                psdSource = {
+                    fileName: String(file.name || "source.psd"),
+                    mime: String(file.type || "image/vnd.adobe.photoshop"),
+                    bytes: psdBytes,
+                    base64: psdBase64
+                };
+            }
             var record = {
                 actorKey: key,
                 name: name,
@@ -775,7 +804,8 @@
                 canvasWidth: psd.width || 1000,
                 canvasHeight: psd.height || 1000,
                 layers: parsed.layers,
-                config: parsed.config
+                config: parsed.config,
+                psd: psdSource
             };
             // 导入后交给独立的「立绘调整」页面确认结构，点应用才真正登记成自定义立绘的说~
             if (window.zseSpriteAdjust && typeof window.zseSpriteAdjust.openCustomDraft === "function") {
