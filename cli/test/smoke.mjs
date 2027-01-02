@@ -150,10 +150,21 @@ async function main() {
     const recMode = await engine.mp4EncoderMode("record");
     assert.equal(recMode.mode, "record", "选「实时录制」后 lipGetMp4Mode() 没对应上");
     assert.equal(recMode.hint.length, 1, `提示应只显示一条，实际 ${recMode.hint.length} 条`);
+    // 探测桩固定按「不可用」resolve，三条分发路径都要真的走到各自分支
     const autoDispatch = await engine.probeMp4Dispatch("auto");
+    assert.equal(autoDispatch.error, null, `auto 模式分发返回了错误：${autoDispatch.error}`);
     assert.equal(autoDispatch.probed, true, "auto 模式应该先探测编码能力");
-    assert.equal(autoDispatch.recorded, false, "auto 模式在探测阶段就把录制跑起来了");
+    assert.equal(autoDispatch.recorded, true, "auto 模式探测失败后应回退实时录制");
+    const offlineDispatch = await engine.probeMp4Dispatch("offline");
+    assert.equal(offlineDispatch.error, null, `offline 模式分发返回了错误：${offlineDispatch.error}`);
+    assert.equal(offlineDispatch.probed, true, "offline 模式应该先探测编码能力");
+    assert.equal(offlineDispatch.recorded, false, "offline 模式探测失败不应该偷偷退回收录");
+    assert.ok(
+      /离线编码不可用/.test(offlineDispatch.status) && /stub/.test(offlineDispatch.status),
+      `offline 模式探测失败应报错，实际状态：${JSON.stringify(offlineDispatch.status)}`
+    );
     const recDispatch = await engine.probeMp4Dispatch("record");
+    assert.equal(recDispatch.error, null, `record 模式分发返回了错误：${recDispatch.error}`);
     assert.equal(recDispatch.recorded, true, "record 模式没有直接走实时录制");
     assert.equal(recDispatch.probed, false, "record 模式仍然先探测了 WebCodecs");
     await engine.mp4EncoderMode("auto"); // 复位，别影响后面的用例

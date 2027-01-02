@@ -430,32 +430,96 @@ export class Engine {
   /**
    * 模拟一次 MP4 分发，回报实际走到哪条路：探测（离线编码）还是实时录制。
    * 两条路都打桩，不产生真正的编码开销，用来证明「实时录制」不先探测 WebCodecs。
+   * 主干里的 lipMp4Probe 是异步的（返回 Promise），桩也按失败结果 resolve，
+   * 这样 auto / offline 都会真的走进探测失败分支，而不是被同步抛错带偏。
    */
   async probeMp4Dispatch(mode) {
-    return this.page.evaluate((m) => {
+    return this.page.evaluate(async (m) => {
       const sel = document.getElementById("input_lipMp4Mode");
       if (!sel || typeof window.lipExportMp4 !== "function") { return { exists: false }; }
-      const backup = { probe: window.lipMp4Probe, rec: window.lipExportMp4ByRecording };
+      const backup = {
+        probe: window.lipMp4Probe,
+        rec: window.lipExportMp4ByRecording,
+        mode: sel.value,
+        envelope: window.lipState.envelope,
+        staticReady: window.lipState.staticReady,
+        exporting: window.lipState.exporting,
+      };
+      // 进度面板 / 状态文字 / 进度条现场快照，避免用例之间互相污染
+      const box = document.getElementById("lipExportProgress");
+      const statusEl = document.getElementById("text_lipExportStatus");
+      const stageEl = document.getElementById("text_lipExportStage");
+      const bars = ["lipExportProgressCurBar", "lipExportProgressAllBar"].map((id) => {
+        const el = document.getElementById(id);
+        const track = el ? el.parentNode : null;
+        return el ? { id, width: el.style.width, now: track ? track.getAttribute("aria-valuenow") : null } : null;
+      }).filter(Boolean);
+      const pcts = ["text_lipExportCurPct", "text_lipExportAllPct"].map((id) => {
+        const el = document.getElementById(id);
+        return el ? { id, text: el.textContent } : null;
+      }).filter(Boolean);
+      const panel = {
+        open: box ? box.classList.contains("lipExportProgressOpen") : false,
+        ariaHidden: box ? box.getAttribute("aria-hidden") : null,
+        status: statusEl ? statusEl.innerHTML : null,
+        stage: stageEl ? stageEl.textContent : null,
+      };
+
       const flags = { probed: false, recorded: false };
-      window.lipMp4Probe = () => { flags.probed = true; throw new Error("probe should not run"); };
+      window.lipMp4Probe = () => {
+        flags.probed = true;
+        return Promise.resolve({ video: false, audio: false, reason: "stub" });
+      };
       window.lipExportMp4ByRecording = () => { flags.recorded = true; };
-      const prevMode = sel.value;
-      const prevEnvelope = window.lipState.envelope;
       sel.value = m;
       window.lipState.exporting = false;
       window.lipState.staticReady = true;
       if (!window.lipState.envelope) window.lipState.envelope = { duration: 1 };
       try {
         window.lipExportMp4();
+        // 探测走 then 回调，等微任务跑完再看分发结果
+        await new Promise((r) => setTimeout(r, 0));
+        const statusNow = document.getElementById("text_lipExportStatus");
+        flags.status = statusNow ? statusNow.textContent || "" : "";
+        flags.panelOpen = box ? box.classList.contains("lipExportProgressOpen") : false;
+        flags.exporting = !!window.lipState.exporting;
       } catch (e) {
         flags.error = String((e && e.message) || e);
       } finally {
         window.lipMp4Probe = backup.probe;
         window.lipExportMp4ByRecording = backup.rec;
-        window.lipState.envelope = prevEnvelope;
-        sel.value = prevMode;
+        window.lipState.envelope = backup.envelope;
+        window.lipState.staticReady = backup.staticReady;
+        window.lipState.exporting = backup.exporting;
+        sel.value = backup.mode;
+        if (typeof window.lipHideExportProgress === "function") window.lipHideExportProgress();
+        if (box) {
+          box.classList.toggle("lipExportProgressOpen", panel.open);
+          if (panel.ariaHidden !== null) box.setAttribute("aria-hidden", panel.ariaHidden);
+        }
+        if (statusEl && panel.status !== null) statusEl.innerHTML = panel.status;
+        if (stageEl && panel.stage !== null) stageEl.textContent = panel.stage;
+        for (const b of bars) {
+          const el = document.getElementById(b.id);
+          if (!el) continue;
+          el.style.width = b.width;
+          if (el.parentNode && b.now !== null) el.parentNode.setAttribute("aria-valuenow", b.now);
+        }
+        for (const p of pcts) {
+          const el = document.getElementById(p.id);
+          if (el) el.textContent = p.text;
+        }
       }
-      return { exists: true, mode: m, probed: flags.probed, recorded: flags.recorded, error: flags.error || null };
+      return {
+        exists: true,
+        mode: m,
+        probed: flags.probed,
+        recorded: flags.recorded,
+        status: flags.status || "",
+        panelOpen: !!flags.panelOpen,
+        exporting: !!flags.exporting,
+        error: flags.error || null,
+      };
     }, mode);
   }
 
