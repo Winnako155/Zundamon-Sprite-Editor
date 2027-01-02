@@ -102,6 +102,7 @@ for (const c of CASES) {
       zIndex: cs.zIndex,
       maskZIndex: getComputedStyle(mask).zIndex,
       animation: box.style.animation,
+      animationName: cs.animationName,
       title: head ? head.textContent.trim() : "",
       bg: cs.backgroundColor,
     };
@@ -113,7 +114,12 @@ for (const c of CASES) {
     panel.help === "?" ? ok("说明收进问号按钮") : bad("问号按钮缺失");
     !panel.hasInline ? ok("面板无内联样式（走 dialog.css + 主题变量）") : bad("面板仍有内联样式");
     panel.zIndex === "10006" && panel.maskZIndex === "10005" ? ok("层级 10005 / 10006（压在设置页之上、说明弹窗之下）") : bad("层级异常：" + panel.zIndex + " / " + panel.maskZIndex);
-    panel.animation.indexOf("showDialog") === 0 ? ok("入场动效走通用 showDialog") : bad("入场动效不对：" + panel.animation);
+    // Chrome 序列化 animation 简写时会把动画名挪到末尾（0.3s ease 0s 1 normal forwards running showDialog），
+    // 所以不能只认开头，内联简写和计算后的 animationName 任一带 showDialog 就算对的说~
+    const usesShowDialog = (v) => /\bshowDialog\b/.test(v || "");
+    usesShowDialog(panel.animation) || usesShowDialog(panel.animationName)
+      ? ok("入场动效走通用 showDialog")
+      : bad("入场动效不对：" + panel.animation + " / " + panel.animationName);
     panel.title.indexOf(c.beta) >= 0 ? ok("标题带测试版标注：" + panel.title) : bad("标题缺少测试版标注：" + panel.title);
   }
   await page.evaluate(() => { window.lipHideLanguagePicker(); });
