@@ -100,6 +100,15 @@
             };
         })(opts.actorKey);
         actions.appendChild(settings);
+        // 本地自定义立绘可以导出成 .zsepsd 打包文件，方便在别的机器上直接导入
+        if (typeof opts.onExport === "function") {
+            var pack = document.createElement("button");
+            pack.type = "button";
+            pack.className = "localSpriteRow_pack";
+            pack.textContent = "导出打包";
+            pack.onclick = opts.onExport;
+            actions.appendChild(pack);
+        }
         // 内置立绘不能删除：只有传了 onUninstall 的本地立绘才画卸载按钮
         if (typeof opts.onUninstall === "function") {
             var uninstall = document.createElement("button");
@@ -191,7 +200,10 @@
                             meta: metaText,
                             onUninstall: (function (cfg) {
                                 return function () { uninstallExternalSprite(cfg); };
-                            })(config)
+                            })(config),
+                            onExport: isCustom ? (function (m) {
+                                return function () { exportSpritePack(m); };
+                            })(model) : null
                         }));
                     })(l);
                 }
@@ -270,10 +282,197 @@
             });
     }
 
+    // 导出本地自定义立绘：把图层图和软件私有配置打成 .zsepsd 单文件下载
+    function exportSpritePack(model) {
+        if (!window.zseSpritePack || typeof window.zseSpritePack.download !== "function") {
+            showDialog("提示", "立绘打包模块没有加载，请检查 res/js/zse-sprite-pack.js 是否存在的说~");
+            return;
+        }
+        try {
+            window.zseSpritePack.download(model);
+            tip("已导出打包文件");
+        } catch (e) {
+            showDialog("导出失败", (e && e.message) || "打包时出错，请重试。");
+        }
+    }
+
+    // 导入 .zsepsd 打包文件：弹出文件选择框，读取与登记由 zse-sprite-pack.js 绑定处理
+    function zseOpenSpritePackPicker() {
+        var input = document.getElementById("input_customSpritePack");
+        if (!input) { return; }
+        input.value = "";
+        input.click();
+    }
+
+    // ---------------- 远程立绘（双源拉取清单与打包） ----------------
+
+    // 远程面板收起定时器，保证收起动画播完再隐藏
+    var remoteSpriteViewHideTimer = 0;
+    // 远程清单读取代号：异步拉取期间又关闭 / 重开时，旧结果不再画上去
+    var remoteRenderGen = 0;
+    // 最近一次成功拉到清单的源，下载包文件时优先走它
+    var remoteSourceId = "";
+    var remoteEntries = [];
+
+    function openRemoteSpriteView() {
+        var bg = document.getElementById("remoteSpriteView_backGround");
+        var view = document.getElementById("remoteSpriteView");
+        if (!bg || !view) { return; }
+        if (remoteSpriteViewHideTimer) { clearTimeout(remoteSpriteViewHideTimer); remoteSpriteViewHideTimer = 0; }
+        bg.style.display = "block";
+        view.style.display = "flex";
+        bg.style.animation = "none";
+        view.style.animation = "none";
+        void view.offsetWidth;
+        bg.style.animation = "showDialog_BackGround 0.3s forwards ease";
+        view.style.animation = "showDialog 0.3s forwards ease";
+        loadRemoteManifest();
+    }
+
+    function hideRemoteSpriteView() {
+        var bg = document.getElementById("remoteSpriteView_backGround");
+        var view = document.getElementById("remoteSpriteView");
+        if (!bg || !view) { return; }
+        if (view.style.display === "none" || remoteSpriteViewHideTimer) { return; }
+        bg.style.animation = "hideDialog_BackGround 0.3s forwards ease";
+        view.style.animation = "hideDialog 0.3s forwards ease";
+        remoteSpriteViewHideTimer = setTimeout(function () {
+            remoteSpriteViewHideTimer = 0;
+            bg.style.display = "none";
+            view.style.display = "none";
+        }, 300);
+    }
+
+    function showRemoteSpriteHelp() {
+        showDialog("远程立绘",
+            "这里列出远程素材仓里提供的可导入立绘打包，点「导入」即可下载并加入本机。\n"
+            + "立绘素材版权归各画师所有，使用与再配布请遵守画师的官方规章；远程源 Gitee 优先，拉不通时会自动回退 GitHub。");
+    }
+
+    // 拉远程清单：双源由 zse-sprite-remote 内部回退，这里只负责出结果或报错
+    function loadRemoteManifest() {
+        var list = document.getElementById("remoteSpriteView_list");
+        var hint = document.getElementById("remoteSpriteView_hint");
+        if (!list || !hint) { return; }
+        var myGen = ++remoteRenderGen;
+        list.innerHTML = "";
+        hint.style.display = "block";
+        hint.textContent = "正在获取远程立绘清单...";
+
+        if (!window.zseSpriteRemote || typeof window.zseSpriteRemote.getManifest !== "function") {
+            hint.textContent = "远程立绘模块没有加载";
+            return;
+        }
+        window.zseSpriteRemote.getManifest().then(function (result) {
+            if (myGen !== remoteRenderGen) { return; }
+            remoteEntries = result.sprites || [];
+            remoteSourceId = result.source ? result.source.id : "";
+            renderRemoteList(myGen);
+        }).catch(function (e) {
+            if (myGen !== remoteRenderGen) { return; }
+            hint.style.display = "block";
+            hint.textContent = "获取远程清单失败";
+            if (typeof showDialog === "function") {
+                showDialog("获取远程清单失败", (e && e.message) || "远程立绘清单无法获取，请检查网络后重试。");
+            }
+        });
+    }
+
+    function renderRemoteList(myGen) {
+        var list = document.getElementById("remoteSpriteView_list");
+        var hint = document.getElementById("remoteSpriteView_hint");
+        if (!list || !hint) { return; }
+        list.innerHTML = "";
+        if (!remoteEntries.length) {
+            hint.style.display = "block";
+            hint.textContent = "远程立绘列表为空";
+            return;
+        }
+        hint.style.display = "none";
+        hint.textContent = "";
+        for (var i = 0; i < remoteEntries.length; i++) {
+            (function (entry) {
+                var row = document.createElement("div");
+                row.className = "localSpriteRow";
+                var main = document.createElement("div");
+                main.className = "localSpriteRow_main";
+                var info = document.createElement("div");
+                info.className = "localSpriteRow_info";
+                var name = document.createElement("p");
+                name.className = "localSpriteRow_name";
+                name.textContent = entry.name || "自定义立绘";
+                var metaBits = [];
+                if (entry.character) { metaBits.push(entry.character); }
+                if (entry.painter) { metaBits.push("画师：" + entry.painter); }
+                if (metaBits.length) {
+                    var meta = document.createElement("p");
+                    meta.className = "localSpriteRow_meta";
+                    meta.textContent = metaBits.join(" · ");
+                    info.appendChild(meta);
+                }
+                if (entry.note) {
+                    var note = document.createElement("p");
+                    note.className = "localSpriteRow_meta";
+                    note.textContent = entry.note;
+                    info.appendChild(note);
+                }
+                info.appendChild(name);
+                main.appendChild(info);
+                row.appendChild(main);
+
+                var actions = document.createElement("div");
+                actions.className = "localSpriteRow_actions";
+                var importBtn = document.createElement("button");
+                importBtn.type = "button";
+                importBtn.className = "localSpriteRow_settings";
+                importBtn.textContent = "导入";
+                importBtn.onclick = function () { importRemoteSprite(entry, importBtn); };
+                actions.appendChild(importBtn);
+                row.appendChild(actions);
+                list.appendChild(row);
+            })(remoteEntries[i]);
+        }
+    }
+
+    // 从远程下载打包文件并登记到本机：拉包走双源，校验与登记复用打包模块既有通道
+    function importRemoteSprite(entry, button) {
+        var remote = window.zseSpriteRemote;
+        var pack = window.zseSpritePack;
+        if (!remote || !pack || typeof pack.validate !== "function" || typeof pack.importRecord !== "function") {
+            showDialog("提示", "立绘打包模块没有加载，请检查 res/js/zse-sprite-pack.js 是否存在的说~");
+            return;
+        }
+        if (button) {
+            button.disabled = true;
+            button.textContent = "正在下载...";
+        }
+        var restore = function () {
+            if (button) {
+                button.disabled = false;
+                button.textContent = "导入";
+            }
+        };
+        remote.fetchPack(entry, remoteSourceId).then(function (result) {
+            var record = pack.validate(result.pack).record;
+            return Promise.resolve(pack.importRecord(record));
+        }).then(function () {
+            restore();
+            if (typeof tip === "function") { tip("打包立绘已导入"); }
+            renderLocalSpriteList();
+        }).catch(function (e) {
+            restore();
+            showDialog("导入失败", (e && e.message) || "打包文件无法识别，请重试。");
+        });
+    }
+
     // 暴露给 HTML 里的 onclick 和旧引用使用
     window.openLocalSpriteView = openLocalSpriteView;
     window.hideLocalSpriteView = hideLocalSpriteView;
     window.showLocalSpriteHelp = showLocalSpriteHelp;
     window.renderLocalSpriteList = renderLocalSpriteList;
     window.uninstallExternalSprite = uninstallExternalSprite;
+    window.zseOpenSpritePackPicker = zseOpenSpritePackPicker;
+    window.zseOpenSpriteRemoteView = openRemoteSpriteView;
+    window.hideRemoteSpriteView = hideRemoteSpriteView;
+    window.showRemoteSpriteHelp = showRemoteSpriteHelp;
 })();

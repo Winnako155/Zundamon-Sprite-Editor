@@ -1405,6 +1405,31 @@
 .localSpriteRow_settings:active{
     transform: scale(0.95);
 }
+/* 导出打包：透明底描边，与卸载按钮同档，避免和主操作「设置」抢视觉 */
+.localSpriteRow_pack,
+.localSpriteRow_psd{
+    flex-shrink: 0;
+    padding: 8px 14px;
+    border: 1px solid var(--color-primary-dark);
+    border-radius: 5px;
+    background-color: transparent;
+    color: var(--color-primary-dark);
+    font-family: inherit;
+    font-size: 14px;
+    cursor: pointer;
+    transition: all 0.1s ease;
+}
+@media (hover: hover){
+    .localSpriteRow_pack:hover,
+    .localSpriteRow_psd:hover{
+        background-color: var(--color-primary-dark);
+        color: #ffffff;
+    }
+}
+.localSpriteRow_pack:active,
+.localSpriteRow_psd:active{
+    transform: scale(0.95);
+}
 .localSpriteView_buttons{
     display: flex;
     justify-content: center;
@@ -1425,6 +1450,52 @@
 #button_localSpriteClose:active{
     transform: scale(0.95);
 }
+/* 远程立绘弹窗：遮罩与面板沿用立绘管理面板的排布，层级抬高一层，盖在管理面板之上；
+   列表行复用 .localSpriteRow / .localSpriteRow_* 这一套类，不重复写样式 */
+#remoteSpriteView_backGround{
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.5);
+    z-index: 10005;
+    display: none;
+}
+#remoteSpriteView{
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 90%;
+    max-width: 520px;
+    max-height: 80%;
+    box-sizing: border-box;
+    padding: 20px;
+    border-radius: 10px;
+    background-color: var(--ui-surface);
+    z-index: 10006;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+}
+#remoteSpriteView h2{
+    margin: 0;
+    color: var(--color-primary-dark);
+}
+#remoteSpriteView_hint{
+    width: 100%;
+    margin: 0 0 10px 0;
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--ui-text-dim);
+    text-align: center;
+}
+#remoteSpriteView_list{
+    width: 100%;
+    max-height: 46vh;
+    overflow: auto;
+}
 @media screen and (max-width: 600px) {
     #localSpriteView{
         padding: 16px;
@@ -1437,6 +1508,8 @@
         width: 100%;
     }
     .localSpriteRow_settings,
+    .localSpriteRow_pack,
+    .localSpriteRow_psd,
     .localSpriteRow_uninstall{
         flex: 1;
     }
@@ -1959,7 +2032,8 @@ button.settingsRow:active{
 #dialogView_region,
 #dialogView_lang,
 #externalSpriteView,
-#localSpriteView{
+#localSpriteView,
+#remoteSpriteView{
     -webkit-user-select: text;
     user-select: text;
 }
@@ -1984,7 +2058,10 @@ button.settingsRow:active{
 #externalSpriteView a,
 #localSpriteView h2,
 #localSpriteView p,
-#localSpriteView span{
+#localSpriteView span,
+#remoteSpriteView h2,
+#remoteSpriteView p,
+#remoteSpriteView span{
     -webkit-user-select: text;
     user-select: text;
 }
@@ -2008,10 +2085,12 @@ button.settingsRow:active{
 #dialogView_lang button,
 #externalSpriteView button,
 #localSpriteView button,
+#remoteSpriteView button,
 #dialogView_export .lipExportProgressGif,
 #dialogView_update img,
 #externalSpriteView img,
-#localSpriteView img{
+#localSpriteView img,
+#remoteSpriteView img{
     -webkit-user-select: none;
     user-select: none;
 }
