@@ -4,7 +4,7 @@ Linux 上没有 WebView2，`desktop(wpf)` 那套原生端编译不出来，所�
 
 仓库里只放脚本，**二进制与素材不进仓库**：图标直接复用仓库里已有的 `assets/app-icon.png`，发版时 `build-tarball.sh` 把「官方发行包里的网页」和「这里的脚本」拼成 `zundamon-sprite-editor-<版本>-linux-x64.tar.gz`（发行包里会带一份图标，安装时优先用包内那份）。
 
-目录上和 #5 的 Windows 安装包并列：`installer/windows`（Inno Setup，`build-installer.ps1` + `zunzun.iss`）、`installer/linux`（本目录）。两边都是「脚本进仓库、发行包由 CI 拼」，只是 Linux 这边不需要编译器，脚本本身就是发行物的一部分。
+目录上和 Windows 安装包并列：Windows 那套在 `installer/` 根下（`build-installer.ps1` + `zunzun.iss`，Inno Setup），Linux 在本目录 `installer/linux`。两边都是「脚本进仓库、发行包由 CI 拼」，只是 Linux 这边不需要编译器，脚本本身就是发行物的一部分。
 
 ## 装完是什么样
 
