@@ -94,9 +94,14 @@ function showChoiceDialog(title, content, choices, onCancel) {
 
 //确认对话框：点“确定”执行回调，点“取消”只关闭
 //用于切换立绘这类会丢失已有数据（片段）的操作
+//第四个参数 onCancel：点取消/背景关掉时才会执行（自动保存的恢复提示靠它记住「别再问了」）
 var confirmViewCallback = null;
-function showConfirmView(title, content, onOk) {
+var confirmViewCancelCallback = null;
+var confirmViewSettled = false;   // true = 这次弹窗已经按「确定」收尾，别再触发取消回调
+function showConfirmView(title, content, onOk, onCancel) {
     confirmViewCallback = onOk || null;
+    confirmViewCancelCallback = (typeof onCancel === "function") ? onCancel : null;
+    confirmViewSettled = false;
     document.getElementById("dialogView_confirm_title").innerHTML = title;
     document.getElementById("dialogView_confirm_content").innerHTML = content.replace(/\n/g, "<br>");
     var box = document.getElementById("dialogView_confirm");
@@ -107,7 +112,10 @@ function showConfirmView(title, content, onOk) {
     bg.style.animation = "showDialog_BackGround 0.3s forwards ease";
 }
 function hideConfirmView() {
+    var cancelCb = confirmViewSettled ? null : confirmViewCancelCallback;
     confirmViewCallback = null;
+    confirmViewCancelCallback = null;
+    confirmViewSettled = true;
     var box = document.getElementById("dialogView_confirm");
     var bg = document.getElementById("dialogView_confirm_backGround");
     box.style.animation = "hideDialog 0.3s forwards ease";
@@ -116,10 +124,12 @@ function hideConfirmView() {
         box.style.display = "none";
         bg.style.display = "none";
     }, 300);
+    if (cancelCb) { cancelCb(); }
 }
 function confirmViewOk() {
     var cb = confirmViewCallback;
     confirmViewCallback = null; //先清掉，避免重复触发
+    confirmViewSettled = true;
     hideConfirmView();
     if (cb) { cb(); }
 }

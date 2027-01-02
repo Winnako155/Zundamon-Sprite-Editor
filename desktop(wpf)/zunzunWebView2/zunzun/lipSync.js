@@ -2890,6 +2890,9 @@ function lipLoadFile(file) {
             lipDrawPreviewNow(true);
             lipUpdateProgress(0);
             lipResetRegions(true); // 新音频：区间重置成一个铺满轨道的默认区间
+            // 默认区间铺好之后再发信号：项目文件（zseProj.js）要靠它把项目里的区间确定性地补上，
+            // 光等 envelope 会早一步，套上去的区间又被这里的 lipResetRegions 冲掉
+            document.dispatchEvent(new CustomEvent("zse:lip-audio-ready"));
             lipSetStatus("分析完成：" + buffer.duration.toFixed(1) + " 秒，可以播放预览了的说~");
             hideLoading();
             tip("音频分析完成");

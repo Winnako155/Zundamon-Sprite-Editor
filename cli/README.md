@@ -126,6 +126,29 @@ zse render -c ankomon --set "眼睛=闭眼" --print-preset -o x.png
 
 ---
 
+## 项目文件 `.zseproj`
+
+编辑器里「设置 → 项目文件 → 保存项目」存下来的 `.zseproj`，CLI 可以直接读：立绘、图层勾选、口型参数（灵敏度 / 平滑 / 浮动 / 眨眼）、区间样式、导出尺寸与帧率，全部按文件里的来，命令行出的画面和存盘时界面里看到的一致。
+
+```bash
+# 只给项目文件就够，立绘 id 从文件里读
+zse anim --project 小剧场.zseproj --audio 台词.wav -o 说话.gif
+
+# 静态图也一样，适合用来给项目生成一张缩略图 / 封面
+zse render --project 小剧场.zseproj -o 封面.png
+```
+
+几条约定：
+
+- 项目里记的是**设置**，音频默认只记文件名、大小、时长，不带字节。要连音频一起带走，请在界面里勾「连音频一起打包」；CLI 读到的带音频项目会忽略内嵌音频，仍按 `--audio` 走。
+- 导出尺寸、帧率、背景色、导出类型（GIF / MP4，项目里记的是「手动录屏」就按实时录制走）和编码方式都按项目来；想让某几项用命令行覆盖（例如这次换个尺寸），照常给参数即可——次序是**命令行 > 项目 > CLI 默认值**。`zse anim --project a.zseproj` 不给 `--width / --fps` 时，输出的就是项目里存的那一档。
+- `--char` 与项目里的立绘不一致会直接报错；项目里的立绘不在本机时也会拒绝（不会把它的勾选套到当前立绘上装成功）。
+- `--project` 与 `--preset` / `--set` 混用时以项目为准，会提示一句。
+- 文件格式是 UTF-8 JSON，`format` 为 `zundamon-sprite-editor-project`、`version` 目前是 `1`；版本比 CLI 新会提示升级，格式不对会直接拒绝。
+- 批量任务文件里 `project` 可以写路径，也可以内联整份对象。
+
+---
+
 ## 命令参考
 
 | 命令 | 作用 |
@@ -134,10 +157,10 @@ zse render -c ankomon --set "眼睛=闭眼" --print-preset -o x.png
 | `zse parts <id>` | 列出分组/素材、当前预设码、画布尺寸 |
 | `zse info` | 读取立绘元信息：模式、勾选数、缺失素材、是否会全透明 |
 | `zse preset` | 只输出等效预设码，或 `--decode` 纯解析预设码 |
-| `zse render` | 渲染单张 |
+| `zse render` | 渲染单张（可读 `.zseproj`） |
 | `zse batch <file>` | 按任务文件批量出图（render / anim / bqb） |
 | `zse sheet` | 遍历某个分组，拼成网格图 |
-| `zse anim` | 用音频驱动口型，合成 GIF / MP4 / WebM，或导出 PNG 序列帧 |
+| `zse anim` | 用音频驱动口型，合成 GIF / MP4 / WebM，或导出 PNG 序列帧（可读 `.zseproj`） |
 | `zse bqb` | 表情包合成：人物层 + 图片图层 + 字幕，输出 PNG |
 | `zse doctor` | 体检依赖、浏览器、仓库结构、端口；`--json` 并按严重程度给退出码 |
 | `zse serve` | 只起本地服务器，用浏览器手动打开编辑器 |
@@ -146,7 +169,7 @@ zse render -c ankomon --set "眼睛=闭眼" --print-preset -o x.png
 ### render
 
 ```bash
-zse render (-c <id> | --preset <码>) [选项]
+zse render (-c <id> | --preset <码> | --project <文件>) [选项]
 ```
 
 | 选项 | 说明 |
@@ -155,6 +178,7 @@ zse render (-c <id> | --preset <码>) [选项]
 | `--preset <码>` | 预设码，自动从中解析人物 id |
 | `--preset-file <文件>` | 从文件读预设码（`#` 开头的行会被忽略） |
 | `--set "分组=素材"` | 点选素材，可重复；名称或 id 都认 |
+| `--project <文件>` | 读 `.zseproj`：立绘、勾选、参数、导出设置全按项目来 |
 | `--direct` | 直接置位、不模拟点击（更快，但跳过立绘联动钩子） |
 | `-o, --out <文件>` | 输出路径，默认 `./<id>.png` |
 | `--scale <倍率>` | 缩放，默认 1 |
@@ -223,7 +247,7 @@ zse sheet -c ankomon -l 嘴巴 --cols 5 --thumb 0.15 [--items 1,3,5] [--label] [
 ### anim
 
 ```bash
-zse anim (-c <id> | --preset <码>) --audio <文件> [选项]
+zse anim (-c <id> | --preset <码> | --project <文件>) --audio <文件> [选项]
 ```
 
 编辑器里的「朗读对口型模式」是唯一能产出逐帧动画的地方，这条命令把它整个搬到命令行：
@@ -233,6 +257,7 @@ zse anim (-c <id> | --preset <码>) --audio <文件> [选项]
 | `-c, --char <id>` | 立绘 id |
 | `--preset <码>` | 预设码；其中的眼睛/腮红等静态层照用，嘴部由音频驱动 |
 | `--set "分组=素材"` | 预选静态层，可重复（`--set "眼睛=笑眯眯"`） |
+| `--project <文件>` | 读 `.zseproj`：立绘、勾选、口型参数、区间样式、导出设置全按项目来 |
 | `--audio <文件>` | 必填，mp3 / wav / m4a / ogg |
 | `--width <像素>` | GIF 宽度，默认 480（编辑器对 GIF 的上限就是 480） |
 | `--fps <帧率>` | 默认 30，上限 60 |
@@ -241,7 +266,7 @@ zse anim (-c <id> | --preset <码>) --audio <文件> [选项]
 | `--bob` / `--no-bob` | 说话时整体上下浮动；不给就沿用编辑器当前设置 |
 | `--bob-amp <百分比>` | 浮动幅度 0~100，默认 50 |
 | `--bob-freq <数值>` | 浮动频率，10~60 对应 1.0~6.0Hz，默认 30 |
-| `--blink` | 自动眨眼（BETA）：按随机间隔走「睁 → 半闭 → 闭 → 半闭 → 睁」，需要该立绘自带闭眼素材；**不给就是关**，和编辑器默认一致 |
+| `--blink` | 自动眨眼（BETA）：按随机间隔走「睁 → 半闭 → 闭 → 半闭 → 睁」，需要该立绘自带闭眼素材；**不给就是关**，和编辑器默认一致（用 `--project` 时改为沿用项目里的设定） |
 | `--blink-speed <倍率>` | 眨眼速度 0.5~2.0，默认 1.0；间隔和合眼时长一起缩放，越快眨得越频繁 |
 | `--format <gif\|mp4\|webm>` | 默认 `gif`；`mp4` 走离线编码，`webm` 仍走实时录制 |
 | `--encoder <auto\|offline\|record>` | MP4 编码方式，默认 `auto`：先试离线编码，环境不支持才退回实时录制；`record` 是老的 `MediaRecorder` 实时录制，不先探测，长音频在低内存机器上更稳（与页面「编码方式」下拉同义） |

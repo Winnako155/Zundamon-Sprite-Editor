@@ -238,6 +238,7 @@
                 </label>
                 <button class="lipHelpButton" type="button" onclick="showActorHookHelp()" aria-label="自动适配人物图层说明">?</button>
             </div>
+
         </div>
 
         <div id="lipView"><!--朗读对口型设置视图（与表情包设置区同风格）-->
@@ -822,6 +823,82 @@
             </div>
             <!-- 鸣谢：开发者 / 主要贡献者 / 所用技术与协议~
                  提示类说明收在标题右侧的圆形问号里，不在标题下方堆字~ -->
+            <!-- 项目文件：把立绘 / 图层勾选 / 朗读参数 / 区间样式 / 导出设置存成 .zseproj。
+                 说明都收进标题右侧的 ? 里（走 showDialog，和朗读面板的说明弹窗同一套），
+                 标题下只留两行动态状态：上次自动保存时间、上一次操作的反馈。
+                 自动保存默认关，想要的人自己开；存档永远不含音频字节，但带着区间快照。 -->
+            <div class="settingsSection" id="settingsSectionProject">
+                <div class="settingsSectionHeading">
+                    <p class="settingsSectionTitle">项目文件</p>
+                    <button class="lipHelpButton" type="button" onclick="zseProjHelp()" aria-label="项目文件说明">?</button>
+                </div>
+                <div class="settingsCard">
+                    <button type="button" class="settingsRow" id="button_zseProjSave"
+                            onclick="zseProjSave(document.getElementById('input_zseProjEmbed').checked)">
+                        <span class="settingsRowIcon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24">
+                                <path d="M12 4v11"></path>
+                                <path d="m7.5 10.5 4.5 4.5 4.5-4.5"></path>
+                                <path d="M5 19h14"></path>
+                            </svg>
+                        </span>
+                        <span class="settingsRowLabel">保存项目</span>
+                        <svg class="settingsRowArrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"></path></svg>
+                    </button>
+                    <button type="button" class="settingsRow" id="button_zseProjOpen" onclick="zseProjPickFile()">
+                        <span class="settingsRowIcon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24">
+                                <path d="M3.5 7.5h6l2 2h9v8a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2z"></path>
+                                <path d="M3.5 9.5V6a2 2 0 0 1 2-2h4l2 2h3"></path>
+                            </svg>
+                        </span>
+                        <span class="settingsRowLabel">打开项目</span>
+                        <svg class="settingsRowArrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"></path></svg>
+                    </button>
+                    <button type="button" class="settingsRow" id="button_zseProjRestore" onclick="zseProjRestoreSaved()">
+                        <span class="settingsRowIcon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24">
+                                <path d="M4 12a8 8 0 1 0 2.34-5.66"></path>
+                                <path d="M4 4v4.5h4.5"></path>
+                            </svg>
+                        </span>
+                        <span class="settingsRowLabel">恢复上次</span>
+                        <svg class="settingsRowArrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"></path></svg>
+                    </button>
+                    <input type="file" accept=".zseproj,application/json,text/plain" id="input_zseProjOpen" style="display: none;" />
+                </div>
+                <div class="settingsCard">
+                    <label class="settingsRow settingsRowSwitch" for="input_zseProjEmbed">
+                        <span class="settingsRowIcon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24">
+                                <path d="M12 4v9"></path>
+                                <path d="m8 9.5 4 4 4-4"></path>
+                                <path d="M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"></path>
+                            </svg>
+                        </span>
+                        <span class="settingsRowLabel">连音频一起打包</span>
+                        <span class="switchBox" id="switchBox_zseProjEmbed">
+                            <input type="checkbox" id="input_zseProjEmbed" aria-label="连音频一起打包" />
+                            <span class="switchTrack"></span>
+                        </span>
+                    </label>
+                    <label class="settingsRow settingsRowSwitch" for="input_zseProjAuto">
+                        <span class="settingsRowIcon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24">
+                                <circle cx="12" cy="12" r="8"></circle>
+                                <path d="M12 8v4.4l3 1.8"></path>
+                            </svg>
+                        </span>
+                        <span class="settingsRowLabel">自动保存当前设置</span>
+                        <span class="switchBox" id="switchBox_zseProjAuto">
+                            <input type="checkbox" id="input_zseProjAuto" aria-label="自动保存当前设置" />
+                            <span class="switchTrack"></span>
+                        </span>
+                    </label>
+                </div>
+                <p class="settingsSectionFoot">上次自动保存：<span id="text_zseProjAutoTime">尚未保存过</span></p>
+                <p class="settingsSectionFoot" id="text_zseProjStatus"></p>
+            </div>
             <div class="settingsSection" id="settingsSectionCredits">
                 <div class="settingsSectionHeading">
                     <p class="settingsSectionTitle">鸣谢</p>
@@ -1085,6 +1162,7 @@
 <script src="checkUpdate.js"></script>
 <script src="dialog_mode.js"></script>
 <script src="lipSync.js"></script>
+<script src="zseProj.js"></script>
 <script src="lipMp4.js"></script>
 <script src="splitter.js"></script>
 <script src="theme.js"></script>

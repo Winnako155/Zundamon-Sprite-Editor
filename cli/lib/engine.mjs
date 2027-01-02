@@ -256,6 +256,49 @@ export class Engine {
     }, code);
   }
 
+  /**
+   * 采集当前界面状态成一份项目数据（.zseproj 的 JSON 对象）。
+   * 不含音频字节，结构与 web 端 zseProjCollect() 完全一致。
+   */
+  async project() {
+    return this.page.evaluate(() => {
+      if (typeof window.zseProjCollect !== "function") throw new Error("当前页面没有项目文件支持");
+      return window.zseProjCollect();
+    });
+  }
+
+  /**
+   * 套用一份项目数据：立绘、图层勾选、朗读参数、区间样式、导出设置。
+   * 音频由调用方自己喂（--audio），所以这里 skipAudio，避免把内嵌音频又读一遍。
+   */
+  async applyProject(data) {
+    const want = data && data.sprite ? String(data.sprite.actorKey || "") : "";
+    return this.page.evaluate(async ({ d, want }) => {
+      if (typeof window.zseProjApplyData !== "function") throw new Error("当前页面没有项目文件支持");
+      try {
+        await window.zseProjApplyData(d, { skipAudio: true });
+      } catch (e) {
+        // 页面会以 SPRITE_MISSING 拒绝「项目里的立绘不在本机」，别把它当成套用成功
+        if (e && e.code === "SPRITE_MISSING") {
+          throw new Error(`项目里的立绘 ${e.actorKey || want} 不在本机，无法套用这份项目`);
+        }
+        throw e;
+      }
+      // 页面套完再回读一次：以界面上真正生效的立绘为准，不一致就是没套对
+      const got = String(window.nowActorKey || "");
+      if (want && got !== want) {
+        throw new Error(`项目里的立绘是 ${want}，套用后界面停在 ${got}，已放弃`);
+      }
+      return {
+        actor: window.nowActor,
+        actorKey: got,
+        mode: window.nowMode,
+        regions: (window.lipState && window.lipState.regions ? window.lipState.regions.length : 0),
+        pendingRegions: (typeof window.zseProjReady === "function") ? !window.zseProjReady() : false,
+      };
+    }, { d: data, want });
+  }
+
   /** 只解析预设码语法，不改页面勾选；用于 `zse preset --decode` 校验和转储 */
   async parsePreset(code) {
     return this.page.evaluate((raw) => {
@@ -789,15 +832,17 @@ export class Engine {
     const {
       audio,
       audioName = "audio.wav",
-      width = 480,
-      fps = 30,
+      // 尺寸 / 帧率同理：没传就保持项目（或页面）里的值，不强行写成 480 / 30
+      width = null,
+      fps = null,
       sensitivity,
       smooth,
       bob,
       bobAmp,
       bobFreq,
-      blink = false,
-      blinkSpeed = 1,
+      // 这两个不给默认值：CLI 没传就别动页面，项目里的眨眼设置才不会被 1.0× / 关 盖掉
+      blink = null,
+      blinkSpeed = null,
       timeout = 600000,
       // GIF 只有 480 宽，MP4 能到 1080；这里由调用方决定上限
       maxWidth = 480,
@@ -918,7 +963,7 @@ export class Engine {
           sizeEl.value = want;
         }
         const fpsEl = document.getElementById("input_lipExportFps");
-        if (fpsEl) {
+        if (fpsEl && o.fps !== null && o.fps !== undefined) {
           fpsEl.value = String(o.fps);
           if (typeof window.lipCommitExportFps === "function") window.lipCommitExportFps();
         }
@@ -928,7 +973,11 @@ export class Engine {
 
     // 5) 静态图层与区间快照的图片都得加载完，否则导出的帧会缺层
     await this.page.waitForFunction(
-      () => window.lipState.staticReady && window.lipRegionsReady(),
+      () =>
+        window.lipState.staticReady &&
+        window.lipRegionsReady() &&
+        // 项目里的区间要等音频就绪信号落位之后才算齐（zseProj.js 挂起的那一份）
+        (typeof window.zseProjReady !== "function" || window.zseProjReady()),
       null,
       { timeout: this.opts.timeout }
     );
@@ -1266,6 +1315,7 @@ export class Engine {
       frames: out.frames || Math.max(1, Math.round(info.duration * info.fps)),
       regions: info.regions,
       mouthFrames: info.mouthFrames,
+      blink: info.blink,
       hasAudio: out.hasAudio,
       codec: out.codec,
       encodeMs: out.encodeMs,
