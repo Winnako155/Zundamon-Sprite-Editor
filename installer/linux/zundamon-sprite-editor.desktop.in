@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=@TITLE@
+Name[en]=Zundamon Sprite Editor
+Name[ja]=ずんだもん立ち絵エディタ
+GenericName=立绘编辑器
+GenericName[en]=Sprite Editor
+GenericName[ja]=立ち絵エディタ
+Comment=编辑俊达萌立绘、做表情包、朗读对口型
+Comment[en]=Edit Zundamon sprites, make stickers, lip-sync to audio
+Comment[ja]=ずんだもんの立ち絵編集・スタンプ作成・音声に合わせた口パク
+Exec=@EXEC@
+TryExec=@EXEC@
+Icon=@ICON@
+Terminal=false
+Categories=Graphics;AudioVideo;2DGraphics;
+Keywords=zundamon;sprite;live2d;gif;lipsync;
+Keywords[en]=zundamon;sprite;sticker;gif;
+StartupNotify=true
+StartupWMClass=@WMCLASS@
