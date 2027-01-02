@@ -8,6 +8,11 @@
 (function () {
     "use strict";
 
+    // 词条取词：非中文界面命中词表，拿不到就原样返回
+    function T(text) {
+        return (typeof window.lipT === "function") ? window.lipT(text) : text;
+    }
+
     // 立绘管理面板的收起定时器，保证关闭动画播完再隐藏
     var localSpriteViewHideTimer = 0;
     // 每次刷新列表的代号：异步读取 IndexedDB 期间又刷新时，旧的读取结果不再画上去
@@ -282,18 +287,31 @@
             });
     }
 
-    // 导出本地自定义立绘：把图层图和软件私有配置打成 .zsepsd 单文件下载
+    // 导出本地自定义立绘：把图层图和软件私有配置打成 .zsepsd 单文件下载。
+    // 导出前先做版权与再配布确认：素材版权责任由导出者自行承担，本工具与创造者概不负责。
     function exportSpritePack(model) {
         if (!window.zseSpritePack || typeof window.zseSpritePack.download !== "function") {
-            showDialog("提示", "立绘打包模块没有加载，请检查 res/js/zse-sprite-pack.js 是否存在的说~");
+            showDialog(T("提示"), T("立绘打包模块没有加载，请检查 res/js/zse-sprite-pack.js 是否存在的说~"));
             return;
         }
-        try {
-            window.zseSpritePack.download(model);
-            tip("已导出打包文件");
-        } catch (e) {
-            showDialog("导出失败", (e && e.message) || "打包时出错，请重试。");
+        var doExport = function () {
+            try {
+                window.zseSpritePack.download(model);
+                tip(T("已导出打包文件"));
+            } catch (e) {
+                showDialog(T("导出失败"), (e && e.message) || T("打包时出错，请重试。"));
+            }
+        };
+        if (typeof showConfirmView === "function") {
+            showConfirmView(
+                T("版权与再配布提示"),
+                T("本打包包含经本工具调整 / 组合的改変立绘素材。再次配布时须标注为「改変した立ち絵」，并遵守原画师的规章与使用范围；素材版权责任由您自行承担，本工具及其创造者不对素材使用后果负责。是否继续导出？"),
+                doExport,
+                function () { /* 取消：不导出 */ }
+            );
+            return;
         }
+        doExport();
     }
 
     // 导入 .zsepsd 打包文件：弹出文件选择框，读取与登记由 zse-sprite-pack.js 绑定处理
@@ -444,12 +462,12 @@
         hint.textContent = "";
 
         if (!window.zseSpriteRemote || typeof window.zseSpriteRemote.getManifest !== "function") {
-            hint.textContent = "远程立绘模块没有加载";
+            hint.textContent = T("远程立绘模块没有加载");
             hint.style.display = "block";
             return;
         }
         remoteLoading = true;
-        if (typeof showLoading === "function") { showLoading("正在获取远程立绘清单..."); }
+        if (typeof showLoading === "function") { showLoading(T("正在获取远程立绘清单...")); }
         window.zseSpriteRemote.getManifest().then(function (result) {
             if (myGen !== remoteRenderGen) { return; }
             finishRemoteLoading();
@@ -460,9 +478,9 @@
             if (myGen !== remoteRenderGen) { return; }
             finishRemoteLoading();
             hint.style.display = "block";
-            hint.textContent = "获取远程清单失败";
+            hint.textContent = T("获取远程清单失败");
             if (typeof showDialog === "function") {
-                showDialog("获取远程清单失败", (e && e.message) || "远程立绘清单无法获取，请检查网络后重试。");
+                showDialog(T("获取远程清单失败"), (e && e.message) || T("远程立绘清单无法获取，请检查网络后重试。"));
             }
         });
     }
@@ -475,7 +493,7 @@
         list.innerHTML = "";
         if (!remoteEntries.length) {
             hint.style.display = "block";
-            hint.textContent = "远程立绘列表为空";
+            hint.textContent = T("远程立绘列表为空");
             return;
         }
         hint.style.display = "none";
@@ -496,11 +514,11 @@
                 info.className = "localSpriteRow_info";
                 var name = document.createElement("p");
                 name.className = "localSpriteRow_name";
-                name.textContent = entry.name || "自定义立绘";
+                name.textContent = entry.name || T("自定义立绘");
+                info.appendChild(name);
                 var metaBits = [];
                 if (entry.character) { metaBits.push(entry.character); }
-                if (entry.painter) { metaBits.push("画师：" + entry.painter); }
-                info.appendChild(name);
+                if (entry.painter) { metaBits.push(T("画师：") + entry.painter); }
                 if (metaBits.length) {
                     var meta = document.createElement("p");
                     meta.className = "localSpriteRow_meta";
@@ -521,7 +539,7 @@
                 var importBtn = document.createElement("button");
                 importBtn.type = "button";
                 importBtn.className = "localSpriteRow_settings";
-                importBtn.textContent = "导入";
+                importBtn.textContent = T("导入");
                 importBtn.onclick = function () { importRemoteSprite(entry, importBtn); };
                 actions.appendChild(importBtn);
                 row.appendChild(actions);
@@ -536,18 +554,18 @@
         var remote = window.zseSpriteRemote;
         var pack = window.zseSpritePack;
         if (!remote || !pack || typeof pack.validate !== "function" || typeof pack.importRecord !== "function") {
-            showDialog("提示", "立绘打包模块没有加载，请检查 res/js/zse-sprite-pack.js 是否存在的说~");
+            showDialog(T("提示"), T("立绘打包模块没有加载，请检查 res/js/zse-sprite-pack.js 是否存在的说~"));
             return;
         }
         if (button) {
             button.disabled = true;
-            button.textContent = "正在下载...";
+            button.textContent = T("正在下载...");
         }
         var restore = function () {
             if (typeof hideLoading === "function") { hideLoading(); }
             if (button) {
                 button.disabled = false;
-                button.textContent = "导入";
+                button.textContent = T("导入");
             }
         };
         if (typeof showLoading === "function") { showLoading("正在下载..."); }
@@ -557,11 +575,15 @@
         }).then(function () {
             restore();
             if (typeof hideRemoteSpriteView === "function") { hideRemoteSpriteView(); }
-            if (typeof tip === "function") { tip("打包立绘已导入"); }
+            if (typeof tip === "function") { tip(T("打包立绘已导入")); }
             renderLocalSpriteList();
         }).catch(function (e) {
             restore();
-            showDialog("导入失败", (e && e.message) || "打包文件无法识别，请重试。");
+            if (e && e.isCancelled) {
+                if (typeof tip === "function") { tip(T("已取消导入。")); }
+                return;
+            }
+            showDialog(T("导入失败"), (e && e.message) || T("打包文件无法识别，请重试。"));
         });
     }
 

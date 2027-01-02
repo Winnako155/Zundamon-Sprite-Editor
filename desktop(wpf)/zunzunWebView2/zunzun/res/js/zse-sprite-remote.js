@@ -24,6 +24,11 @@
 
     var MANIFEST_FORMAT = "zundamon-sprite-editor-pack-manifest";
     var MANIFEST_VERSION = 1;
+
+    // 词条取词：非中文界面命中词表，拿不到就原样返回
+    function T(text) {
+        return (typeof window.lipT === "function") ? window.lipT(text) : text;
+    }
     // 单次拉取最多等这么久：超时就判这个源失败，回退另一源，别让界面一直挂着
     var FETCH_TIMEOUT = 12000;
 
@@ -135,7 +140,7 @@
         return sha256Hex(text).then(function (actual) {
             if (actual === null) { return; } // 环境不支持校验，不阻断
             if (actual !== expect) {
-                var err = new Error("打包文件校验值不一致，可能已损坏或被篡改。");
+                var err = new Error(T("打包文件校验值不一致，可能已损坏或被篡改。"));
                 err.isContentError = true;
                 throw err;
             }
@@ -174,7 +179,7 @@
         if (src.kind === "gitee-api") {
             return res.json().then(function (data) {
                 if (!data || typeof data.content !== "string") {
-                    throw new Error("远程文件内容为空。");
+                    throw new Error(T("远程文件内容为空。"));
                 }
                 return decodeBase64Text(data.content);
             });
@@ -202,14 +207,14 @@
     // 校验并归一化清单：返回兜底后的立绘条目数组；格式不符直接抛错
     function normalizeManifest(data) {
         if (!data || typeof data !== "object") {
-            throw new Error("清单不是有效对象。");
+            throw new Error(T("清单不是有效对象。"));
         }
         if (data.format !== MANIFEST_FORMAT) {
-            throw new Error("清单格式无法识别。");
+            throw new Error(T("清单格式无法识别。"));
         }
         var v = Number(data.version || 0);
-        if (!(v >= 1)) { throw new Error("清单版本无法识别。"); }
-        if (v > MANIFEST_VERSION) { throw new Error("清单版本过新，请升级编辑器。"); }
+        if (!(v >= 1)) { throw new Error(T("清单版本无法识别。")); }
+        if (v > MANIFEST_VERSION) { throw new Error(T("清单版本过新，请升级编辑器。")); }
 
         var list = Array.isArray(data.sprites) ? data.sprites : [];
         var out = [];
@@ -236,7 +241,7 @@
         var errors = [];
         function tryNext(i) {
             if (i >= SOURCES.length) {
-                var agg = new Error("两个远程源都拉取失败，请检查网络后重试。");
+                var agg = new Error(T("两个远程源都拉取失败，请检查网络后重试。"));
                 agg.errors = errors;
                 return Promise.reject(agg);
             }
@@ -246,7 +251,7 @@
                 try {
                     data = JSON.parse(text);
                 } catch (e) {
-                    throw new Error("清单解析失败。");
+                    throw new Error(T("清单解析失败。"));
                 }
                 var sprites = normalizeManifest(data);
                 return { source: src, sprites: sprites };
@@ -269,7 +274,7 @@
         var errors = [];
         function tryNext(i) {
             if (i >= order.length) {
-                var agg = new Error("打包文件下载失败，请检查网络后重试。");
+                var agg = new Error(T("打包文件下载失败，请检查网络后重试。"));
                 agg.errors = errors;
                 return Promise.reject(agg);
             }
@@ -279,7 +284,7 @@
                 try {
                     data = JSON.parse(text);
                 } catch (e) {
-                    var parseErr = new Error("打包文件解析失败。");
+                    var parseErr = new Error(T("打包文件解析失败。"));
                     parseErr.isContentError = true;
                     throw parseErr;
                 }

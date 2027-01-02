@@ -358,6 +358,7 @@
                 items.push({
                     layerIndex: idx,
                     name: String(ri.name == null ? "" : ri.name).trim() || L.name || ("图层" + (idx + 1)),
+                    lipId: String(ri.lipId || L.lipId || ""),
                     dx: Number(ri.dx) || 0,
                     dy: Number(ri.dy) || 0,
                     scale: normalizeItemScale(ri.scale),
@@ -462,9 +463,9 @@
 
     // 把包内 UST 元音映射登记到对照表；包内优先，主程序 lipUst.js 的内置硬编码作为兜底
     function registerRecordLip(record) {
+        if (!window.LipUst || !LipUst.actorMouthTable || !record.actorKey) { return; }
         var lip = readRecordLip(record);
-        if (!lip || !lip.map) { return; }
-        if (window.LipUst && LipUst.actorMouthTable && record.actorKey) {
+        if (lip && lip.map) {
             LipUst.actorMouthTable[record.actorKey] = lip.map;
         }
     }
@@ -851,13 +852,15 @@
                 var baseH = Number(L.height) || 0;
                 var newW = baseW * itemScale;
                 var newH = baseH * itemScale;
+                var lipId = String(entry.lipId || L.lipId || "");
                 bin.push({
                     img: L.img,
                     name: entry.name || L.name || ("图层" + (entry.layerIndex + 1)),
                     // 元素 id 用 PSD 图层序号生成（而不是按分组/顺序递增计数）：
                     // 这样在「分组与图层」里调顺序、挪分组、改名字/翻译名字，id 都不会变，
                     // 用户写好的互斥规则就能一直对上同一个元素的说~
-                    id: "zseCustomItem_" + (Number(entry.layerIndex) + 1),
+                    // 嘴帧条目保留 lipId 作为 id，持久化组重建后元音映射仍能按帧名命中
+                    id: lipId || ("zseCustomItem_" + (Number(entry.layerIndex) + 1)),
                     // 缩放围绕原图中心展开，偏移量加完后把多出来的位移补回去~
                     x: (Number(L.x) || 0) + dx + (baseW - newW) / 2,
                     y: (Number(L.y) || 0) + dy + (baseH - newH) / 2,
@@ -949,7 +952,8 @@
             record.config.groups.push({
                 name: "嘴巴", multiSelect: false, mouth: true,
                 items: mouthIdx.map(function (li) {
-                    return { layerIndex: li, name: layers[li].name, dx: 0, dy: 0 };
+                    var L = layers[li];
+                    return { layerIndex: li, name: L.name, lipId: L.lipId || "", dx: 0, dy: 0 };
                 })
             });
             built++;
@@ -1438,13 +1442,16 @@
                     found = true;
                     list[i].name = name;
                     list[i].character = character;
+                    list[i].sourceKey = record.sourceKey || "";
                     list[i].canvasWidth = record.canvasWidth;
                     list[i].canvasHeight = record.canvasHeight;
                 }
             }
             if (!found) {
                 list.push({
-                    actorKey: key, name: name, character: character, painter: record.painter || "自定义",
+                    actorKey: key, name: name, character: character,
+                    sourceKey: record.sourceKey || "",
+                    painter: record.painter || "自定义",
                     canvasWidth: record.canvasWidth, canvasHeight: record.canvasHeight
                 });
             }
