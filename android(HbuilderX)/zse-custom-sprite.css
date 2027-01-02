@@ -214,6 +214,7 @@
     display: flex;
     flex-direction: row;
     align-items: center;
+    flex-wrap: wrap;
     gap: 8px;
     padding: 8px 10px;
     border-bottom: 1px solid var(--color-primary-border);
@@ -282,6 +283,11 @@
     align-items: center;
     gap: 6px;
     min-width: 0;
+    /* 宁可让这一行自己横向滚动，也不要让右侧箭头 / 按钮溢出卡片或被压扁的说~ */
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+    -webkit-overflow-scrolling: touch;
 }
 .zseAdjustGroupIndex{
     flex-shrink: 0;
@@ -309,11 +315,69 @@
     border-color: var(--color-primary);
 }
 .zseAdjustGroupName{
-    flex: 1;
+    /* min-width 保证正在输入的内容看得清，不被旁边的开关挤成一条缝；空间够时照旧吃掉剩余宽度~ */
+    flex: 1 1 112px;
+    min-width: 112px;
     height: 28px;
     padding: 3px 8px;
     font-weight: bold;
     line-height: 1.35;
+}
+/* 三个开关平时平铺在分组头部；宽屏维持原样，窄屏（实测放不下时）收进「更多」弹窗~ */
+.zseAdjustGroupFlags{
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+.zseAdjustGroupHeader .zseAdjustGroupFlags .switchRow{
+    flex-shrink: 0;
+}
+.zseAdjustGroupMoreBtn{
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    padding: 4px 9px;
+    font-size: 12px;
+    line-height: 1.35;
+    white-space: nowrap;
+}
+.zseAdjustGroupHeader.isCompact{
+    gap: 4px;
+}
+.zseAdjustGroupHeader.isCompact .zseAdjustGroupFlags{
+    display: none;
+}
+.zseAdjustGroupHeader.isCompact .zseAdjustGroupMoreBtn{
+    display: inline-flex;
+}
+/* 「更多」弹窗里的三个开关复用同一套 .switchRow，只把弹窗里的字号和分隔排一下~ */
+.zseAdjustFlagsDialog{
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    box-sizing: border-box;
+    text-align: left;
+}
+.zseAdjustFlagsDialog .switchRow{
+    margin: 0;
+    padding: 8px 4px;
+    border-bottom: 1px solid var(--color-primary-border);
+}
+.zseAdjustFlagsDialog .switchRow:last-child{
+    border-bottom: none;
+}
+.zseAdjustFlagsDialog .switchLabel{
+    width: 100%;
+    gap: 10px;
+}
+.zseAdjustFlagsDialog .switchLabel .zseAdjustFlagText{
+    font-size: 14px;
+    line-height: 1.4;
+    white-space: nowrap;
+    color: var(--ui-text);
 }
 /* 分组是否多选：复用项目通用滑动开关（.switchRow / .switchLabel / .switchBox / .switchTrack / .isOn），这里只收紧分组头部里的排版 */
 .zseAdjustGroupHeader .switchRow{
@@ -329,45 +393,199 @@
     white-space: nowrap;
     color: var(--color-primary-dark);
 }
-/* 眼睛分组里的「闭眼元素」选择行：按钮还是复用 .zseAdjustBtn，这里只排一下行内布局~ */
-.zseAdjustEyeRow{
+/* 闭眼元素弹窗：已选顺序带缩略图 + 候选按眼睛分组排成自动换行网格，控件继续共用主题按钮与图标按钮那套样式~ */
+#dialogView_title .zseAdjustEyeDialogTitleRow{
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    vertical-align: middle;
+}
+#dialogView_title .zseAdjustEyeDialogTitleRow .lipHelpButton{
+    margin-top: 0;
+}
+#dialogView #dialogView_content:empty{
+    display: none;
+}
+.zseAdjustEyeSelectedHead{
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+}
+.zseAdjustEyeSelectedRows{
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+.zseAdjustEyeSelectedRow{
     display: flex;
     flex-direction: row;
     align-items: center;
     gap: 6px;
     min-width: 0;
 }
-.zseAdjustEyeLabel{
-    flex-shrink: 0;
+.zseAdjustEyeEmpty{
+    margin: 0;
     font-size: 12px;
-    line-height: 1;
-    white-space: nowrap;
+    line-height: 1.5;
+    color: var(--color-primary-dark);
+    opacity: 0.85;
+}
+/* 缩略图容器：图片和失败占位共用同一个方框尺寸，布局不会因为坏图抖一下~ */
+.zseAdjustEyeThumb{
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    width: 72px;
+    height: 64px;
+    overflow: hidden;
+    border-radius: 6px;
+}
+.zseAdjustEyeThumb img{
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.zseAdjustEyeThumb.isPlaceholder{
+    border: 1px dashed var(--color-primary-border);
+    background-color: var(--ui-surface);
+    color: var(--color-primary-dark);
+    font-size: 11px;
+    line-height: 1.2;
+    opacity: 0.6;
+}
+.zseAdjustEyeSelectedThumb{
+    width: 36px;
+    height: 32px;
+    border: 1px solid var(--color-primary-border);
+    background-color: var(--ui-surface);
+}
+.zseAdjustEyeGroup{
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    box-sizing: border-box;
+    text-align: left;
+}
+.zseAdjustEyeGroupHead{
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.3;
     color: var(--color-primary-dark);
 }
-.zseAdjustEyePickBtn{
+.zseAdjustEyeGroupName{
+    font-weight: bold;
+}
+.zseAdjustEyeGrid{
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+    gap: 8px;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 2px;
+}
+/* 候选卡片：缩略图 + 名字的呈现和图层列表卡片一致，选中时主题色描边并在左上角标出顺序号~ */
+#dialogView .zseAdjustEyeDialogChoices button.zseAdjustEyeCandidate{
+    position: relative;
+    width: 100%;
     min-width: 0;
-    max-width: 100%;
-    padding: 3px 10px;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    border: 1.5px solid var(--color-primary-border);
+    border-radius: 8px;
+    background-color: var(--ui-surface);
+    color: var(--ui-text);
+    font-family: inherit;
     font-size: 12px;
-    line-height: 1.35;
+    line-height: 1.3;
+    transition: all 0.1s ease;
+    touch-action: manipulation;
+}
+#dialogView .zseAdjustEyeDialogChoices button.zseAdjustEyeCandidate:hover{
+    border-color: var(--color-primary);
+    background-color: var(--ui-surface);
+    color: var(--ui-text);
+}
+#dialogView .zseAdjustEyeDialogChoices button.zseAdjustEyeCandidate.isSelected,
+#dialogView .zseAdjustEyeDialogChoices button.zseAdjustEyeCandidate.isSelected:hover{
+    border-color: var(--color-primary);
+    background-color: var(--color-primary-light);
+    color: var(--color-primary-dark);
+    box-shadow: 0 0 0 2px var(--color-primary);
+}
+.zseAdjustEyeCandidateName{
+    width: 100%;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 1.3;
+    text-align: center;
+    color: inherit;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-/* 闭眼元素多选弹窗：已选顺序列表 + 候选按钮，控件还是那套 .zseAdjustBtn / .zseAdjustIconBtn，这里只排布局~ */
+.zseAdjustEyeOrderBadge{
+    display: none;
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    min-width: 16px;
+    height: 16px;
+    box-sizing: border-box;
+    padding: 0 4px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    background-color: var(--color-primary);
+    color: #ffffff;
+    font-size: 10px;
+    line-height: 1;
+    pointer-events: none;
+}
+#dialogView .zseAdjustEyeDialogChoices button.zseAdjustEyeCandidate.isSelected .zseAdjustEyeOrderBadge{
+    display: inline-flex;
+}
+/* 弹窗内容区：没正文时把空 <p> 收掉，只留上面标题和下面的选择区，整块只上下滚动不出横向滚动条~ */
 #dialogView .zseAdjustEyeDialogChoices{
     display: flex;
     flex-direction: column;
+    flex-wrap: nowrap;
     align-items: stretch;
-    gap: 8px;
-    max-height: 55vh;
-    overflow-y: auto;
     justify-content: flex-start;
+    gap: 10px;
+    width: 100%;
+    max-width: 760px;
+    max-height: 55vh;
+    min-height: 0;
+    box-sizing: border-box;
+    padding: 2px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
 }
 .zseAdjustEyeSelected{
+    flex-shrink: 0;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
+    box-sizing: border-box;
     padding: 8px;
     border: 1px solid var(--color-primary-border);
     border-radius: 8px;
@@ -381,22 +599,21 @@
 }
 .zseAdjustEyeSelectedRow .zseAdjustEyeOrder{
     flex-shrink: 0;
-    min-width: 16px;
+    min-width: 18px;
     font-size: 12px;
     line-height: 1;
+    text-align: right;
     color: var(--color-primary-dark);
 }
 .zseAdjustEyeSelectedName{
     flex: 1;
     min-width: 0;
+    font-size: 12px;
+    line-height: 1.35;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
-.zseAdjustEyeChoices{
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
+    color: var(--ui-text);
 }
 #dialogView .zseAdjustEyeDialogChoices button.zseAdjustEyePickBtn{
     margin-top: 0;
@@ -405,8 +622,9 @@
     border-radius: 6px;
     background-color: var(--ui-surface);
     color: var(--color-primary-dark);
-    font-size: 13px;
+    font-size: 12px;
     line-height: 1.35;
+    flex-shrink: 0;
 }
 #dialogView .zseAdjustEyeDialogChoices button.zseAdjustEyePickBtn.isPrimary{
     background-color: var(--color-primary);

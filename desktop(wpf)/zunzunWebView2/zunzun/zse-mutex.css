@@ -743,6 +743,38 @@
     text-align: center;
     font-variant-numeric: tabular-nums;
 }
+/* 窄屏专用的横竖屏切换入口：宽屏默认藏起来，图标是一个带旋转箭头的小手机~ */
+.zseMutexOrientBtn{
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+.zseMutexOrientBtn svg{
+    display: block;
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: transform 0.2s ease;
+}
+.zseMutexOrientBtn.isLandscape svg{
+    transform: rotate(90deg);
+}
+@media screen and (max-width: 768px), screen and (max-height: 600px){
+    .zseMutexOrientBtn{
+        display: inline-flex;
+    }
+    .zseMutexCanvasBar{
+        flex-wrap: wrap;
+        row-gap: 4px;
+    }
+}
 .zseMutexCanvasWrap{
     flex: 1;
     min-height: 160px;

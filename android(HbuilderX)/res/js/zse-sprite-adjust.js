@@ -24,6 +24,8 @@
         plus: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>',
         // 插入素材：图片相框 + 小太阳 + 山形
         image: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><circle cx="6" cy="6.5" r="1"/><path d="M3.5 11.5l3-3 2.5 2.5 1.5-1.5 2 2"/></svg>',
+        // 闭眼元素入口：一只眼睛的轮廓
+        eye: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M1.8 8S4.3 4 8 4s6.2 4 6.2 4-2.5 4-6.2 4S1.8 8 1.8 8z"/><circle cx="8" cy="8" r="1.8"/></svg>',
         // 元素调节：三条滑杆，提示这个按钮是调位置参数的~
         adjust: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/><circle cx="5.5" cy="4" r="1.4"/><circle cx="10.5" cy="8" r="1.4"/><circle cx="6.5" cy="12" r="1.4"/></svg>',
         trash: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 4.5h10"/><path d="M6 4.5V3h4v1.5"/><path d="M4.5 4.5l.6 8a1 1 0 0 0 1 .9h3.8a1 1 0 0 0 1-.9l.6-8"/><path d="M6.7 7v4M9.3 7v4"/></svg>'
@@ -991,6 +993,10 @@
                             ICO.image + '<span>插入素材</span>' +
                         '</button>' +
                         '<button type="button" class="lipHelpButton" id="zseAdjustHelpInsert" aria-label="插入素材说明">?</button>' +
+                        // 闭眼元素入口整页只留这一个，放在「插入素材」右边，有眼睛分组时才显示~
+                        '<button type="button" class="zseAdjustNewGroupBtn" id="zseAdjustClosedEyes" style="display:none;" title="选择闭眼元素" aria-label="选择闭眼元素">' +
+                            ICO.eye + '<span>闭眼元素</span>' +
+                        '</button>' +
                     '</div>' +
                     '<div class="zseAdjustGroups" id="zseAdjustGroups"></div>' +
                     '<div class="zseAdjustInspector" id="zseAdjustInspector">' +
@@ -1055,6 +1061,7 @@
         byId("zseAdjustApply").addEventListener("click", function () { applyAdjustPage(); });
         byId("zseAdjustNewGroup").addEventListener("click", function () { addNewGroup(); });
         byId("zseAdjustInsertAssets").addEventListener("click", function () { openInsertAssetPicker(); });
+        byId("zseAdjustClosedEyes").addEventListener("click", function () { openClosedEyeDialog(null); });
         var previewCanvasEl = byId("zseSpriteAdjustPreview");
         if (previewCanvasEl) {
             bindPreviewCanvasInteractions(previewCanvasEl);
@@ -1126,6 +1133,19 @@
             syncInspector();
             schedulePreviewDraw();
         });
+        // 分组头部工具条是平铺三个开关还是收进「更多」按钮，不写死断点数字，
+        // 每次容器尺寸或文案长度变了都按真实布局重新量一遍的说~
+        var groupsBox = byId("zseAdjustGroups");
+        if (groupsBox && typeof MutationObserver !== "undefined") {
+            var groupHeaderObserver = new MutationObserver(function () { scheduleGroupHeaderLayout(); });
+            groupHeaderObserver.observe(groupsBox, { childList: true, subtree: true, characterData: true });
+        }
+        if (groupsBox && typeof ResizeObserver !== "undefined") {
+            var groupHeaderResizeObserver = new ResizeObserver(function () { scheduleGroupHeaderLayout(); });
+            groupHeaderResizeObserver.observe(groupsBox);
+        }
+        window.addEventListener("resize", scheduleGroupHeaderLayout);
+        window.addEventListener("orientationchange", scheduleGroupHeaderLayout);
     }
 
     // X / Y 偏移上限按当前画布宽高动态放宽：各轴取对应边长的 3 倍，
@@ -1256,7 +1276,7 @@
             + "「分组与图层」页只负责编辑草稿：点元素卡片是切换这个元素的显示 / 隐藏，初始显示状态和结构加载时的默认选中项一致；开了「多选」的分组可以同时显示多个，没开多选的分组点另一个元素时会先关掉同组原来的显示，只留一个；画板只绘制显示着的元素，显示 / 隐藏只在下面的卡片上切换~\n"
             + "点卡片上的「调节」按钮或画板里显示着的元素是单选聚焦，聚焦元素用于下方面板，调节未显示的元素时会顺手把它显示出来；画板给聚焦元素加主题色虚线框，只有显示着的元素能被拖动改偏移，点画板不会把元素隐藏掉；在画板上点选元素时下面列表会平滑滚到它所在的卡片~\n"
             + "分组上的「多选」开关同时管这页的显示 / 隐藏和保存到真实立绘的配置；「嘴部」开关用来指定对口型模式使用的嘴部分组，每个立绘最多标记一个，切换时会自动取消上一个；没标记过的老立绘会按「嘴巴 / 嘴 / 口」开头的分组自动推断并点亮~\n"
-            + "「眼睛」开关用来指定自动眨眼模式使用的眼睛分组，可以同时标记多组（左右眼分开的立绘各标一组），取消勾选就会取消标记并清掉这组的闭眼元素；点亮后分组里会出现「闭眼元素」按钮，点它可以从所有已标记的眼睛分组里跨组挑一张或多张当闭眼帧，多选时按已选顺序逐帧切换，还能调整先后和删除；眨眼时其他眼睛分组里显示着的睁眼元素会按本机互斥规则暂时消失，睁眼后再换回原来的元素，所以要在对口型里开着互斥（自动适配人物图层）；选「自动推断」就交回按素材名 / 画面特征兜底；没标记过的老立绘会按「眼睛 / Eye」开头的分组自动推断并点亮~\n"
+            + "「眼睛」开关用来指定自动眨眼模式使用的眼睛分组，可以同时标记多组（左右眼分开的立绘各标一组），取消勾选就会取消标记并清掉这组的闭眼元素；点亮后工具条上会出现「闭眼元素」按钮，点它可以从所有已标记的眼睛分组里跨组挑一张或多张当闭眼帧，多选时按已选顺序逐帧切换，还能调整先后和删除；眨眼时其他眼睛分组里显示着的睁眼元素会按本机互斥规则暂时消失，睁眼后再换回原来的元素，所以要在对口型里开着互斥（自动适配人物图层）；选「自动推断」就交回按素材名 / 画面特征兜底；没标记过的老立绘会按「眼睛 / Eye」开头的分组自动推断并点亮~\n"
             + "这页点击不会执行互斥规则，拖动、偏移、缩放等修改仍然写回当前显示状态下的草稿，点「应用」才保存~\n"
             + "想试看多选和互斥效果请切到「预览」页：里面直接复用主界面的立绘编辑模式，操作的是当前草稿结构，点选元素会按真实互斥规则联动，只用于试看、不写入配置~\n"
             + "「互斥逻辑」页用来编写和保存本机互斥规则；所有修改都要点「应用」才会保存，下次打开这个立绘仍然生效的说~\n"
@@ -2071,134 +2091,446 @@
         syncClosedEyesState();
     }
 
-    // 眼睛分组的「闭眼元素」行：所有眼睛分组共用同一份闭眼顺序，按钮文字按顺序列出已选闭眼帧~
-    function createEyeClosedRow(group) {
-        var row = document.createElement("div");
-        row.className = "zseAdjustEyeRow";
-        var label = document.createElement("span");
-        label.className = "zseAdjustEyeLabel";
-        label.textContent = "闭眼元素";
-        var closedList = getClosedEyeItems(group);
-        var btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "zseAdjustBtn zseAdjustEyePickBtn";
-        btn.textContent = closedList.length
-            ? closedList.map(function (it) { return itemDisplayName(it); }).join(" → ")
-            : "自动推断";
-        btn.title = "选择闭眼元素";
-        btn.setAttribute("aria-label", "选择闭眼元素");
-        btn.addEventListener("click", function (e) {
-            if (e && e.stopPropagation) { e.stopPropagation(); }
-            openClosedEyeDialog(group);
-        });
-        row.appendChild(label);
-        row.appendChild(btn);
-        return row;
+    // 工具条上的「闭眼元素」入口只在有眼睛分组时露出来，没标记过眼睛的立绘整页都不显示这个按钮~
+    function syncClosedEyesEntry() {
+        var btn = byId("zseAdjustClosedEyes");
+        if (!btn) { return; }
+        var groups = (adjustState && adjustState.groups) || [];
+        var visible = false;
+        for (var i = 0; i < groups.length; i++) {
+            if (groups[i] && groups[i].eye) { visible = true; break; }
+        }
+        btn.style.display = visible ? "" : "none";
     }
 
-    // 闭眼元素多选弹窗：选择范围是所有已标记眼睛分组里的元素，可以跨组挑；
-    // 沿用现有 #dialogView，按钮复用 .zseAdjustBtn / .zseAdjustIconBtn~
+    // 闭眼弹窗里的元素缩略图：和图层卡片一样走 getItemSource 取图，坏图 / 没图时换虚线占位，
+    // 图片多的弹窗里用懒加载和异步解码，不一口气全解出来卡住主线程的说~
+    function createClosedEyeThumb(item, className) {
+        var wrap = document.createElement("span");
+        wrap.className = className || "zseAdjustEyeThumb";
+        var source = getItemSource(item);
+        var src = (source && source.img) ? String(source.img) : "";
+        function showPlaceholder() {
+            wrap.classList.add("isPlaceholder");
+            wrap.textContent = "无图";
+        }
+        if (!src) {
+            showPlaceholder();
+            return wrap;
+        }
+        var img = document.createElement("img");
+        img.alt = "";
+        img.setAttribute("draggable", "false");
+        img.loading = "lazy";
+        img.decoding = "async";
+        img.onerror = function () {
+            img.onerror = null; // 先摘掉回调，免得坏图反复触发自己
+            if (img.parentNode) { img.parentNode.removeChild(img); }
+            showPlaceholder();
+        };
+        img.src = src;
+        wrap.appendChild(img);
+        return wrap;
+    }
+
+    // 弹窗标题行：标题右边挂一个圆形问号按钮，说明统一弹出来看，不在标题下面堆一长串字~
+    function buildClosedEyeDialogTitle() {
+        var titleEl = document.getElementById("dialogView_title");
+        if (!titleEl) { return; }
+        titleEl.innerHTML = "";
+        var row = document.createElement("span");
+        row.className = "zseAdjustEyeDialogTitleRow";
+        var text = document.createElement("span");
+        text.textContent = "闭眼元素";
+        var helpBtn = document.createElement("button");
+        helpBtn.type = "button";
+        helpBtn.className = "lipHelpButton";
+        helpBtn.textContent = "?";
+        helpBtn.title = uiText("闭眼元素说明");
+        helpBtn.setAttribute("aria-label", uiText("闭眼元素说明"));
+        helpBtn.addEventListener("click", function (e) {
+            if (e && e.stopPropagation) { e.stopPropagation(); }
+            showDialog("闭眼元素说明",
+                "从当前所有已标记的眼睛分组里挑闭眼元素（可以跨组挑）：\n"
+                + "可以多选，眨眼时会按下面的顺序逐帧切换；播放闭眼帧时，其他眼睛分组里显示着的睁眼元素会按立绘互斥规则暂时消失，睁眼后再换回原来的元素~\n"
+                + "点元素加入或移出，右侧按钮调整先后和删除的说~");
+        });
+        row.appendChild(text);
+        row.appendChild(helpBtn);
+        titleEl.appendChild(row);
+    }
+
+    // 闭眼元素弹窗：候选按已标记的眼睛分组分块、网格自动换行，点一下加入、再点一下移出；
+    // 上面是跨组共用的已选顺序，带缩略图也能一眼看清先后，弹窗外壳还是复用 #dialogView 那一套~
     function openClosedEyeDialog(group) {
-        if (!adjustState || !group) { return; }
-        showDialog("闭眼元素",
-            "从当前所有已标记的眼睛分组里挑闭眼元素（可以跨组挑）：\n"
-            + "可以多选，眨眼时会按下面的顺序逐帧切换；播放闭眼帧时，其他眼睛分组里显示着的睁眼元素会按立绘互斥规则暂时消失，睁眼后再换回原来的元素~\n"
-            + "点元素加入或移出，右侧按钮调整先后和删除的说~",
-            null, "关闭");
+        if (!adjustState) { return; }
+        showDialog("闭眼元素", "", null, "关闭");
         var box = document.getElementById("dialogView");
         if (!box) { return; }
+        buildClosedEyeDialogTitle();
         var list = document.createElement("div");
         list.id = "dialogView_choices";
         list.className = "dialogView_confirm_buttons zseAdjustEyeDialogChoices";
         var okBtn = document.getElementById("dialogView_ok");
 
         function afterChange() {
-            renderGroups();
+            // 每点一下都重绘整个分组面板太废了，这里只保留画板刷新，调整页等关掉弹窗照常~
             schedulePreviewDraw();
         }
 
-        function refresh() {
-            var closed = getClosedEyeItems();
-            list.innerHTML = "";
+        var selectedWrap = document.createElement("div");
+        selectedWrap.className = "zseAdjustEyeSelected";
+        var selectedHead = document.createElement("div");
+        selectedHead.className = "zseAdjustEyeSelectedHead";
+        var selectedTitle = document.createElement("div");
+        selectedTitle.className = "zseAdjustEyeSelectedTitle";
+        selectedTitle.textContent = "已选顺序：";
+        var autoBtn = document.createElement("button");
+        autoBtn.type = "button";
+        autoBtn.className = "zseAdjustBtn zseAdjustEyePickBtn";
+        autoBtn.textContent = "自动推断";
+        autoBtn.title = uiText("自动推断");
+        autoBtn.setAttribute("aria-label", uiText("自动推断"));
+        autoBtn.addEventListener("click", function () {
+            if (adjustState) { adjustState.closedEyes = []; }
+            syncClosedEyesState();
+            refreshSelectionUI();
+            afterChange();
+        });
+        selectedHead.appendChild(selectedTitle);
+        selectedHead.appendChild(autoBtn);
+        var emptyEl = document.createElement("div");
+        emptyEl.className = "zseAdjustEyeEmpty";
+        emptyEl.textContent = "还没有已选闭眼元素：在下面点一下元素加入，再点一下移出；用右侧按钮调整先后顺序，眨眼时会按顺序逐帧切换。不选就交回按名称自动推断~";
+        var rowsBox = document.createElement("div");
+        rowsBox.className = "zseAdjustEyeSelectedRows";
+        selectedWrap.appendChild(selectedHead);
+        selectedWrap.appendChild(emptyEl);
+        selectedWrap.appendChild(rowsBox);
+        list.appendChild(selectedWrap);
 
-            var selectedWrap = document.createElement("div");
-            selectedWrap.className = "zseAdjustEyeSelected";
-            var selectedTitle = document.createElement("p");
-            selectedTitle.className = "zseAdjustEyeSelectedTitle";
-            selectedTitle.textContent = closed.length ? "已选顺序：" : "未指定（自动推断）";
-            selectedWrap.appendChild(selectedTitle);
-            for (var si = 0; si < closed.length; si++) {
-                (function (idx, item) {
-                    var row = document.createElement("div");
-                    row.className = "zseAdjustEyeRow zseAdjustEyeSelectedRow";
-                    var order = document.createElement("span");
-                    order.className = "zseAdjustEyeOrder";
-                    order.textContent = (idx + 1) + ".";
-                    var name = document.createElement("span");
-                    name.className = "zseAdjustEyeLabel zseAdjustEyeSelectedName";
-                    name.textContent = closedEyeItemLabel(item);
-                    row.appendChild(order);
-                    row.appendChild(name);
-                    row.appendChild(makeIconButton("up", "上移", idx === 0, function () {
-                        moveClosedEye(group, idx, -1); refresh(); afterChange();
-                    }));
-                    row.appendChild(makeIconButton("down", "下移", idx === closed.length - 1, function () {
-                        moveClosedEye(group, idx, 1); refresh(); afterChange();
-                    }));
-                    row.appendChild(makeIconButton("trash", "删除", false, function () {
-                        removeClosedEye(group, idx); refresh(); afterChange();
-                    }));
-                    selectedWrap.appendChild(row);
-                })(si, closed[si]);
-            }
-            list.appendChild(selectedWrap);
+        var cardByItem = new Map(); // 候选卡片按元素缓存，后面点选只改状态不重建网格~
+        var rowByItem = new Map(); // 已选行也一样缓存着，重排时挪位置就行，缩略图不用重新加载~
+        var shownSelected = [];
 
-            var autoBtn = document.createElement("button");
-            autoBtn.type = "button";
-            autoBtn.className = "zseAdjustBtn zseAdjustEyePickBtn" + (closed.length ? "" : " isPrimary");
-            autoBtn.textContent = "自动推断";
-            autoBtn.onclick = function () {
-                if (adjustState) { adjustState.closedEyes = []; }
-                syncClosedEyesState();
-                refresh();
+        function applyCardState(entry, orderIdx) {
+            if (!entry || entry.order === orderIdx) { return; }
+            entry.order = orderIdx;
+            var selected = orderIdx >= 0;
+            entry.card.classList.toggle("isSelected", selected);
+            entry.card.setAttribute("aria-pressed", selected ? "true" : "false");
+            entry.card.title = uiText(selected ? "移出闭眼顺序" : "加入闭眼顺序");
+            entry.badge.textContent = selected ? ("#" + (orderIdx + 1)) : "";
+        }
+
+        function createSelectedRow(item) {
+            var row = document.createElement("div");
+            row.className = "zseAdjustEyeSelectedRow";
+            row._eyeItem = item;
+            var orderEl = document.createElement("span");
+            orderEl.className = "zseAdjustEyeOrder";
+            var nameEl = document.createElement("span");
+            nameEl.className = "zseAdjustEyeSelectedName";
+            // 元素名 / 分组名是数据，挂上跳过钩子，切语言时不能被翻掉~
+            nameEl.setAttribute("data-i18n-skip", "");
+            var upBtn = makeIconButton("up", "上移", false, function () {
+                var cur = getClosedEyeItems();
+                var idx = cur.indexOf(item);
+                if (idx < 0) { return; }
+                moveClosedEye(group, idx, -1);
+                refreshSelectionUI();
                 afterChange();
-            };
-            list.appendChild(autoBtn);
+            });
+            var downBtn = makeIconButton("down", "下移", false, function () {
+                var cur = getClosedEyeItems();
+                var idx = cur.indexOf(item);
+                if (idx < 0) { return; }
+                moveClosedEye(group, idx, 1);
+                refreshSelectionUI();
+                afterChange();
+            });
+            var delBtn = makeIconButton("trash", "删除", false, function () {
+                var cur = getClosedEyeItems();
+                var idx = cur.indexOf(item);
+                if (idx < 0) { return; }
+                removeClosedEye(group, idx);
+                refreshSelectionUI();
+                afterChange();
+            });
+            row._eyeOrder = orderEl;
+            row._eyeName = nameEl;
+            row._eyeUp = upBtn;
+            row._eyeDown = downBtn;
+            row.appendChild(orderEl);
+            row.appendChild(createClosedEyeThumb(item, "zseAdjustEyeThumb zseAdjustEyeSelectedThumb"));
+            row.appendChild(nameEl);
+            row.appendChild(upBtn);
+            row.appendChild(downBtn);
+            row.appendChild(delBtn);
+            return row;
+        }
 
-            // 候选按已标记的眼睛分组分组摆出来，一眼能看出元素来自哪一组~
-            var eyeGroups = (adjustState.groups || []).filter(function (g) { return g && g.eye; });
-            for (var ggi = 0; ggi < eyeGroups.length; ggi++) {
-                var eg = eyeGroups[ggi];
-                var gItems = eg.items || [];
-                if (!gItems.length) { continue; }
-                var groupTitle = document.createElement("p");
-                groupTitle.className = "zseAdjustEyeSelectedTitle";
-                groupTitle.textContent = "分组「" + groupDisplayName(eg) + "」";
-                list.appendChild(groupTitle);
-                var allWrap = document.createElement("div");
-                allWrap.className = "zseAdjustEyeChoices";
-                for (var ii = 0; ii < gItems.length; ii++) {
-                    (function (item) {
-                        var pos = closed.indexOf(item);
-                        var btn = document.createElement("button");
-                        btn.type = "button";
-                        btn.className = "zseAdjustBtn zseAdjustEyePickBtn" + (pos >= 0 ? " isPrimary" : "");
-                        btn.textContent = (pos >= 0 ? ("#" + (pos + 1) + " ") : "") + itemDisplayName(item);
-                        btn.title = pos >= 0 ? "移出闭眼顺序" : "加入闭眼顺序";
-                        btn.onclick = function () {
-                            toggleClosedEye(group, item);
-                            refresh();
-                            afterChange();
-                        };
-                        allWrap.appendChild(btn);
-                    })(gItems[ii]);
+        function refreshSelectionUI() {
+            var closed = getClosedEyeItems();
+            emptyEl.style.display = closed.length ? "none" : "";
+            rowsBox.style.display = closed.length ? "" : "none";
+            autoBtn.classList.toggle("isPrimary", closed.length === 0);
+
+            // 候选网格只同步选中态和序号：新建的 Map 记录当前顺序，没变过的卡片直接跳过~
+            var orderByItem = new Map();
+            for (var i = 0; i < closed.length; i++) {
+                orderByItem.set(closed[i], i);
+                applyCardState(cardByItem.get(closed[i]), i);
+            }
+            for (var s = 0; s < shownSelected.length; s++) {
+                var oldItem = shownSelected[s];
+                if (!orderByItem.has(oldItem)) {
+                    applyCardState(cardByItem.get(oldItem), -1);
                 }
-                list.appendChild(allWrap);
+            }
+            shownSelected = closed.slice();
+
+            // 已选顺序按当前顺序把缓存行摆好，删掉的再把残留行收走~
+            for (var r = 0; r < closed.length; r++) {
+                var it = closed[r];
+                var row = rowByItem.get(it);
+                if (!row) {
+                    row = createSelectedRow(it);
+                    rowByItem.set(it, row);
+                }
+                var orderText = (r + 1) + ".";
+                if (row._eyeOrder.textContent !== orderText) { row._eyeOrder.textContent = orderText; }
+                var nameText = closedEyeItemLabel(it);
+                if (row._eyeName.textContent !== nameText) { row._eyeName.textContent = nameText; }
+                row._eyeUp.disabled = (r === 0);
+                row._eyeDown.disabled = (r === closed.length - 1);
+                var atPos = rowsBox.children[r];
+                if (atPos !== row) { rowsBox.insertBefore(row, atPos || null); }
+            }
+            for (var rr = rowsBox.children.length - 1; rr >= 0; rr--) {
+                var child = rowsBox.children[rr];
+                if (!orderByItem.has(child._eyeItem)) { rowsBox.removeChild(child); }
             }
         }
 
-        refresh();
+        // 候选按已标记的眼睛分组一块块摆出来，一组一网格，换行全靠 CSS Grid~
+        var eyeGroups = (adjustState.groups || []).filter(function (g) { return g && g.eye; });
+        var groupsFrag = document.createDocumentFragment();
+        for (var ggi = 0; ggi < eyeGroups.length; ggi++) {
+            var eg = eyeGroups[ggi];
+            var gItems = eg.items || [];
+            if (!gItems.length) { continue; }
+            var groupBox = document.createElement("section");
+            groupBox.className = "zseAdjustEyeGroup";
+            var groupHead = document.createElement("div");
+            groupHead.className = "zseAdjustEyeGroupHead";
+            var headPrefix = document.createElement("span");
+            headPrefix.textContent = "分组「";
+            var headName = document.createElement("span");
+            headName.className = "zseAdjustEyeGroupName";
+            headName.setAttribute("data-i18n-skip", "");
+            headName.textContent = groupDisplayName(eg);
+            var headSuffix = document.createElement("span");
+            headSuffix.textContent = "」";
+            groupHead.appendChild(headPrefix);
+            groupHead.appendChild(headName);
+            groupHead.appendChild(headSuffix);
+            groupBox.appendChild(groupHead);
+            var grid = document.createElement("div");
+            grid.className = "zseAdjustEyeGrid";
+            var gridFrag = document.createDocumentFragment();
+            for (var ii = 0; ii < gItems.length; ii++) {
+                (function (item) {
+                    if (!item) { return; }
+                    var btn = document.createElement("button");
+                    btn.type = "button";
+                    btn.className = "zseAdjustEyeCandidate";
+                    btn.setAttribute("aria-pressed", "false");
+                    btn.title = uiText("加入闭眼顺序");
+                    btn.appendChild(createClosedEyeThumb(item, "zseAdjustEyeThumb"));
+                    var itemName = document.createElement("span");
+                    itemName.className = "zseAdjustEyeCandidateName";
+                    itemName.setAttribute("data-i18n-skip", "");
+                    itemName.textContent = itemDisplayName(item);
+                    btn.appendChild(itemName);
+                    var badge = document.createElement("span");
+                    badge.className = "zseAdjustEyeOrderBadge";
+                    btn.appendChild(badge);
+                    btn.addEventListener("click", function () {
+                        toggleClosedEye(group, item);
+                        refreshSelectionUI();
+                        afterChange();
+                    });
+                    cardByItem.set(item, { card: btn, badge: badge, order: -1 });
+                    gridFrag.appendChild(btn);
+                })(gItems[ii]);
+            }
+            grid.appendChild(gridFrag);
+            groupBox.appendChild(grid);
+            groupsFrag.appendChild(groupBox);
+        }
+        list.appendChild(groupsFrag);
+
+        refreshSelectionUI();
         box.insertBefore(list, okBtn || null);
+    }
+
+    function uiText(text) {
+        return (typeof window.lipT === "function") ? window.lipT(text) : text;
+    }
+
+    // 分组头部那三个开关（多选 / 嘴部 / 眼睛）的共同结构：平铺在头部和收进「更多」弹窗时都复用它~
+    function buildGroupSwitch(opts) {
+        var row = document.createElement("div");
+        row.className = "switchRow";
+        var label = document.createElement("label");
+        label.className = "switchLabel";
+        var box = document.createElement("span");
+        box.className = "switchBox" + (opts.checked ? " isOn" : "");
+        var input = document.createElement("input");
+        input.type = "checkbox";
+        input.className = opts.inputClass || "";
+        input.checked = !!opts.checked;
+        input.setAttribute("aria-label", uiText(opts.ariaLabel || opts.label));
+        var track = document.createElement("span");
+        track.className = "switchTrack";
+        box.appendChild(input);
+        box.appendChild(track);
+        var text = document.createElement(opts.textTag || "p");
+        text.className = "zseAdjustFlagText";
+        text.textContent = uiText(opts.label);
+        label.appendChild(box);
+        label.appendChild(text);
+        row.appendChild(label);
+        if (typeof opts.onChange === "function") {
+            input.addEventListener("change", function () {
+                if (box) { box.classList.toggle("isOn", !!this.checked); }
+                opts.onChange(!!this.checked, input, box);
+            });
+        }
+        return { row: row, input: input, box: box, text: text };
+    }
+
+    // 嘴部分组互相排斥，改完一个要把所有分组头部里的嘴部开关都同步一遍~
+    function syncAllMouthInputs() {
+        var box = byId("zseAdjustGroups");
+        if (!box || !adjustState) { return; }
+        var groupCards = box.querySelectorAll(".zseAdjustGroup");
+        for (var i = 0; i < groupCards.length; i++) {
+            var cg = groupCards[i]._adjustGroup;
+            var mInput = groupCards[i].querySelector(".zseAdjustMouthInput");
+            if (!cg || !mInput) { continue; }
+            mInput.checked = !!cg.mouth;
+            if (mInput.parentNode) { mInput.parentNode.classList.toggle("isOn", !!cg.mouth); }
+        }
+    }
+
+    // 弹窗里改了开关后，把对应分组头部（可能处于紧凑模式被藏起来）的控件状态也同步回去~
+    function syncGroupHeaderSwitches(group) {
+        var box = byId("zseAdjustGroups");
+        if (!box || !group) { return; }
+        var cards = box.querySelectorAll(".zseAdjustGroup");
+        for (var i = 0; i < cards.length; i++) {
+            if (cards[i]._adjustGroup !== group) { continue; }
+            var multiInput = cards[i].querySelector(".zseAdjustMultiInput");
+            if (multiInput) {
+                multiInput.checked = group.multiSelect !== false;
+                if (multiInput.parentNode) { multiInput.parentNode.classList.toggle("isOn", group.multiSelect !== false); }
+            }
+            var mouthInput = cards[i].querySelector(".zseAdjustMouthInput");
+            if (mouthInput) {
+                mouthInput.checked = !!group.mouth;
+                if (mouthInput.parentNode) { mouthInput.parentNode.classList.toggle("isOn", !!group.mouth); }
+            }
+            var eyeInput = cards[i].querySelector(".zseAdjustEyeInput");
+            if (eyeInput) {
+                eyeInput.checked = !!group.eye;
+                if (eyeInput.parentNode) { eyeInput.parentNode.classList.toggle("isOn", !!group.eye); }
+            }
+        }
+    }
+
+    // 窄屏时三个开关收进「更多」弹窗里调，弹窗和遮罩直接复用项目现有的 showDialog 动效与背景~
+    function openGroupFlagsDialog(group) {
+        if (!adjustState || !group) { return; }
+        showDialog(uiText("分组设置"), "", null, uiText("确定"));
+        var content = byId("dialogView_content");
+        if (!content) { return; }
+        content.innerHTML = "";
+        var wrap = document.createElement("div");
+        wrap.className = "zseAdjustFlagsDialog";
+        var multiSwitch = buildGroupSwitch({
+            label: "多选",
+            ariaLabel: "此分组允许同时选择多个元素",
+            checked: group.multiSelect !== false,
+            inputClass: "zseAdjustMultiInput",
+            textTag: "span",
+            onChange: function (checked) {
+                group.multiSelect = checked;
+                syncGroupHeaderSwitches(group);
+            }
+        });
+        var mouthSwitch = buildGroupSwitch({
+            label: "嘴部",
+            ariaLabel: "此分组是嘴部分组（用于对口型）",
+            checked: !!group.mouth,
+            inputClass: "zseAdjustMouthInput",
+            textTag: "span",
+            onChange: function (checked) {
+                var groups = (adjustState && adjustState.groups) || [];
+                for (var i = 0; i < groups.length; i++) {
+                    groups[i].mouth = (groups[i] === group) ? checked : false;
+                }
+                syncAllMouthInputs();
+            }
+        });
+        var eyeSwitch = buildGroupSwitch({
+            label: "眼睛",
+            ariaLabel: "此分组是眼睛分组（用于自动眨眼）",
+            checked: !!group.eye,
+            inputClass: "zseAdjustEyeInput",
+            textTag: "span",
+            onChange: function (checked) {
+                group.eye = checked;
+                if (!group.eye && adjustState && Array.isArray(adjustState.closedEyes)) {
+                    // 取消标记时把整组元素从公共闭眼顺序里一起摘掉，和嘴部取消标记一样干脆~
+                    adjustState.closedEyes = adjustState.closedEyes.filter(function (it) {
+                        return (group.items || []).indexOf(it) < 0;
+                    });
+                }
+                syncClosedEyesState();
+                renderGroups();
+            }
+        });
+        wrap.appendChild(multiSwitch.row);
+        wrap.appendChild(mouthSwitch.row);
+        wrap.appendChild(eyeSwitch.row);
+        content.appendChild(wrap);
+    }
+
+    // 实测分组头部平铺一排时会不会顶出容器：会挤就把三个开关收进「更多」，
+    // 实在连紧凑模式都放不下时由 CSS 的 overflow-x 兜底横向滚动，绝不挤出屏幕或压扁输入框~
+    function applyGroupHeaderLayout() {
+        var box = byId("zseAdjustGroups");
+        if (!box) { return; }
+        var headers = box.querySelectorAll(".zseAdjustGroupHeader");
+        for (var i = 0; i < headers.length; i++) {
+            var header = headers[i];
+            header.classList.remove("isCompact");
+            if (header.scrollWidth > header.clientWidth + 1) {
+                header.classList.add("isCompact");
+            }
+        }
+    }
+
+    var groupHeaderLayoutRaf = 0;
+    function scheduleGroupHeaderLayout() {
+        if (groupHeaderLayoutRaf) { return; }
+        var raf = window.requestAnimationFrame || function (cb) { return setTimeout(cb, 16); };
+        groupHeaderLayoutRaf = raf(function () {
+            groupHeaderLayoutRaf = 0;
+            applyGroupHeaderLayout();
+        });
     }
 
     function renderGroups() {
@@ -2222,7 +2554,7 @@
                 nameInput.type = "text";
                 nameInput.className = "zseAdjustNameInput zseAdjustGroupName";
                 nameInput.value = group.name || "";
-                nameInput.setAttribute("aria-label", "分组名称");
+                nameInput.setAttribute("aria-label", uiText("分组名称"));
                 nameInput.addEventListener("input", function () {
                     group.name = this.value;
                     if (adjustState.selected && adjustState.selected.group === group) { syncInspector(); }
@@ -2231,104 +2563,65 @@
                 head.appendChild(indexEl);
                 head.appendChild(nameInput);
                 // 分组是否多选：和 rowList_init 的多选参数对应，开关样式沿用项目通用的 .switchRow 那一套~
-                var multiOn = group.multiSelect !== false;
-                var multiRow = document.createElement("div");
-                multiRow.className = "switchRow";
-                var multiLabel = document.createElement("label");
-                multiLabel.className = "switchLabel";
-                var switchBox = document.createElement("span");
-                switchBox.className = "switchBox" + (multiOn ? " isOn" : "");
-                var multiInput = document.createElement("input");
-                multiInput.type = "checkbox";
-                multiInput.checked = multiOn;
-                multiInput.setAttribute("aria-label", "此分组允许同时选择多个元素");
-                var switchTrack = document.createElement("span");
-                switchTrack.className = "switchTrack";
-                switchBox.appendChild(multiInput);
-                switchBox.appendChild(switchTrack);
-                var multiText = document.createElement("p");
-                multiText.textContent = "多选";
-                multiLabel.appendChild(switchBox);
-                multiLabel.appendChild(multiText);
-                multiRow.appendChild(multiLabel);
-                multiInput.addEventListener("change", function () {
-                    group.multiSelect = !!this.checked;
-                    // 用类名同步开关配色，和项目里其它开关保持一致
-                    switchBox.classList.toggle("isOn", !!this.checked);
+                var multiSwitch = buildGroupSwitch({
+                    label: "多选",
+                    ariaLabel: "此分组允许同时选择多个元素",
+                    checked: group.multiSelect !== false,
+                    inputClass: "zseAdjustMultiInput",
+                    onChange: function (checked) {
+                        group.multiSelect = checked;
+                    }
                 });
-                head.appendChild(multiRow);
                 // 嘴部分组标记：每个立绘最多一个分组可标记，用于对口型模式找嘴部列表~
-                var mouthOn = !!group.mouth;
-                var mouthRow = document.createElement("div");
-                mouthRow.className = "switchRow";
-                var mouthLabel = document.createElement("label");
-                mouthLabel.className = "switchLabel";
-                var mouthBox = document.createElement("span");
-                mouthBox.className = "switchBox" + (mouthOn ? " isOn" : "");
-                var mouthInput = document.createElement("input");
-                mouthInput.type = "checkbox";
-                mouthInput.className = "zseAdjustMouthInput";
-                mouthInput.checked = mouthOn;
-                mouthInput.setAttribute("aria-label", "此分组是嘴部分组（用于对口型）");
-                var mouthTrack = document.createElement("span");
-                mouthTrack.className = "switchTrack";
-                mouthBox.appendChild(mouthInput);
-                mouthBox.appendChild(mouthTrack);
-                var mouthText = document.createElement("p");
-                mouthText.textContent = "嘴部";
-                mouthLabel.appendChild(mouthBox);
-                mouthLabel.appendChild(mouthText);
-                mouthRow.appendChild(mouthLabel);
-                mouthInput.addEventListener("change", function () {
-                    var checked = !!this.checked;
-                    for (var mgi = 0; mgi < adjustState.groups.length; mgi++) {
-                        adjustState.groups[mgi].mouth = (adjustState.groups[mgi] === group) ? checked : false;
-                    }
-                    // 同步所有分组的嘴部开关显示，保证同一时间最多只有一个点亮~
-                    var groupCards = byId("zseAdjustGroups").querySelectorAll(".zseAdjustGroup");
-                    for (var mgc = 0; mgc < groupCards.length; mgc++) {
-                        var cg = groupCards[mgc]._adjustGroup;
-                        var mInput = groupCards[mgc].querySelector(".zseAdjustMouthInput");
-                        if (!cg || !mInput) { continue; }
-                        mInput.checked = !!cg.mouth;
-                        if (mInput.parentNode) { mInput.parentNode.classList.toggle("isOn", !!cg.mouth); }
+                var mouthSwitch = buildGroupSwitch({
+                    label: "嘴部",
+                    ariaLabel: "此分组是嘴部分组（用于对口型）",
+                    checked: !!group.mouth,
+                    inputClass: "zseAdjustMouthInput",
+                    onChange: function (checked) {
+                        for (var mgi = 0; mgi < adjustState.groups.length; mgi++) {
+                            adjustState.groups[mgi].mouth = (adjustState.groups[mgi] === group) ? checked : false;
+                        }
+                        // 同步所有分组的嘴部开关显示，保证同一时间最多只有一个点亮~
+                        syncAllMouthInputs();
                     }
                 });
-                head.appendChild(mouthRow);
                 // 眼睛分组标记：和嘴部同一套开关样式，但可以同时标记多组（左右眼分开的立绘各标一组）~
-                var eyeOn = !!group.eye;
-                var eyeRow = document.createElement("div");
-                eyeRow.className = "switchRow";
-                var eyeLabel = document.createElement("label");
-                eyeLabel.className = "switchLabel";
-                var eyeBox = document.createElement("span");
-                eyeBox.className = "switchBox" + (eyeOn ? " isOn" : "");
-                var eyeInput = document.createElement("input");
-                eyeInput.type = "checkbox";
-                eyeInput.className = "zseAdjustEyeInput";
-                eyeInput.checked = eyeOn;
-                eyeInput.setAttribute("aria-label", "此分组是眼睛分组（用于自动眨眼）");
-                var eyeTrack = document.createElement("span");
-                eyeTrack.className = "switchTrack";
-                eyeBox.appendChild(eyeInput);
-                eyeBox.appendChild(eyeTrack);
-                var eyeText = document.createElement("p");
-                eyeText.textContent = "眼睛";
-                eyeLabel.appendChild(eyeBox);
-                eyeLabel.appendChild(eyeText);
-                eyeRow.appendChild(eyeLabel);
-                eyeInput.addEventListener("change", function () {
-                    group.eye = !!this.checked;
-                    if (!group.eye && adjustState && Array.isArray(adjustState.closedEyes)) {
-                        // 取消标记时把整组元素从公共闭眼顺序里一起摘掉，和嘴部取消标记一样干脆~
-                        adjustState.closedEyes = adjustState.closedEyes.filter(function (it) {
-                            return (group.items || []).indexOf(it) < 0;
-                        });
+                var eyeSwitch = buildGroupSwitch({
+                    label: "眼睛",
+                    ariaLabel: "此分组是眼睛分组（用于自动眨眼）",
+                    checked: !!group.eye,
+                    inputClass: "zseAdjustEyeInput",
+                    onChange: function (checked) {
+                        group.eye = checked;
+                        if (!group.eye && adjustState && Array.isArray(adjustState.closedEyes)) {
+                            // 取消标记时把整组元素从公共闭眼顺序里一起摘掉，和嘴部取消标记一样干脆~
+                            adjustState.closedEyes = adjustState.closedEyes.filter(function (it) {
+                                return (group.items || []).indexOf(it) < 0;
+                            });
+                        }
+                        syncClosedEyesState();
+                        renderGroups();
                     }
-                    syncClosedEyesState();
-                    renderGroups();
                 });
-                head.appendChild(eyeRow);
+                var flags = document.createElement("div");
+                flags.className = "zseAdjustGroupFlags";
+                flags.appendChild(multiSwitch.row);
+                flags.appendChild(mouthSwitch.row);
+                flags.appendChild(eyeSwitch.row);
+                head.appendChild(flags);
+                var moreBtn = document.createElement("button");
+                moreBtn.type = "button";
+                moreBtn.className = "zseAdjustBtn zseAdjustGroupMoreBtn";
+                moreBtn.textContent = uiText("更多");
+                moreBtn.title = uiText("分组设置");
+                moreBtn.setAttribute("aria-label", uiText("分组设置"));
+                moreBtn.setAttribute("aria-haspopup", "dialog");
+                moreBtn.addEventListener("click", function (e) {
+                    if (e.stopPropagation) { e.stopPropagation(); }
+                    openGroupFlagsDialog(group);
+                });
+                head.appendChild(moreBtn);
                 head.appendChild(makeIconButton("up", "上移分组", gi === 0, function () { moveGroup(gi, -1); }));
                 head.appendChild(makeIconButton("down", "下移分组", gi === groups.length - 1, function () { moveGroup(gi, 1); }));
                 //至少保留一个分组，只剩一个时删除按钮置灰
@@ -2339,13 +2632,16 @@
                     strip.appendChild(createItemCard(group, ii));
                 }
                 card.appendChild(head);
-                if (group.eye) { card.appendChild(createEyeClosedRow(group)); }
                 card.appendChild(strip);
                 box.appendChild(card);
             })(gi);
         }
         box.scrollTop = scrollTop;
         syncInspector();
+        syncClosedEyesEntry();
+        // 先同步量一次，中文界面下首帧就不会闪一下挤爆的平铺行；翻译 / 换行 / 尺寸变化后再由观察器补量~
+        applyGroupHeaderLayout();
+        scheduleGroupHeaderLayout();
     }
 
     function createItemCard(group, index) {

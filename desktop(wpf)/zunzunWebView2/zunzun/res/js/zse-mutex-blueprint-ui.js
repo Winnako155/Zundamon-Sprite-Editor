@@ -12,14 +12,23 @@
     var state = null;
     var globalListener = null;
     var propPicker = null; // 当前打开的元素选择弹窗（同一时间只留一个）
-    // 百分比按钮、滚轮缩放和双指捏合共用同一套缩放范围~
-    var ZOOM_MIN = 0.4;
+    // 百分比按钮、滚轮缩放和双指捏合共用同一套缩放范围；
+    // 下限放低一点，横屏容器很矮、节点很多时自动适配也能把整张蓝图收进去~
+    var ZOOM_MIN = 0.05;
     var ZOOM_MAX = 1.8;
     var PROP_PICKER_HIDE_DURATION = 300; // 和项目通用弹窗的收回动画时长保持一致
 
-    function safeTip(message) {
+    function tr(text) {
+        try {
+            return (typeof root.lipT === "function") ? root.lipT(text) : text;
+        } catch (e) {
+            return text;
+        }
+    }
+
+    function safeTip(message, duration) {
         if (typeof root.tip === "function") {
-            try { root.tip(message, 2000); } catch (e) { /* 提示失败不影响操作 */ }
+            try { root.tip(message, duration || 2000); } catch (e) { /* 提示失败不影响操作 */ }
         }
     }
 
@@ -44,6 +53,17 @@
 
         var canvasArea = makeEl("div", "zseMutexCanvasArea");
         var canvasBar = makeEl("div", "zseMutexCanvasBar");
+        // 窄屏时的横竖屏切换按钮：图标是一个带旋转箭头的小手机 + 文字提示，宽屏由 CSS 藏起来~
+        var orientBtn = makeEl("button", "zseAdjustBtn zseMutexCanvasBtn zseMutexOrientBtn");
+        orientBtn.type = "button";
+        orientBtn.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true">'
+            + '<rect x="6" y="2.4" width="8" height="15.2" rx="1.7"></rect>'
+            + '<path d="M2.6 8.3a7.6 7.6 0 0 1 2.3-4.3"></path>'
+            + '<path d="M2.4 4.6l2.5.1-.4 2.5"></path>'
+            + '<path d="M17.4 11.7a7.6 7.6 0 0 1-2.3 4.3"></path>'
+            + '<path d="M17.6 15.4l-2.5-.1.4-2.5"></path>'
+            + '</svg><span class="zseMutexOrientText"></span>';
+        var orientText = orientBtn.querySelector(".zseMutexOrientText");
         var zoomOutBtn = makeEl("button", "zseAdjustBtn zseMutexCanvasBtn zseMutexZoomBtn", "－");
         zoomOutBtn.type = "button";
         zoomOutBtn.title = "缩小画布";
@@ -58,6 +78,7 @@
         var tidyBtn = makeEl("button", "zseAdjustBtn zseMutexCanvasBtn", "整理布局");
         tidyBtn.type = "button";
         tidyBtn.title = "按连线层级自动排一下节点位置";
+        canvasBar.appendChild(orientBtn);
         canvasBar.appendChild(zoomOutBtn);
         canvasBar.appendChild(zoomLabel);
         canvasBar.appendChild(zoomInBtn);
@@ -94,6 +115,8 @@
             paletteList: paletteList,
             canvasArea: canvasArea,
             canvasBar: canvasBar,
+            orientBtn: orientBtn,
+            orientText: orientText,
             zoomOutBtn: zoomOutBtn,
             zoomLabel: zoomLabel,
             zoomInBtn: zoomInBtn,
@@ -178,10 +201,12 @@
         ui.touchPoints = {};
         ui.pinch = null;
         ui.pinchCancelled = false;
+        ui.plusLockTarget = "";
         if (typeof ui.zoom !== "number" || !isFinite(ui.zoom)) { ui.zoom = 1; }
         renderPalette(ui);
         updateZoomLabel(ui);
         renderAll(ui);
+        updateOrientButton(ui);
         return ui;
     }
 
@@ -191,6 +216,7 @@
             state.touchPoints = {};
             state.pinch = null;
             state.pinchCancelled = false;
+            state.plusLockTarget = "";
         }
         if (globalListener) {
             try { document.removeEventListener("keydown", globalListener); } catch (e) { /* 忽略 */ }
@@ -220,7 +246,7 @@
     }
 
     // ---------- 画布尺寸、缩放与连线 ----------
-    function updateCanvasSize(ui) {
+    function measureCanvasLogicalSize(ui) {
         var maxX = 900;
         var maxY = 560;
         var nodes = (ui.graph && ui.graph.nodes) || [];
@@ -229,6 +255,13 @@
             if (n.x + 320 > maxX) { maxX = n.x + 320; }
             if (n.y + 300 > maxY) { maxY = n.y + 300; }
         }
+        return { width: maxX, height: maxY };
+    }
+
+    function updateCanvasSize(ui) {
+        var extent = measureCanvasLogicalSize(ui);
+        var maxX = extent.width;
+        var maxY = extent.height;
         var zoom = ui.zoom || 1;
         ui.canvas.style.width = maxX + "px";
         ui.canvas.style.height = maxY + "px";
@@ -267,6 +300,150 @@
         // 调整滚动位置，让刚才鼠标下的那个点缩放后还留在原地~
         wrap.scrollLeft = Math.max(0, logicalX * next - (ax - wrapRect.left));
         wrap.scrollTop = Math.max(0, logicalY * next - (ay - wrapRect.top));
+    }
+
+    // 当前横竖屏判断：按可视区方向（matchMedia / 宽高）来，和画布容器实际布局保持一致；
+    // 桌面 WebView 的 screen.orientation 经常固定报 landscape，不能直接拿来信的说~
+    function currentOrientationKind() {
+        try {
+            if (typeof root.matchMedia === "function") {
+                return root.matchMedia("(orientation: landscape)").matches ? "landscape" : "portrait";
+            }
+        } catch (e) { /* 忽略 */ }
+        return (root.innerWidth > root.innerHeight) ? "landscape" : "portrait";
+    }
+
+    function isLandscapeNow() {
+        return currentOrientationKind() === "landscape";
+    }
+
+    function updateOrientButton(ui) {
+        if (!ui || !ui.orientBtn) { return; }
+        var landscape = isLandscapeNow();
+        if (ui.orientText) {
+            ui.orientText.textContent = tr(landscape ? "竖屏" : "横屏");
+        }
+        var tipText = tr(landscape ? "切换为竖屏显示" : "切换为横屏显示");
+        ui.orientBtn.title = tipText;
+        ui.orientBtn.setAttribute("aria-label", tipText);
+        ui.orientBtn.classList.toggle("isLandscape", landscape);
+        ui.orientBtn.setAttribute("aria-pressed", landscape ? "true" : "false");
+    }
+
+    function promptManualRotate(target) {
+        var message = target === "landscape"
+            ? "当前浏览器无法自动锁定屏幕方向，请手动把设备转成横屏，画布会自动适配的说~"
+            : "当前浏览器无法自动锁定屏幕方向，请手动把设备转回竖屏，画布会自动适配的说~";
+        safeTip(tr(message), 3600);
+    }
+
+    // 浏览器里有的 lock() 会 resolve 却因为没进全屏之类的没真转过去，稍等一下确认一眼，没转就提示手动旋转~
+    function verifyOrientationLater(ui, target, delay) {
+        var token = (ui.orientRequestToken || 0) + 1;
+        ui.orientRequestToken = token;
+        setTimeout(function () {
+            if (state !== ui || ui.orientRequestToken !== token) { return; }
+            var reached = (target === "landscape") === isLandscapeNow();
+            if (!reached) { promptManualRotate(target); }
+        }, delay || 550);
+    }
+
+    function handleOrientClick(ui) {
+        if (!ui) { return; }
+        var currentKind = isLandscapeNow() ? "landscape" : "portrait";
+        var target = currentKind === "landscape" ? "portrait" : "landscape";
+        // 原生锁屏在转屏完成前再点一次时，按上一次的目标反过来切，保证连点也是横竖来回切~
+        if (ui.plusLockTarget && ui.plusLockTarget !== currentKind) {
+            target = ui.plusLockTarget === "landscape" ? "portrait" : "landscape";
+        }
+        // 手机原生环境（HBuilderX 的 plus）直接走 plus.screen.lockOrientation，点一下锁横屏、再点锁回竖屏~
+        var plusObj = null;
+        try { plusObj = root.plus; } catch (e) { plusObj = null; }
+        if (plusObj && plusObj.screen && typeof plusObj.screen.lockOrientation === "function") {
+            try {
+                plusObj.screen.lockOrientation(target);
+                ui.plusLockTarget = target;
+                // 原生环境真的会转屏，后面的缩放适配交给 resize / orientationchange 监听就行~
+                return;
+            } catch (e2) { /* 原生锁定失败就继续试浏览器标准 API */ }
+        }
+        // 浏览器标准 Screen Orientation API；大多数浏览器要全屏才允许锁，失败就降级提示手动旋转~
+        var so = null;
+        try { so = root.screen && root.screen.orientation; } catch (e3) { so = null; }
+        if (so && typeof so.lock === "function") {
+            try {
+                var ret = so.lock(target);
+                if (ret && typeof ret.then === "function") {
+                    ret.then(function () {
+                        verifyOrientationLater(ui, target);
+                    }, function () {
+                        promptManualRotate(target);
+                    });
+                    return;
+                }
+                verifyOrientationLater(ui, target);
+                return;
+            } catch (e4) {
+                promptManualRotate(target);
+                return;
+            }
+        }
+        promptManualRotate(target);
+    }
+
+    // 按容器当前实际尺寸自动适配一次缩放，让整张蓝图画布落进可视区里；
+    // 之后用户用滚轮 / 双指捏合 / 百分比按钮微调时还是原来的 applyZoom，不会被这里的适配抢走~
+    function fitCanvasToView(ui) {
+        if (!ui || !ui.canvasWrap) { return; }
+        var viewW = ui.canvasWrap.clientWidth;
+        var viewH = ui.canvasWrap.clientHeight;
+        if (viewW <= 0 || viewH <= 0) { return; }
+        var extent = measureCanvasLogicalSize(ui);
+        var pad = 16;
+        var fit = Math.min((viewW - pad * 2) / extent.width, (viewH - pad * 2) / extent.height);
+        if (!isFinite(fit) || fit <= 0) { return; }
+        // 自动适配不放大超过 100%，避免只有一两个节点时画面糊得太大；
+        // 取两位小数时向下取整，宁可少 1% 也不要因为四舍五入刚好溢出容器~
+        var next = Math.max(ZOOM_MIN, Math.min(1, fit));
+        next = Math.max(ZOOM_MIN, Math.floor(next * 100) / 100);
+        // 蓝图画布是 DOM 节点 + transform 缩放，不存在位图 canvas 的 DPI 缩放问题；
+        // 但旋转后容器尺寸变了，这里按最新的 clientWidth / clientHeight 重算缩放并重画连线，
+        // 不沿用竖屏时那一套缩放值，免得画面过小或溢出~
+        ui.zoom = next;
+        updateCanvasSize(ui);
+        updateZoomLabel(ui);
+        renderWires(ui);
+        ui.canvasWrap.scrollLeft = 0;
+        ui.canvasWrap.scrollTop = 0;
+    }
+
+    // 只有横竖屏真的换了才重新适配一次缩放；同方向下的 resize 只重算画布外框和连线，保留用户手动调好的缩放~
+    function syncBlueprintOrientation(ui, forceFit) {
+        if (!ui) { return; }
+        var kind = currentOrientationKind();
+        if (ui.plusLockTarget && ui.plusLockTarget === kind) {
+            // 原生锁定的目标方向已经转到位了，清掉待切换标记~
+            ui.plusLockTarget = "";
+        }
+        updateOrientButton(ui);
+        if (forceFit || ui.fitOrientation !== kind) {
+            ui.fitOrientation = kind;
+            fitCanvasToView(ui);
+        } else {
+            updateCanvasSize(ui);
+            renderWires(ui);
+        }
+    }
+
+    function scheduleBlueprintOrientationSync(ui) {
+        if (!ui) { return; }
+        updateOrientButton(ui);
+        if (ui.orientationTimer) { clearTimeout(ui.orientationTimer); }
+        ui.orientationTimer = setTimeout(function () {
+            ui.orientationTimer = 0;
+            if (state !== ui) { return; }
+            syncBlueprintOrientation(ui, false);
+        }, 180);
     }
 
     function portElement(ui, nodeId, portId, dir) {
@@ -1298,6 +1475,9 @@
         ui.zoomLabel.addEventListener("click", function () {
             applyZoom(ui, 1);
         });
+        ui.orientBtn.addEventListener("click", function () {
+            handleOrientClick(ui);
+        });
         // 鼠标滚轮直接缩放画布：围绕鼠标位置缩放，范围和百分比按钮保持一致~
         ui.canvasWrap.addEventListener("wheel", function (ev) {
             if (!ev) { return; }
@@ -1355,7 +1535,10 @@
         }
         if (typeof root.addEventListener === "function") {
             root.addEventListener("resize", function () {
-                if (state && state === ui) { renderWires(ui); }
+                if (state && state === ui) { scheduleBlueprintOrientationSync(ui); }
+            });
+            root.addEventListener("orientationchange", function () {
+                if (state && state === ui) { scheduleBlueprintOrientationSync(ui); }
             });
         }
     }
@@ -1369,8 +1552,10 @@
                 var ui = state;
                 if (typeof root.requestAnimationFrame === "function") {
                     root.requestAnimationFrame(function () {
-                        if (state === ui) { renderWires(ui); }
+                        if (state === ui) { syncBlueprintOrientation(ui, false); }
                     });
+                } else {
+                    syncBlueprintOrientation(ui, false);
                 }
             }
             return state;
