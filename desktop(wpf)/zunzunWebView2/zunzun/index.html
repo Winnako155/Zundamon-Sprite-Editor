@@ -1121,7 +1121,22 @@
         <div class="localSpriteView_buttons">
             <button type="button" id="button_customSpriteImport" onclick="zseOpenCustomPsdPicker()" style="padding: 10px 20px; margin-right: 10px; border: 1px solid var(--color-primary); border-radius: 5px; background-color: var(--ui-surface); color: var(--color-primary-dark); font-family: inherit; font-size: 14px; white-space: nowrap; cursor: pointer;">导入自定义立绘 PSD</button>
             <button type="button" id="button_customSpritePack" onclick="zseOpenSpritePackPicker()" style="padding: 10px 20px; margin-right: 10px; border: 1px solid var(--color-primary); border-radius: 5px; background-color: var(--ui-surface); color: var(--color-primary-dark); font-family: inherit; font-size: 14px; white-space: nowrap; cursor: pointer;">导入立绘打包</button>
+            <button type="button" id="button_remoteSpriteImport" onclick="zseOpenSpriteRemoteView()" style="padding: 10px 20px; margin-right: 10px; border: 1px solid var(--color-primary); border-radius: 5px; background-color: var(--ui-surface); color: var(--color-primary-dark); font-family: inherit; font-size: 14px; white-space: nowrap; cursor: pointer;">从远程导入</button>
             <button type="button" id="button_localSpriteClose" onclick="hideLocalSpriteView()">关闭</button>
+        </div>
+    </div>
+
+    <!-- 远程立绘：从远程素材仓清单拉取可导入的 .zsepsd 打包，Gitee 优先、GitHub 回退 -->
+    <div id="remoteSpriteView_backGround" onclick="hideRemoteSpriteView()"></div>
+    <div id="remoteSpriteView">
+        <div class="localSpriteTitleRow">
+            <h2>远程立绘</h2>
+            <button class="lipHelpButton" type="button" onclick="showRemoteSpriteHelp()" aria-label="远程立绘说明">?</button>
+        </div>
+        <p id="remoteSpriteView_hint">正在获取远程立绘清单...</p>
+        <div id="remoteSpriteView_list"></div>
+        <div class="localSpriteView_buttons">
+            <button type="button" id="button_remoteSpriteClose" onclick="hideRemoteSpriteView()">关闭</button>
         </div>
     </div>
 
@@ -1181,6 +1196,7 @@
 <script src="decideView.js"></script>
 <script src="res/js/zse-custom-sprite.js"></script>
 <script src="res/js/zse-sprite-pack.js"></script>
+<script src="res/js/zse-sprite-remote.js"></script>
 <!-- 互斥逻辑：执行引擎 / 本机存储 / 编辑器界面各管一块 -->
 <script src="res/js/zse-mutex-engine.js"></script>
 <script src="res/js/zse-mutex-store.js"></script>
