@@ -166,7 +166,11 @@
             var last = p.charAt(p.length - 1);
             if (isHanzi(last)) { v = hanziVowel(last) || guessHanzi(p); }
             else if (isKana(last)) { v = vowelOfKana(p); }
-            else if (/^[A-Za-z:']+$/.test(p)) { v = vowelOfPinyin(p); }
+            else if (/^[A-Za-z:'0-9\-]+$/.test(p)) {
+                // 带声调数字（hao3）和尾横线（a-）的拼音也要认：先剥掉尾横线，
+                // 声调数字交给 vowelOfPinyin 自己 replace 掉~
+                v = vowelOfPinyin(p.replace(/-+$/, ""));
+            }
             if (!v && isHanzi(p.charAt(0))) { v = hanziVowel(p.charAt(0)); }
             if (v) { return v; }
         }
@@ -224,8 +228,12 @@
             var key = kv[1].toLowerCase();
             var val = kv[2];
             if (!cur) {
-                if (key === "tempo") { tempo = parseFloat(val) || tempo; }
-                else if (key === "preutterance") { globalPre = parseFloat(val) || 0; }
+                // 多轨工程只看第一轨：[#TRACKEND] 之后、或第二轨的 [#SETTING] 之后的
+                // Tempo 不属于第一轨，写进全局会把第一轨的时长整体算错~
+                if (!ended) {
+                    if (key === "tempo") { tempo = parseFloat(val) || tempo; }
+                    else if (key === "preutterance") { globalPre = parseFloat(val) || 0; }
+                }
                 continue;
             }
             if (key === "length") { cur.length = parseInt(val, 10) || 0; }
@@ -236,6 +244,9 @@
         flush();
 
         // ticks → 毫秒：每拍 480 ticks。音符里带 Tempo= 时按当时的速度算。
+        // 起音按 preutterance 提前（t - preMs）：先如实算出来，最后再统一平移。
+        // 以前每个音符都先 Math.max(0, ...) 夹一次，等于让音符各自抢跑，
+        // 相邻段会重叠（vowelAt 的二分查找假定段不重叠），平移那一步也永远走不到~
         var t = 0;
         var out = [];
         for (var k = 0; k < notes.length; k++) {
@@ -245,18 +256,22 @@
             var preMs = isFinite(n.pre) ? n.pre : globalPre;
             var vowel = vowelOf(n.lyric);
             out.push({
-                t: Math.max(0, t - preMs),   // 起音比音符起点早 preutterance
+                t: t - preMs,        // 起音比音符起点早 preutterance
+                end: t + durMs,      // 音符本身的收尾（不含 preutterance）
                 dur: durMs,
                 lyric: n.lyric,
                 vowel: vowel || "cont"
             });
             t += durMs;
         }
-        // 起音被 preutterance 拉到负数的，整体平移到 0
+        // 起音被拉到负数的，整条时间轴平移到 0
         var shift = 0;
         if (out.length && out[0].t < 0) {
             shift = -out[0].t;
-            for (var s = 0; s < out.length; s++) { out[s].t += shift; }
+            for (var s = 0; s < out.length; s++) {
+                out[s].t += shift;
+                out[s].end += shift;
+            }
         }
         return { tempo: tempo, preutterance: globalPre, shift: shift, notes: out };
     }
@@ -273,11 +288,16 @@
             var n = notes[i];
             var prev = segs.length ? segs[segs.length - 1] : null;
             var start = n.t;
+            // preutterance 会把起音压进上一个音符里：夹到上一段的结尾，
+            // 保证段与段不重叠（vowelAt 的二分查找靠这个前提）~
+            if (prev && start < prev.t1) { start = prev.t1; }
+            var end = (typeof n.end === "number") ? n.end : (start + n.dur);
+            if (end <= start) { end = start + 1; }
             // 音符之间有空档：补一段休止，避免把上一段的嘴型延续过去
             if (prev && start > prev.t1 + 1) {
                 segs.push({ t0: prev.t1, t1: start, vowel: "rest", next: n.vowel });
             }
-            segs.push({ t0: start, t1: start + n.dur, vowel: n.vowel, lyric: n.lyric });
+            segs.push({ t0: start, t1: end, vowel: n.vowel, lyric: n.lyric });
         }
         // 每段的「下一个元音」，用于尾部过渡
         for (var j = 0; j < segs.length; j++) {
