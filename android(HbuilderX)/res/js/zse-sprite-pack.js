@@ -54,6 +54,45 @@
         return "custom_" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
     }
 
+    // 归一化包内携带的 UST 口型数据（嘴集帧位图 + 元音映射）；非法或缺省时返回 null
+    function sanitizeLip(lip) {
+        if (!lip || typeof lip !== "object") { return null; }
+        var frames = [];
+        if (Array.isArray(lip.frames)) {
+            for (var i = 0; i < lip.frames.length; i++) {
+                var fr = lip.frames[i] || {};
+                var img = String(fr.img || "");
+                if (!img || img.length < 32) { continue; }
+                frames.push({
+                    id: String(fr.id || ("mouth_" + (i + 1))),
+                    name: String(fr.name || ""),
+                    x: Number(fr.x) || 0,
+                    y: Number(fr.y) || 0,
+                    w: Number(fr.w != null ? fr.w : fr.width) || 0,
+                    h: Number(fr.h != null ? fr.h : fr.height) || 0,
+                    img: img
+                });
+            }
+        }
+        var map = null;
+        if (lip.map && typeof lip.map === "object") {
+            map = {};
+            Object.keys(lip.map).forEach(function (v) {
+                var cands = lip.map[v];
+                if (Array.isArray(cands)) {
+                    var cleaned = cands.map(function (c) { return String(c); }).filter(Boolean);
+                    if (cleaned.length) { map[v] = cleaned; }
+                }
+            });
+            if (!Object.keys(map).length) { map = null; }
+        }
+        if (!frames.length && !map) { return null; }
+        var out = { version: 1, mouthSet: String(lip.mouthSet || "zun1.1") };
+        if (frames.length) { out.frames = frames; }
+        if (map) { out.map = map; }
+        return out;
+    }
+
     // ---------------- 打包（record -> 打包对象） ----------------
 
     // 从一条立绘记录抽出可随包分发的字段；运行时缓存（stats、临时状态）不打包
@@ -89,6 +128,9 @@
             // 软件私有配置：分组结构、单选互斥、元素变换、闭眼与嘴眼标记
             config: record.config || null
         };
+        // 可选：包内携带的 UST 口型数据（嘴集帧位图 + 元音映射）；旧版本读取会自动忽略该字段
+        var lip = sanitizeLip(record.lip);
+        if (lip) { sprite.lip = lip; }
         // 可选：随包内嵌原始 PSD 二进制（base64）。导入时留存了源文件就一并带走，
         // 没有（旧包 / 内置立绘 / 未留存源的记录）则不带该字段，旧版本读取也会自动忽略。
         if (record.psd && record.psd.base64) {
@@ -220,6 +262,9 @@
             // 互斥规则原样带回，导入登记后再写回本机存储
             mutex: sprite.mutex || null
         };
+        // UST 口型数据（可选）：包里带了就归一化带回，没带则为空，不影响旧包导入
+        var lip = sanitizeLip(sprite.lip);
+        if (lip) { record.lip = lip; }
 
         // 原始 PSD 源（可选）：包里带了就归一化带回，没带则置空，不影响旧包导入
         var psd = sprite.psd || null;

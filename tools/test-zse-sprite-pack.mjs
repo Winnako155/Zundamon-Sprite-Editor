@@ -106,3 +106,61 @@ test("兼容：旧包不带 psd 字段时还原为 null", () => {
   const rec = pack.validate(data).record;
   assert.equal(rec.psd, null);
 });
+
+function makeLip() {
+  return {
+    version: 1,
+    mouthSet: "zun1.1",
+    frames: [
+      { id: "Mufu", name: "姆呼", x: 465, y: 479, w: 66, h: 18, img: DOT_PNG },
+      { id: "Hoa-", name: "呼啊—", x: 465, y: 463, w: 63, h: 53, img: DOT_PNG },
+    ],
+    map: { a: ["Hoa-"], i: ["Uhee"], u: ["O"], e: ["Hoa"], o: ["Hou"], closed: ["N", "Nn-"] },
+  };
+}
+
+test("打包：UST 嘴集帧与元音映射随包内嵌并在校验后还原", () => {
+  const pack = loadPack();
+  const record = makeRecord();
+  record.lip = makeLip();
+  const data = pack.build(record);
+  assert.equal(data.sprite.lip.frames.length, 2);
+  assert.equal(data.sprite.lip.frames[1].id, "Hoa-");
+  assert.deepEqual(data.sprite.lip.map.a, ["Hoa-"]);
+
+  const rec = pack.validate(data).record;
+  assert.equal(rec.lip.frames.length, 2);
+  assert.equal(rec.lip.frames[0].name, "姆呼");
+  assert.equal(rec.lip.frames[0].w, 66);
+  assert.equal(rec.lip.frames[0].img, DOT_PNG);
+  assert.deepEqual(rec.lip.map.closed, ["N", "Nn-"]);
+  assert.equal(rec.lip.mouthSet, "zun1.1");
+});
+
+test("兼容：旧包不带 lip 字段时还原为空", () => {
+  const pack = loadPack();
+  const data = pack.build(makeRecord());
+  assert.equal(data.sprite.lip, undefined);
+  const rec = pack.validate(data).record;
+  assert.equal(rec.lip, undefined);
+});
+
+test("归一化：缺图帧被丢弃，帧与映射都为空时不保留 lip 字段", () => {
+  const pack = loadPack();
+  const record = makeRecord();
+  record.lip = {
+    frames: [{ id: "bad", name: "坏帧", img: "short" }, { id: "ok", img: DOT_PNG }],
+    map: {},
+  };
+  const data = pack.build(record);
+  assert.equal(data.sprite.lip.frames.length, 1);
+  const rec = pack.validate(data).record;
+  assert.equal(rec.lip.frames.length, 1);
+  assert.equal(rec.lip.map, undefined);
+
+  const empty = makeRecord();
+  empty.lip = { frames: [], map: {} };
+  const dataEmpty = pack.build(empty);
+  assert.equal(dataEmpty.sprite.lip, undefined);
+  assert.equal(pack.validate(dataEmpty).record.lip, undefined);
+});
