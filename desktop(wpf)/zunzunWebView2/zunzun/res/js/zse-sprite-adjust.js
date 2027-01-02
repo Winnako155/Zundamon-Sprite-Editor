@@ -1068,7 +1068,7 @@
         }
         ensureInsertAssetInput();
         byId("zseAdjustOffsetReset").addEventListener("click", function () {
-            var sel = adjustState && adjustState.selected;
+            var sel = getActiveAdjustSelection();
             if (!sel || !sel.item) { return; }
             sel.item.dx = 0;
             sel.item.dy = 0;
@@ -1079,16 +1079,20 @@
             syncInspector();
             schedulePreviewDraw();
         });
-        // 关闭调节面板：和再点一次「调节」一样，收起面板并取消聚焦高亮~
+        // 关闭调节面板：和再点一次「调节」一样，收起面板并取消当前那套选中项的聚焦高亮~
         byId("zseAdjustInspectorClose").addEventListener("click", function () {
             if (!adjustState) { return; }
-            adjustState.selected = null;
+            if (adjustState.activeSelection === "preview") {
+                adjustState.previewSelected = null;
+            } else {
+                adjustState.selected = null;
+            }
             adjustState.inspectorOpen = false;
             syncInspector();
             schedulePreviewDraw();
         });
         byId("zseAdjustOffsetX").addEventListener("input", function () {
-            var sel = adjustState && adjustState.selected;
+            var sel = getActiveAdjustSelection();
             if (!sel || !sel.item) { return; }
             var limits = getAdjustOffsetLimits();
             sel.item.dx = clampOffsetValue(this.value, limits.x);
@@ -1097,7 +1101,7 @@
             schedulePreviewDraw();
         });
         byId("zseAdjustOffsetY").addEventListener("input", function () {
-            var sel = adjustState && adjustState.selected;
+            var sel = getActiveAdjustSelection();
             if (!sel || !sel.item) { return; }
             var limits = getAdjustOffsetLimits();
             sel.item.dy = clampOffsetValue(this.value, limits.y);
@@ -1106,28 +1110,28 @@
             schedulePreviewDraw();
         });
         byId("zseAdjustScale").addEventListener("input", function () {
-            var sel = adjustState && adjustState.selected;
+            var sel = getActiveAdjustSelection();
             if (!sel || !sel.item) { return; }
             sel.item.scale = normalizeItemScale(Number(this.value) / 100);
             byId("zseAdjustScaleText").textContent = formatPercent(sel.item.scale);
             schedulePreviewDraw();
         });
         byId("zseAdjustOpacity").addEventListener("input", function () {
-            var sel = adjustState && adjustState.selected;
+            var sel = getActiveAdjustSelection();
             if (!sel || !sel.item) { return; }
             sel.item.opacity = normalizeItemOpacity(Number(this.value) / 100);
             byId("zseAdjustOpacityText").textContent = formatPercent(sel.item.opacity);
             schedulePreviewDraw();
         });
         byId("zseAdjustRotation").addEventListener("input", function () {
-            var sel = adjustState && adjustState.selected;
+            var sel = getActiveAdjustSelection();
             if (!sel || !sel.item) { return; }
             sel.item.rotation = normalizeItemRotation(Number(this.value) || 0);
             byId("zseAdjustRotationText").textContent = formatRotation(sel.item.rotation);
             schedulePreviewDraw();
         });
         byId("zseAdjustFlipX").addEventListener("click", function () {
-            var sel = adjustState && adjustState.selected;
+            var sel = getActiveAdjustSelection();
             if (!sel || !sel.item) { return; }
             sel.item.flipX = !normalizeItemFlipX(sel.item.flipX);
             syncInspector();
@@ -1888,7 +1892,11 @@
             closedEyes: collectInitialClosedEyes(groups, builtCustom.rootClosedEyes),
             // 记下打开时原本的图层数，取消时可以把插入素材多出来的图层收掉~
             customBaseLayerCount: (record.layers || []).length,
-            selected: pickInitialSelection(groups),
+            // 分组与图层列表和预览区各用一套选中项，互相同步就拆开的说~
+            selected: null,
+            previewSelected: pickInitialSelection(groups),
+            activeSelection: "list",
+            inspectorOpen: false,
             raw: null,
             rawItemMap: null
         };
@@ -1941,7 +1949,11 @@
                     removedRefs: removedRefs,
                     groups: groups,
                     closedEyes: collectInitialClosedEyes(groups, builtBuiltin.rootClosedEyes),
-                    selected: pickInitialSelection(groups)
+                    // 分组与图层列表和预览区各用一套选中项，互相同步就拆开的说~
+                    selected: null,
+                    previewSelected: pickInitialSelection(groups),
+                    activeSelection: "list",
+                    inspectorOpen: false
                 };
                 adjustState.__sig = adjustSignature(adjustState);
                 showAdjustPage();
@@ -2005,9 +2017,12 @@
                     closedEyes: collectInitialClosedEyes(groups, builtCustomEdit.rootClosedEyes),
                     // 记下打开时原本的图层数，取消时可以把插入素材多出来的图层收掉~
                     customBaseLayerCount: (model.layers || []).length,
-                    selected: pickInitialSelection(groups),
-                // 元素调节面板默认收起，点卡片上的「调节」按钮或拖动画板元素时才展开~
-                inspectorOpen: false,
+                    // 分组与图层列表和预览区各用一套选中项，互相同步就拆开的说~
+                    selected: null,
+                    previewSelected: pickInitialSelection(groups),
+                    activeSelection: "list",
+                    // 元素调节面板默认收起，点卡片上的「调节」按钮或拖动画板元素时才展开~
+                    inspectorOpen: false,
                     raw: null,
                     rawItemMap: null
                 };
@@ -2672,7 +2687,9 @@
                 nameInput.setAttribute("aria-label", uiText("分组名称"));
                 nameInput.addEventListener("input", function () {
                     group.name = this.value;
+                    // 两套选中项都可能挂着这个分组，改分组名时都要跟着刷新面板里的显示名~
                     if (adjustState.selected && adjustState.selected.group === group) { syncInspector(); }
+                    if (adjustState.previewSelected && adjustState.previewSelected.group === group) { syncInspector(); }
                 });
                 nameInput.addEventListener("click", function (e) { if (e.stopPropagation) { e.stopPropagation(); } });
                 head.appendChild(indexEl);
@@ -2779,7 +2796,9 @@
         nameInput.setAttribute("aria-label", "元素名称");
         nameInput.addEventListener("input", function () {
             item.name = this.value;
+            // 列表选中项或预览选中项是同一个元素时，都要把新名字同步到调节面板~
             if (adjustState.selected && adjustState.selected.item === item) { syncInspector(); }
+            if (adjustState.previewSelected && adjustState.previewSelected.item === item) { syncInspector(); }
         });
         nameInput.addEventListener("click", function (e) {
             if (e.stopPropagation) { e.stopPropagation(); }
@@ -2817,20 +2836,55 @@
         return card;
     }
 
+    // ---------- 两套独立选中项：分组与图层列表 vs 预览画布 ----------
+    // 列表这套（adjustState.selected）给卡片聚焦、排序 / 重命名 / 增删等列表操作和列表侧的调节入口用；
+    // 预览这套（adjustState.previewSelected）给画布虚线框、点选和拖动用，两边互不覆盖~
+    // 调节面板同一时间只展示当前操作的那一套，靠 activeSelection 记着来源；
+    // 这样依赖「当前选中元素」的滑条 / 重置 / 关闭按钮都能拿到对应那一套选中项~
+    function getAdjustListSelection() {
+        if (!adjustState || !adjustState.selected || !adjustState.selected.item) { return null; }
+        return adjustState.selected;
+    }
+
+    function getAdjustPreviewSelection() {
+        if (!adjustState || !adjustState.previewSelected || !adjustState.previewSelected.item) { return null; }
+        return adjustState.previewSelected;
+    }
+
+    function getActiveAdjustSelection() {
+        if (!adjustState) { return null; }
+        if (adjustState.activeSelection === "preview") { return getAdjustPreviewSelection(); }
+        return getAdjustListSelection();
+    }
+
+    // 列表侧选中（卡片上的「调节」等）：只动列表这套选中项，预览区选中的元素保持原样~
     function selectAdjustItem(group, item) {
         if (!adjustState) { return; }
         // 调节一个当前没显示的元素时，顺手把它显示出来，画板和虚框才看得到~
         if (item && !item._simPicked) { item._simPicked = true; }
         adjustState.selected = { group: group, item: item };
+        adjustState.activeSelection = "list";
         adjustState.inspectorOpen = true;
         syncInspector();
         schedulePreviewDraw();
     }
 
-    // 单选聚焦开关：同一元素再点一次就取消聚焦并收起调节面板，点别的元素切过去~
+    // 预览侧选中（画布点选 / 拖动）：只动预览这套选中项，分组列表里的选中项保持原样~
+    // 不碰 _simPicked，也不改 adjustState.selected，两边互不串台~
+    function selectPreviewItem(group, item) {
+        if (!adjustState || !item) { return; }
+        adjustState.previewSelected = { group: group, item: item };
+        adjustState.activeSelection = "preview";
+        adjustState.inspectorOpen = true;
+        syncInspector();
+        schedulePreviewDraw();
+    }
+
+    // 列表侧聚焦开关：同一元素再点一次就取消列表选中并收起调节面板，点别的元素切过去~
     function toggleAdjustItemFocus(group, item) {
         if (!adjustState) { return; }
-        if (adjustState.inspectorOpen && adjustState.selected && adjustState.selected.item === item) {
+        if (adjustState.inspectorOpen && adjustState.activeSelection !== "preview"
+            && adjustState.selected && adjustState.selected.item === item) {
             adjustState.selected = null;
             adjustState.inspectorOpen = false;
             syncInspector();
@@ -2838,6 +2892,20 @@
             return;
         }
         selectAdjustItem(group, item);
+    }
+
+    // 预览侧聚焦开关：只切换预览选中项，列表侧的选中卡片保持不动~
+    function togglePreviewItemFocus(group, item) {
+        if (!adjustState || !group || !item) { return; }
+        if (adjustState.inspectorOpen && adjustState.activeSelection === "preview"
+            && adjustState.previewSelected && adjustState.previewSelected.item === item) {
+            adjustState.previewSelected = null;
+            adjustState.inspectorOpen = false;
+            syncInspector();
+            schedulePreviewDraw();
+            return;
+        }
+        selectPreviewItem(group, item);
     }
 
     // 显示 / 隐藏开关：尊重分组「多选」设置——没开多选的分组点另一个元素时先关掉同组原来的显示，只留一个~
@@ -2929,11 +2997,12 @@
         }
     }
 
-    // 标记卡片显示态和当前聚焦项：显示态可以多个，聚焦一次只亮一个~
+    // 标记卡片显示态和列表侧当前选中的元素：显示态可以多个，列表选中一次只亮一个，
+    // 只看列表自己的选中项，预览区的选中不会影响这里~
     function refreshAdjustFocusCards() {
         var cards = document.querySelectorAll("#zseAdjustGroups .zseAdjustItem");
-        var target = (adjustState && adjustState.inspectorOpen && adjustState.selected)
-            ? adjustState.selected.item : null;
+        var listSel = getAdjustListSelection();
+        var target = listSel ? listSel.item : null;
         for (var i = 0; i < cards.length; i++) {
             var cardItem = cards[i]._adjustItem;
             cards[i].classList.toggle("isShown", !!(cardItem && cardItem._simPicked));
@@ -3573,6 +3642,7 @@
             if (!firstAdded) { firstAdded = item; }
         }
         if (firstAdded) {
+            // 只在列表这套选中项里聚焦新插入的素材，不碰预览区自己的选中项~
             adjustState.selected = { group: group, item: firstAdded };
         }
         renderGroups();
@@ -3641,8 +3711,12 @@
         }
         item.closedEye = false;
         syncClosedEyesState();
+        // 搬到别的分组只是换归属分组，两套选中项里挂着这个元素的话一起把分组指针更新，元素本身不换~
         if (adjustState.selected && adjustState.selected.item === item) {
             adjustState.selected.group = targetGroup;
+        }
+        if (adjustState.previewSelected && adjustState.previewSelected.item === item) {
+            adjustState.previewSelected.group = targetGroup;
         }
         renderGroups();
         schedulePreviewDraw();
@@ -3669,6 +3743,7 @@
                     if (!adjustState.removedRefs) { adjustState.removedRefs = {}; }
                     adjustState.removedRefs[String(item.ref)] = true;
                 }
+                // 删除后各自那套选中项如果挂的是被删元素，就各自换成同组相邻项或初始项~
                 if (adjustState.selected && adjustState.selected.item === item) {
                     if (group.items.length) {
                         adjustState.selected = {
@@ -3677,6 +3752,16 @@
                         };
                     } else {
                         adjustState.selected = pickInitialSelection(adjustState.groups);
+                    }
+                }
+                if (adjustState.previewSelected && adjustState.previewSelected.item === item) {
+                    if (group.items.length) {
+                        adjustState.previewSelected = {
+                            group: group,
+                            item: group.items[Math.min(idx, group.items.length - 1)]
+                        };
+                    } else {
+                        adjustState.previewSelected = pickInitialSelection(adjustState.groups);
                     }
                 }
                 renderGroups();
@@ -3693,6 +3778,9 @@
         if (adjustState.selected && adjustState.selected.group === group) {
             adjustState.selected = pickInitialSelection(groups);
         }
+        if (adjustState.previewSelected && adjustState.previewSelected.group === group) {
+            adjustState.previewSelected = pickInitialSelection(groups);
+        }
     }
 
     function absorbAndRemoveGroup(sourceGroup, targetGroup) {
@@ -3708,6 +3796,9 @@
             }
             if (adjustState.selected && adjustState.selected.item === item) {
                 adjustState.selected.group = targetGroup;
+            }
+            if (adjustState.previewSelected && adjustState.previewSelected.item === item) {
+                adjustState.previewSelected.group = targetGroup;
             }
         }
         sourceGroup.items = [];
@@ -3773,8 +3864,9 @@
         var flipText = byId("zseAdjustFlipXText");
         var resetBtn = byId("zseAdjustOffsetReset");
         var inspector = byId("zseAdjustInspector");
-        var sel = adjustState && adjustState.selected && adjustState.selected.item
-            ? adjustState.selected : null;
+        // 调节面板跟着当前操作的那套选中项走：从列表点「调节」就用列表选中项，
+        // 从预览画布点选 / 拖动就用预览选中项，两边互不串~
+        var sel = getActiveAdjustSelection();
         // 元素调节面板只在点了卡片「调节」按钮（或直接拖画板元素）后显示，收起时给列表多留点空间~
         if (inspector) { inspector.style.display = (sel && adjustState.inspectorOpen) ? "" : "none"; }
         refreshAdjustFocusCards();
@@ -4027,11 +4119,11 @@
         if (!point) { return; }
         var hit = findPreviewHitItem(point.x, point.y);
         if (!hit) { return; }
-        // 画板里点击只做单选聚焦 / 取消聚焦，显示和隐藏交给下面列表卡片~
-        toggleAdjustItemFocus(hit.group, hit.item);
-        // 真正聚焦到这个元素时，把下面列表平滑滚过来，和激活的「调节」按钮对齐~
-        if (adjustState && adjustState.inspectorOpen && adjustState.selected
-            && adjustState.selected.item === hit.item) {
+        // 画板里点击只切换预览区自己的选中项，分组与图层列表里的选中项保持原样~
+        togglePreviewItemFocus(hit.group, hit.item);
+        // 真正聚焦到预览里的这个元素时，把下面列表滚过来方便找，但不改列表的选中卡片~
+        if (adjustState && adjustState.inspectorOpen && adjustState.previewSelected
+            && adjustState.previewSelected.item === hit.item) {
             scrollAdjustItemIntoView(hit.group, hit.item);
         }
     }
@@ -4090,9 +4182,8 @@
         if (!st.dragging) {
             if (Math.sqrt(moveX * moveX + moveY * moveY) < PREVIEW_DRAG_THRESHOLD) { return; }
             st.dragging = true;
-            // 开始拖动时先聚焦这个元素，下方元素调节面板和列表位置跟着切过来~
-            selectAdjustItem(st.group, st.item);
-            scrollAdjustItemIntoView(st.group, st.item);
+            // 开始拖动时只选中预览区这套，列表里的选中项不动~
+            selectPreviewItem(st.group, st.item);
             var canvasEl = byId("zseSpriteAdjustPreview");
             if (canvasEl) { canvasEl.classList.add("isDragging"); }
         }
@@ -4223,8 +4314,9 @@
         for (var i = 0; i < order.length; i++) {
             drawEntry(order[i].item);
         }
-        // 给当前聚焦且显示着的元素描一圈主题色虚线框，一眼看出现在调的是哪个~
-        var sel = adjustState.selected && adjustState.selected.item ? adjustState.selected.item : null;
+        // 给预览区选中的元素描一圈主题色虚线框，只看预览区自己这套选中项~
+        var previewSel = getAdjustPreviewSelection();
+        var sel = previewSel ? previewSel.item : null;
         if (sel && isAdjustItemPicked(sel)) {
             var selSource = getItemSource(sel);
             if (selSource) {
