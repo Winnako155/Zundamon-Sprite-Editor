@@ -985,6 +985,38 @@ body.panelNavCompact #setView{
     vertical-align: 1px;
     user-select: none;
 }
+/* 朗读对口型标题右侧的「项目文件」按钮：配色跟圆形问号 .lipHelpButton 同一套，
+   文字按钮做成小胶囊，挨着问号摆才不显突兀~
+   特异性要压过 #lipView button / #lipView button:hover 那几条整片规则的说~ */
+#lipView .lipTitleButton{
+    box-sizing: border-box;
+    height: 22px;
+    padding: 0 9px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    border: 1px solid var(--color-primary-border);
+    border-radius: 11px;
+    background-color: var(--color-primary-light);
+    color: var(--color-primary-dark);
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0.85;
+    transition: all 0.1s ease;
+}
+#lipView .lipTitleButton:hover{
+    opacity: 1;
+    transform: none;
+    background-color: var(--color-primary-dark);
+    border-color: var(--color-primary-dark);
+    color: #ffffff;
+}
+#lipView .lipTitleButton:active{
+    transform: scale(0.92);
+}
 
 /* 按钮里的同一个徽标：按钮底色就是主题色，浅底徽标会糊掉，这里换半透明白底 */
 .lipBetaTag--onButton{
@@ -1002,7 +1034,7 @@ body.panelNavCompact #setView{
 #setView .lipHelpButton, #dialogView .lipHelpButton,
 #dialogView_export .lipHelpButton, #dialogView_preset .lipHelpButton, #dialogView_region .lipHelpButton,
 #dialogView_lang .lipHelpButton,
-#zseSpriteAdjust .lipHelpButton, #localSpriteView .lipHelpButton, #settingsView .lipHelpButton{
+#zseSpriteAdjust .lipHelpButton, #localSpriteView .lipHelpButton, #settingsView .lipHelpButton, #projectPanel .lipHelpButton{
     width: 18px;
     height: 18px;
     min-width: 18px;
@@ -1024,7 +1056,7 @@ body.panelNavCompact #setView{
 #setView .lipHelpButton:hover, #dialogView .lipHelpButton:hover,
 #dialogView_export .lipHelpButton:hover, #dialogView_preset .lipHelpButton:hover, #dialogView_region .lipHelpButton:hover,
 #dialogView_lang .lipHelpButton:hover,
-#zseSpriteAdjust .lipHelpButton:hover, #localSpriteView .lipHelpButton:hover, #settingsView .lipHelpButton:hover{
+#zseSpriteAdjust .lipHelpButton:hover, #localSpriteView .lipHelpButton:hover, #settingsView .lipHelpButton:hover, #projectPanel .lipHelpButton:hover{
     opacity: 1;
     transform: none;
     background-color: var(--color-primary-dark); /* 悬浮统一深色主题色 */
@@ -1035,7 +1067,7 @@ body.panelNavCompact #setView{
 #setView .lipHelpButton:active, #dialogView .lipHelpButton:active,
 #dialogView_export .lipHelpButton:active, #dialogView_preset .lipHelpButton:active, #dialogView_region .lipHelpButton:active,
 #dialogView_lang .lipHelpButton:active,
-#zseSpriteAdjust .lipHelpButton:active, #localSpriteView .lipHelpButton:active, #settingsView .lipHelpButton:active{
+#zseSpriteAdjust .lipHelpButton:active, #localSpriteView .lipHelpButton:active, #settingsView .lipHelpButton:active, #projectPanel .lipHelpButton:active{
     transform: scale(0.9);
 }
 /* 电脑端 WebView2：「复制」按钮，把成品图写入系统剪贴板

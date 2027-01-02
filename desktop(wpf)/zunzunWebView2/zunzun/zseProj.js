@@ -27,6 +27,8 @@
  *   zseProjRestoreSaved()        恢复自动保存的那份
  *   zseProjSetAutoSave(enabled)  开关自动保存
  *   zseProjHelp()                打开「项目文件」说明弹窗
+ *   zseProjShowPanel()           弹出项目文件面板（对口型标题右侧的入口）
+ *   zseProjHidePanel()           收起项目文件面板
  *   zseProjReady()               没有挂起未落的区间（CLI 等它再导出）
  */
 (function () {
@@ -692,9 +694,9 @@
                 what + "\n" + projT("自动保存不含音频，恢复后请重新选择音频。"),
                 function () { zseProjRestoreSaved(); },
                 function () {
-                    // 取消就记住：这份存档以后不再主动问，需要时去设置里点「恢复上次」
+                    // 取消就记住：这份存档以后不再主动问，需要时去「项目文件」面板里点「恢复上次」
                     projMuteAsk();
-                    projStatus(projT("这次先不恢复，之后可在设置里点「恢复上次」"));
+                    projStatus(projT("这次先不恢复，之后可在「项目文件」里点「恢复上次」"));
                 }
             );
         };
@@ -712,6 +714,59 @@
             projT("命令行也能用：zse anim --project 项目.zseproj --audio 音频.wav -o 输出.gif")
         ];
         window.showDialog(projT("项目文件"), lines.join("\n"));
+    }
+
+    // ---------------- 项目文件面板 ----------------
+    // 入口原来在设置页里，后来搬到朗读对口型标题右侧了；面板本身只是把那几行原样
+    // 装进底部弹层，遮罩和上滑动效继续借 decideView 那一套（跟设置页同一个手感）~
+    var panelHideTimer = 0;
+
+    function zseProjShowPanel() {
+        var bg = projId("projectPanel_backGround");
+        var view = projId("projectPanel");
+        if (!bg || !view) { return; }
+        if (panelHideTimer) { clearTimeout(panelHideTimer); panelHideTimer = 0; }
+        bg.style.display = "block";
+        view.style.display = "flex";
+        // 先清旧动画再强制回流，连续开关也能重新播一遍进场动效~
+        view.style.animation = "none";
+        bg.style.animation = "none";
+        void view.offsetWidth;
+        var motion = window.zseSheetMotion;
+        if (motion && typeof motion.playShow === "function") {
+            motion.playShow(view, bg);
+        } else {
+            view.style.animation = "decideView_show 620ms forwards cubic-bezier(0.22, 1, 0.36, 1)";
+            bg.style.animation = "backGround_show 620ms forwards cubic-bezier(0.22, 1, 0.36, 1)";
+        }
+        // 面板平时藏着，打开时顺手把上次自动保存时间同步成最新的，免得看到旧值~
+        var saved = projReadSaved();
+        var el = projId("text_zseProjAutoTime");
+        if (el) {
+            el.textContent = saved && saved.savedAt ? projShowTime(saved.savedAt) : projT("尚未保存过");
+        }
+    }
+
+    function zseProjHidePanel() {
+        var bg = projId("projectPanel_backGround");
+        var view = projId("projectPanel");
+        if (!bg || !view) { return; }
+        if (view.style.display === "none" || panelHideTimer) { return; }
+        var motion = window.zseSheetMotion;
+        var hideMs = (motion && motion.HIDE_MS) ? motion.HIDE_MS : 420;
+        if (motion && typeof motion.playHide === "function") {
+            motion.playHide(view, bg);
+        } else {
+            view.style.animation = "decideView_hide 420ms forwards cubic-bezier(0.4, 0, 0.2, 1)";
+            bg.style.animation = "backGround_hide 420ms forwards cubic-bezier(0.4, 0, 0.2, 1)";
+        }
+        panelHideTimer = setTimeout(function () {
+            panelHideTimer = 0;
+            bg.style.display = "none";
+            view.style.display = "none";
+            bg.style.animation = "";
+            view.style.animation = "";
+        }, hideMs);
     }
 
     // ---------------- 初始化 ----------------
@@ -779,6 +834,8 @@
     window.zseProjCollect = projCollect;
     window.zseProjAutoTick = zseProjAutoTick;
     window.zseProjHelp = zseProjHelp;
+    window.zseProjShowPanel = zseProjShowPanel;
+    window.zseProjHidePanel = zseProjHidePanel;
     window.zseProjReady = function () { return !pendingRegions; };
     window.zseProjFormat = PROJ_FORMAT;
     window.zseProjVersion = PROJ_VERSION;

@@ -39,7 +39,7 @@
    1000          立绘选择页遮罩
    10000         立绘选择页
    10001 / 10002 设置页（从下往上滑出，复用 decideView 的遮罩和面板）
-   10003 / 10004 立绘管理面板 / 更新下载弹窗（在设置页之上）
+   10003 / 10004 立绘管理面板 / 更新下载弹窗 / 项目文件面板（在设置页之上）
    10005 / 10006 导出 / 区间分界 / 界面语言弹窗（从设置页点出的子弹窗，低于说明弹窗）
    10007 / 10008 立绘调整页（zse-custom-sprite.css）
    10009         共享遮罩（说明弹窗与模式选择弹窗共用，压住调整页、托住弹窗本体）
@@ -1281,6 +1281,29 @@
 html[data-theme="dark"] #settingsView{
     /* 深色下底部直接用面板底色，避免渐变最下面透出一层发白的边 */
     background-image: linear-gradient(180deg, var(--color-bg-gradient-top) 0%, var(--ui-surface) 100%);
+}
+/* 项目文件面板：从朗读对口型标题右侧弹出，遮罩和滑出动效跟设置页共用同一套~
+   高度跟着内容走（最多占八成屏），里面直接排设置页留下的 .settingsCard / .settingsRow */
+#projectPanel_backGround{
+    z-index: 10003;
+}
+#projectPanel{
+    z-index: 10004;
+    height: auto;
+    max-height: 82vh;
+    padding: 0;
+    overflow: hidden;
+    align-items: stretch;
+    border-radius: 12px 12px 0 0;
+    background-color: var(--ui-surface);
+    background-image: linear-gradient(180deg, var(--color-bg-gradient-top) 0%, rgba(255, 255, 255, 0.01) 100%);
+}
+html[data-theme="dark"] #projectPanel{
+    /* 深色下底部直接用面板底色，跟设置页保持一致，不露发白的边 */
+    background-image: linear-gradient(180deg, var(--color-bg-gradient-top) 0%, var(--ui-surface) 100%);
+}
+#projectPanel .settingsBody{
+    padding: 14px 12px 18px;
 }
 .settingsBody{
     flex: 1;
