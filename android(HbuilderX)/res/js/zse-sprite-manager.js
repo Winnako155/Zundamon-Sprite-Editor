@@ -160,24 +160,8 @@
 
         function paint(builtinList, localList) {
             list.innerHTML = "";
-            if (builtinList.length) {
-                var builtinTitle = document.createElement("p");
-                builtinTitle.className = "localSpriteSectionTitle";
-                builtinTitle.textContent = "内置立绘";
-                list.appendChild(builtinTitle);
-                for (var b = 0; b < builtinList.length; b++) {
-                    (function (b) {
-                        var item = builtinList[b];
-                        list.appendChild(createSpriteRow({
-                            actorKey: item.actorKey,
-                            name: item.name,
-                            icon: item.icon,
-                            meta: "内置立绘" + (item.painter ? " · 画师：" + item.painter : "") + " · 不可卸载",
-                            fallbackIcon: ""
-                        }));
-                    })(b);
-                }
-            }
+            // 用户自己导入的本地立绘排在前面，内置立绘跟在后面；
+            // 两份列表内部都保持读取时的原有顺序，分区标题也跟着这个顺序走的说~
             if (localList.length) {
                 var localTitle = document.createElement("p");
                 localTitle.className = "localSpriteSectionTitle";
@@ -210,6 +194,24 @@
                             })(config)
                         }));
                     })(l);
+                }
+            }
+            if (builtinList.length) {
+                var builtinTitle = document.createElement("p");
+                builtinTitle.className = "localSpriteSectionTitle";
+                builtinTitle.textContent = "内置立绘";
+                list.appendChild(builtinTitle);
+                for (var b = 0; b < builtinList.length; b++) {
+                    (function (b) {
+                        var item = builtinList[b];
+                        list.appendChild(createSpriteRow({
+                            actorKey: item.actorKey,
+                            name: item.name,
+                            icon: item.icon,
+                            meta: "内置立绘" + (item.painter ? " · 画师：" + item.painter : "") + " · 不可卸载",
+                            fallbackIcon: ""
+                        }));
+                    })(b);
                 }
             }
             if (builtinList.length || localList.length) {
