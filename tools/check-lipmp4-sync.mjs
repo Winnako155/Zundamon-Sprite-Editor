@@ -20,6 +20,8 @@ const FILES = [
   "android(HbuilderX)/lipMp4.js",
   "desktop(wpf)/zunzunWebView2/zunzun/zseProj.js",
   "android(HbuilderX)/zseProj.js",
+  "desktop(wpf)/zunzunWebView2/zunzun/lipUst.js",
+  "android(HbuilderX)/lipUst.js",
 ];
 
 const read = async (rel) => {

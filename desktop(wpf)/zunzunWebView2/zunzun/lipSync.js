@@ -37,6 +37,15 @@ var lipState = {
     // 片段衔接参数不放在全局：每个区间各自保存开头回弹 / 末尾挤压（见 lipRegionTrans）
     mouthList: null,        // 当前参与驱动的嘴部 rowList
     mouthFrames: [],        // 参与口型的嘴部素材，按高度（近似开口大小）从小到大排序
+    ustTrack: null,          // UST 乐谱跟踪表（LipUst.buildTrack 的结果）
+    ustName: "",             // 导入的 ust 文件名
+    ustNoteCount: 0,         // 音符数量（状态栏显示）
+    ustTempo: 0,             // 速度（状态栏显示）
+    ustOffset: 0,            // 音频相对乐谱的偏移（毫秒，自动对齐得出）
+    ustEnabled: true,        // 用户开关：关掉就回到纯响度判断
+    ustMouthMap: {},         // 元音 → 嘴部素材
+    ustError: "",            // 最近一次导入失败的原因（清掉旧乐谱后仍要告诉用户为什么）
+    ustImportTick: 0,        // 每次导入（成功 / 失败）自增，CLI 靠它判断「这次导入有结果了」
     spriteName: "",         // 上一次刷新时对应的立绘名，用于识别“播放中换立绘”
     regions: [],            // 区间样式：[{id,start,end,actor,ops}]，首尾相接铺满整条播放轨道
     regionSeed: 0,          // 区间 id 自增
@@ -476,7 +485,9 @@ function lipRefreshMouthLists() {
 
     if (!target) {
         lipState.mouthFrames = [];
+        lipUstResolveMouthMap();
         lipUpdateMouthHint();
+        lipUstUpdateStatus();
         return;
     }
     // 只取用户勾选的口型；没勾选时用整套兜底
@@ -487,7 +498,10 @@ function lipRefreshMouthLists() {
     lipState.mouthFrames = chosen.sort(function (a, b) {
         return (a.height || 0) - (b.height || 0);
     });
+    lipUstResolveMouthMap();
     lipUpdateMouthHint();
+    // 换立绘 / 改嘴部勾选之后，「对上 N 个元音素材」要跟着变，别停在旧结果~
+    lipUstUpdateStatus();
 }
 
 // ============================================================
@@ -587,10 +601,19 @@ function lipRefreshStatic() {
     lipDrawPreviewNow(true);
 }
 
-// 根据张嘴程度挑一帧嘴部素材
-function lipPickMouthFrame(openness) {
+// 根据张嘴程度挑一帧嘴部素材；vowel 由乐谱给出时优先按元音挑
+function lipPickMouthFrame(openness, vowel) {
     var frames = lipState.mouthFrames;
     if (!frames.length) { return null; }
+    var map = lipState.ustMouthMap || {};
+    if (vowel && lipState.ustEnabled && window.LipUst) {
+        if (vowel === "rest" || vowel === "closed" || openness < 0.05) {
+            if (map.closed) { return map.closed; }
+        }
+        else if (map[vowel]) {
+            return map[vowel];
+        }
+    }
     var idx = Math.round(lipClamp(openness, 0, 1) * (frames.length - 1));
     return frames[lipClamp(idx, 0, frames.length - 1)];
 }
@@ -1708,7 +1731,7 @@ function lipDrawScene(ctx, w, h, openness, bgColor, timeSec) {
     for (var i = 0; i < ops.length; i++) {
         var op = ops[i];
         if (op.type === "mouth") {
-            var frame = lipPickMouthFrame(openness);
+            var frame = lipPickMouthFrame(openness, lipVowelAt(timeSec || 0));
             if (!frame) { continue; }
             var mImg = lipImgCache[frame.img];
             if (!mImg) { continue; }
@@ -2845,6 +2868,137 @@ function lipOpennessAt(t) {
 }
 
 // ============================================================
+// 四·补、UST 乐谱驱动口型（BETA）
+// ============================================================
+// 按响度只能知道「张多大」，不知道是「哦」还是「啊」。导入 .ust 之后，
+// 由音符的时值和歌词决定用哪个元音，响度只负责「有没有在唱」。
+// 算法都在 lipUst.js 里（纯计算、两端共用），这里只管接界面。
+
+function lipPickUst() {
+    var el = document.getElementById("input_lipUst");
+    if (el) { el.click(); }
+}
+
+function lipToggleUst(on) {
+    lipState.ustEnabled = !!on;
+    lipUstUpdateStatus();
+    lipDrawPreviewNow(true);
+}
+
+// 清掉上一份乐谱的状态：导入失败后再不能拿旧 track 静默继续用~
+function lipUstClearTrack() {
+    lipState.ustTrack = null;
+    lipState.ustMouthMap = {};
+    lipState.ustName = "";
+    lipState.ustNoteCount = 0;
+    lipState.ustTempo = 0;
+    lipState.ustOffset = 0;
+    var nameEl = document.getElementById("text_lipUstName");
+    if (nameEl) {
+        nameEl.textContent = "未导入";
+        nameEl.title = "";
+    }
+}
+
+// 导入失败：先清状态，再把原因写到乐谱状态行（不是音频那行），最后刷新一次画面
+function lipUstFail(msg) {
+    lipUstClearTrack();
+    lipState.ustError = msg;
+    lipState.ustImportTick = (lipState.ustImportTick || 0) + 1;
+    lipSetStatus(msg);
+    lipUstUpdateStatus();
+    lipDrawPreviewNow(true);
+}
+
+// 读 ust：老工程多是 Shift-JIS，解码交给 lipUst.js 自己判断
+// 不管成功还是失败都会把 lipState.ustImportTick 加一，CLI 靠它判断「这次导入已经有结果了」
+function lipLoadUstFile(file) {
+    if (!window.LipUst) {
+        lipUstFail("UST 模块没加载（缺少 lipUst.js）");
+        return;
+    }
+    var reader = new FileReader();
+    reader.onload = function () {
+        try {
+            var parsed = window.LipUst.parse(window.LipUst.decode(reader.result));
+            if (!parsed.notes.length) {
+                lipUstFail("这个 ust 里没读到音符，确认是第一轨吧");
+                return;
+            }
+            lipState.ustTrack = window.LipUst.buildTrack(parsed);
+            lipState.ustError = "";
+            lipState.ustNoteCount = parsed.notes.length;
+            lipState.ustTempo = Math.round(parsed.tempo || 0);
+            lipState.ustName = file.name || "未命名.ust";
+            lipState.ustOffset = 0;
+            lipState.ustEnabled = true;
+            var cb = document.getElementById("input_lipUstEnabled");
+            if (cb) { cb.checked = true; }
+            var nameEl = document.getElementById("text_lipUstName");
+            if (nameEl) {
+                nameEl.textContent = lipState.ustName;
+                nameEl.title = lipState.ustName;
+            }
+            lipUstAutoAlign();
+            lipUstResolveMouthMap();
+            lipUstUpdateStatus();
+            lipState.ustImportTick = (lipState.ustImportTick || 0) + 1;
+            lipDrawPreviewNow(true);
+        }
+        catch (e) {
+            lipUstFail("UST 解析失败：" + (e && e.message ? e.message : e));
+        }
+    };
+    reader.onerror = function () {
+        lipUstFail("UST 解析失败：读取文件失败");
+    };
+    reader.readAsArrayBuffer(file);
+}
+
+// 音频和乐谱都齐了才谈得上对齐；有一头没齐就先按 0 偏移
+function lipUstAutoAlign() {
+    if (!lipState.ustTrack || !lipState.envelope) {
+        lipState.ustOffset = 0;
+        return;
+    }
+    if (!window.LipUst || !window.LipUst.estimateOffset) { return; }
+    lipState.ustOffset = window.LipUst.estimateOffset(
+        lipState.ustTrack, lipState.envelope, lipState.envRate, lipState.duration);
+}
+
+// 把「元音 → 嘴部素材」建好（换立绘、改嘴部勾选时都会重来一遍）
+// 只用 lipState.mouthFrames：那是用户勾选、真正参与口型、也已经贴好图的几帧。
+// 拿整套素材建映射的话，用户取消勾选的素材照样会被乐谱选中，没贴图时嘴部直接不画~
+function lipUstResolveMouthMap() {
+    lipState.ustMouthMap = {};
+    if (!window.LipUst || !window.LipUst.resolveMouthMap) { return; }
+    var actor = (typeof window.nowActorKey === "string") ? window.nowActorKey : "";
+    var items = lipState.mouthFrames || [];
+    if (!items.length) { return; }
+    lipState.ustMouthMap = window.LipUst.resolveMouthMap(actor, items) || {};
+}
+
+// 查询某一时刻该用哪个元音；没导入 ust 或用户关掉时返回 null，回落到按响度
+function lipVowelAt(t) {
+    if (!lipState.ustEnabled || !lipState.ustTrack || !window.LipUst) { return null; }
+    return window.LipUst.vowelAt(lipState.ustTrack, t || 0, lipState.ustOffset);
+}
+
+function lipUstUpdateStatus() {
+    var el = document.getElementById("text_lipUstStatus");
+    if (!el) { return; }
+    var say = (typeof lipT === "function") ? lipT : function (s) { return s; };
+    if (!lipState.ustTrack) {
+        // 导入失败时把原因留在这一行，别悄悄退回响度判断让用户以为导入成功了~
+        el.textContent = say(lipState.ustError || "未导入乐谱：现在按响度判断口型");
+        return;
+    }
+    var mapped = Object.keys(lipState.ustMouthMap || {}).length;
+    el.textContent = say("乐谱 " + (lipState.ustNoteCount || 0) + " 个音符 / "
+        + (lipState.ustTempo || "-") + " BPM，偏移 " + Math.round(lipState.ustOffset || 0)
+        + " ms，对上 " + mapped + " 个元音素材" + (lipState.ustEnabled ? "" : "（已关闭）"));
+}
+// ============================================================
 // 五、选择音频 / 播放控制
 // ============================================================
 
@@ -2884,6 +3038,8 @@ function lipLoadFile(file) {
         return lipYield().then(function () {
             if (reqId !== lipState.loadReq) { return; }
             lipState.envelope = lipBuildEnvelope(buffer);
+            lipUstAutoAlign();
+            lipUstUpdateStatus();
             if (reqId !== lipState.loadReq) { return; }
             lipState.smooth = 0;
             lipBuildBlinkWindows();   // 时长定了，重排眨眼时刻表
@@ -4157,6 +4313,13 @@ document.getElementById("input_lipAudio").onchange = function () {
     lipLoadFile(file);
 };
 
+document.getElementById("input_lipUst").onchange = function () {
+    var file = this.files && this.files[0];
+    this.value = ""; // 清空，允许重复选择同一个文件
+    if (!file) { return; }
+    lipLoadUstFile(file);
+};
+
 document.getElementById("input_lipProgress").oninput = function () {
     var dur = lipState.duration || lipGetAudioEl().duration || 0;
     if (!dur) { return; }
@@ -4460,7 +4623,7 @@ var lipHelpTexts = {
     },
     audio: {
         title: "音频",
-        content: "点「选择音频」上传一段朗读音频（mp3 / wav / m4a 等）。\n上传后会自动分析口型，进度和结果显示在下方。"
+        content: "点「选择音频」上传一段朗读音频（mp3 / wav / m4a 等）。\n上传后会自动分析口型，进度和结果显示在下方。\n导入 .ust 乐谱（BETA）后，口型改由音符的时值和歌词里的元音决定，响度只负责「有没有在唱」：\n· 只看第一轨，多轨工程请先在 UTAU / OpenUtau 里合成一轨；\n· 导入后按音频自动对齐，可用「偏移」手动微调（正数表示音频晚）；\n· 取消勾选嘴部素材后，乐谱只会在勾选的那几帧里挑。"
     },
     preview: {
         title: "预览",

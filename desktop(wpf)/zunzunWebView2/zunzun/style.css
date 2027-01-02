@@ -983,6 +983,14 @@ body.panelNavCompact #setView{
     user-select: none;
 }
 
+/* 按钮里的同一个徽标：按钮底色就是主题色，浅底徽标会糊掉，这里换半透明白底 */
+.lipBetaTag--onButton{
+    background-color: rgba(255, 255, 255, 0.3);
+    color: inherit;
+    margin-left: 4px;
+}
+
+
 /* 圆形问号按钮：全项目共用一套外观（同一个 class，只写一份声明）。
    选择器带 id 前缀只是为了压过 #bqbView button / #lipView button 这类整片按钮规则；
    不要给整片规则加 :not(.lipHelpButton)，那会把特异性抬到 111，

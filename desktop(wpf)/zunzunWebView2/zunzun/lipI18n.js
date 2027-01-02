@@ -1206,6 +1206,13 @@
         "恢复上次设置": "Restore the last settings",
         "自动保存不含音频，恢复后请重新选择音频。": "Auto-save never includes audio; pick the audio again after restoring.",
         "音频读取失败，项目里不打包音频": "Could not read the audio, saving without it",
+        "导入 UST": "Import UST",
+        "用乐谱定口型": "Drive mouth from the score",
+        "未导入": "Not imported",
+        "未导入乐谱：现在按响度判断口型": "No score imported: mouth follows loudness",
+        "UST 模块没加载（缺少 lipUst.js）": "UST module not loaded (lipUst.js is missing)",
+        "这个 ust 里没读到音符，确认是第一轨吧": "No notes in this .ust - is it really the first track?",
+        "点「选择音频」上传一段朗读音频（mp3 / wav / m4a 等）。\n上传后会自动分析口型，进度和结果显示在下方。\n导入 .ust 乐谱（BETA）后，口型改由音符的时值和歌词里的元音决定，响度只负责「有没有在唱」：\n· 只看第一轨，多轨工程请先在 UTAU / OpenUtau 里合成一轨；\n· 导入后按音频自动对齐，可用「偏移」手动微调（正数表示音频晚）；\n· 取消勾选嘴部素材后，乐谱只会在勾选的那几帧里挑。": "Tap Choose audio to upload a clip (mp3 / wav / m4a and so on).\nIt is analysed automatically and the progress and result show below.\nAfter you import a .ust score (BETA), the mouth follows each note's timing and the vowel in its lyric, and loudness only decides whether you are singing:\n- Only the first track is read; merge multi-track projects into one track in UTAU / OpenUtau first;\n- The score is aligned to the audio automatically, and Offset tunes it by hand (positive means the audio is later);\n- Uncheck mouth assets and the score only picks from the frames you left checked.",
     };
     var DICT_JA = {
         "123云盘": "123クラウド",
@@ -2331,6 +2338,13 @@
         "恢复上次设置": "前回の設定を復元",
         "自动保存不含音频，恢复后请重新选择音频。": "自動保存に音声は含まれません。復元後に音声を選び直してください。",
         "音频读取失败，项目里不打包音频": "音声を読み込めませんでした。同梱せずに保存します",
+        "导入 UST": "UST を読み込む",
+        "用乐谱定口型": "楽譜から口の形を決める",
+        "未导入": "未読み込み",
+        "未导入乐谱：现在按响度判断口型": "楽譜なし：今は音量から口の形を決めています",
+        "UST 模块没加载（缺少 lipUst.js）": "UST モジュールが読み込まれていません（lipUst.js がありません）",
+        "这个 ust 里没读到音符，确认是第一轨吧": "この .ust に音符がありません。第一トラックか確認してください",
+        "点「选择音频」上传一段朗读音频（mp3 / wav / m4a 等）。\n上传后会自动分析口型，进度和结果显示在下方。\n导入 .ust 乐谱（BETA）后，口型改由音符的时值和歌词里的元音决定，响度只负责「有没有在唱」：\n· 只看第一轨，多轨工程请先在 UTAU / OpenUtau 里合成一轨；\n· 导入后按音频自动对齐，可用「偏移」手动微调（正数表示音频晚）；\n· 取消勾选嘴部素材后，乐谱只会在勾选的那几帧里挑。": "「音声を選択」から読み上げ音声（mp3 / wav / m4a など）をアップロードしてください。\nアップロード後に口元を自動解析し、進み具合と結果を下に表示します。\n.ust 楽譜（BETA）を読み込むと、口の形は音符の長さと歌詞の母音で決まり、音量は「歌っているかどうか」だけを見ます：\n・読むのは第一トラックのみ。複数トラックのものは UTAU / OpenUtau で 1 トラックにまとめてください。\n・読み込み後は音声に合わせて自動で位置合わせします。「ずれ」で手動調整もできます（正の値で音声が後ろ）。\n・口の素材のチェックを外すと、楽譜はチェックした素材の中からだけ選びます。",
     };
 
     // 两套译文按「中文原文」合并成一张表：缺哪边就缺哪边，查不到就用中文兜底
@@ -2460,6 +2474,10 @@
         [/^打开文件系统失败$/, "Could not open the file system", "ファイルシステムを開けませんでした"],
         [/^打开写入流失败$/, "Could not open the write stream", "書き込みストリームを開けませんでした"],
         [/^写盘失败$/, "Failed to write to disk", "ディスクへの書き込みに失敗しました"],
+        // 乐谱驱动（BETA）：状态栏的数字句只能走正则
+        [/^乐谱 (\d+) 个音符 \/ (\d+) BPM，偏移 (-?\d+) ms，对上 (\d+) 个元音素材$/, "Score: $1 notes / $2 BPM, offset $3 ms, $4 vowel assets matched", "楽譜 $1 音符 / $2 BPM、ずれ $3 ms、$4 個の口素材に対応"],
+        [/^乐谱 (\d+) 个音符 \/ (\d+) BPM，偏移 (-?\d+) ms，对上 (\d+) 个元音素材（已关闭）$/, "Score: $1 notes / $2 BPM, offset $3 ms, $4 vowel assets matched (off)", "楽譜 $1 音符 / $2 BPM、ずれ $3 ms、$4 個の口素材に対応（オフ）"],
+        [/^UST 解析失败：(.+)$/, "UST parse failed: $1", "UST の解析に失敗しました：$1"],
         // 眨眼（#8）：按像素特征挑出闭眼素材时，提示里会带素材名，只能走正则
         [/^素材名里没有闭眼关键词，按画面特征挑了「(.+)」当闭合帧$/, "No closed-eye keyword in the asset names, so「$1」was picked as the closed frame by pixel features", "素材名に閉じ目の手がかりがないため、画像の特徴から「$1」を閉じフレームとして選びました"],
         [/^正在保存 (\d+)%$/, "Saving $1%", "保存中 $1%"],
