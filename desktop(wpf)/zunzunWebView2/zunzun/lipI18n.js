@@ -1159,6 +1159,9 @@
         "复制当前区间的预设码，或粘贴别人的区间预设码导入。\n区间预设码同样只包含人物 id、图层序号和嘴部序号，不包含立绘调整、自定义 PSD 和互斥规则；本机立绘调整会让序号错位，导入前会先提醒，并可先导入互斥规则。\n互斥规则用 ZSEMUTEX1: 开头的分享码单独传递，导入时会校验人物一致并检查语法；对口型模式导入时嘴部仍跟随音频，不会被覆盖。": "Copy this section's preset code, or paste someone else's section code to import it.\nA section preset code likewise only stores the character id, layer indexes and mouth indexes, and does not include sprite adjustments, custom PSD sprites or mutex rules; sprite adjustments on this device shift the indexes, so you will be warned before importing, and you can import mutex rules first.\nMutex rules travel separately with a share code starting with ZSEMUTEX1:; on import the character is checked and the syntax is verified. In lip sync mode the mouth still follows the audio and is not overwritten.",
         "离线编码不可用：": "Offline encoding unavailable: ",
         "离线编码失败：": "Offline encoding failed: ",
+        "参考资料": "Reference",
+        "全屏": "Fullscreen",
+        "退出全屏": "Exit fullscreen",
     };
     var DICT_JA = {
         "123云盘": "123クラウド",
@@ -2237,6 +2240,9 @@
         "复制当前区间的预设码，或粘贴别人的区间预设码导入。\n区间预设码同样只包含人物 id、图层序号和嘴部序号，不包含立绘调整、自定义 PSD 和互斥规则；本机立绘调整会让序号错位，导入前会先提醒，并可先导入互斥规则。\n互斥规则用 ZSEMUTEX1: 开头的分享码单独传递，导入时会校验人物一致并检查语法；对口型模式导入时嘴部仍跟随音频，不会被覆盖。": "この区間のプリセットコードをコピー、または他の人の区間プリセットコードを貼り付けて読み込みます。\n区間プリセットコードにもキャラクター id、レイヤー番号、口元番号だけが入り、立ち絵の調整・カスタム PSD・排他ルールは含まれません。この端末の立ち絵調整で番号がずれる場合、読み込み前に警告され、先に排他ルールを読み込むこともできます。\n排他ルールは ZSEMUTEX1: で始まる共有コードで別途やり取りし、読み込み時に対象キャラクターの一致と構文を確認します。リップシンクモードで読み込む場合、口元は音声に従ったままです。",
         "离线编码不可用：": "オフラインエンコードは利用できません：",
         "离线编码失败：": "オフラインエンコードに失敗しました：",
+        "参考资料": "参考資料",
+        "全屏": "全画面",
+        "退出全屏": "全画面を終了",
     };
 
     // 两套译文按「中文原文」合并成一张表：缺哪边就缺哪边，查不到就用中文兜底

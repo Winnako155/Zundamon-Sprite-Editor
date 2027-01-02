@@ -728,9 +728,51 @@
     background-color: var(--ui-surface);
 }
 .zseMutexCanvasBtn{
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
     padding: 4px 10px;
     font-size: 12px;
     line-height: 1.35;
+    white-space: nowrap;
+}
+.zseMutexCanvasBtn svg{
+    display: block;
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+.zseMutexCanvasBtn.isActive{
+    background-color: var(--color-primary);
+    border-color: var(--color-primary);
+    color: #ffffff;
+}
+/* 整理布局的图标只在全屏精简工具条里露脸，宽屏保持原来的纯文字按钮~ */
+.zseMutexCanvasBtn .zseMutexTidyIcon{
+    display: none;
+}
+/* 竖屏 / 全屏时用来开弹层的入口按钮：平时宽屏的节点栏和参考栏都在旁边，不需要这两个按钮~ */
+.zseMutexPaletteToggle,
+.zseMutexRefToggle{
+    display: none;
+}
+.zseMutexBlueprintWorkspace.isBpCompact .zseMutexPaletteToggle,
+.zseMutexBlueprintWorkspace.isBpCompact .zseMutexRefToggle{
+    display: inline-flex;
+}
+.zseMutexZoomGroup{
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
 }
 .zseMutexZoomBtn{
     min-width: 30px;
@@ -1474,6 +1516,143 @@
     .zseMutexNode{
         width: 208px;
     }
+    /* 竖屏多出「可用节点 / 参考资料 / 全屏」几个入口，按钮收紧一点才排得开~ */
+    .zseMutexCanvasBar{
+        gap: 4px;
+        padding: 5px 6px;
+    }
+    .zseMutexZoomGroup{
+        gap: 4px;
+    }
+    .zseMutexCanvasBtn{
+        gap: 3px;
+        padding: 3px 7px;
+        font-size: 11.5px;
+    }
+    .zseMutexCanvasBtn svg{
+        width: 13px;
+        height: 13px;
+    }
+}
+
+/* 竖屏 / 全屏：可用节点和参考资料收进弹层，不再占着画布的固定高度。
+   弹层本体沿用元素选择弹窗的 .zseMutexPickBackdrop / .zseMutexPickModal 那一套，
+   这里只给弹层里的内容排个可滚动的竖向布局~ */
+.zseMutexPanel.isBpCompact .zseMutexPalette,
+.zseMutexPanel.isBpCompact .zseMutexSide{
+    display: none;
+}
+.zseMutexBpSheetModal{
+    max-width: 400px;
+}
+.zseMutexBpSheetBody{
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 2px;
+    box-sizing: border-box;
+    -webkit-overflow-scrolling: touch;
+}
+.zseMutexBpSheetBody .zseMutexPaletteList{
+    display: flex;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 2px;
+}
+.zseMutexBpSheetBody .zseMutexPaletteCat{
+    flex: 0 0 auto;
+    width: auto;
+    margin: 6px 2px 4px;
+}
+.zseMutexBpSheetBody .zseMutexPaletteItem{
+    width: 100%;
+    max-width: none;
+    margin: 0 0 4px;
+}
+.zseMutexBpSheetBody .zseMutexSide{
+    flex: 0 0 auto;
+    width: 100%;
+    max-height: none;
+    padding: 0;
+    border: 0;
+    overflow: visible;
+}
+/* 全屏蓝图：整个互斥面板铺满视口，顶栏 / 标签 / 说明统统让位，画布吃满屏幕；
+   工具条缩成右下角（实际放右上角）的悬浮小卡片，进入和退出都由脚本重新适配一次缩放~ */
+#zseSpriteAdjust.isBpFullscreen .zseAdjustHeader,
+#zseSpriteAdjust.isBpFullscreen .zseAdjustTabs{
+    display: none;
+}
+.zseMutexPanel.isBpFullscreen{
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    /* 层级留在立绘调整页的层叠上下文里，弹窗（10009+）和 tip（10020）照样压在它上面~ */
+    z-index: 30;
+    border-radius: 0;
+    background-color: var(--ui-surface);
+}
+.zseMutexPanel.isBpFullscreen .zseMutexToolbar,
+.zseMutexPanel.isBpFullscreen .zseMutexHint{
+    display: none;
+}
+.zseMutexPanel.isBpFullscreen .zseMutexBody{
+    height: 100%;
+}
+.zseMutexPanel.isBpFullscreen .zseMutexBlueprintWorkspace{
+    flex: 1 1 auto;
+    min-height: 0;
+}
+.zseMutexPanel.isBpFullscreen .zseMutexCanvasArea{
+    position: relative;
+}
+.zseMutexPanel.isBpFullscreen .zseMutexCanvasBar{
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    left: auto;
+    top: calc(env(safe-area-inset-top, 0px) + 8px);
+    right: calc(env(safe-area-inset-right, 0px) + 8px);
+    z-index: 30;
+    width: auto;
+    max-width: calc(100% - 16px);
+    box-sizing: border-box;
+    padding: 4px 6px;
+    border: 1px solid var(--color-primary-border);
+    border-radius: 8px;
+    background-color: var(--ui-surface);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
+    flex-wrap: wrap;
+    row-gap: 4px;
+}
+.zseMutexPanel.isBpFullscreen .zseMutexCanvasBar .zseMutexCanvasBtn{
+    gap: 3px;
+    padding: 3px 7px;
+    font-size: 11.5px;
+}
+.zseMutexPanel.isBpFullscreen .zseMutexCanvasBar .zseMutexCanvasBtn svg{
+    width: 13px;
+    height: 13px;
+}
+/* 全屏工具条只留图标和缩放百分比，退出全屏保留文字当明确出口，整条能缩成一行~ */
+.zseMutexPanel.isBpFullscreen .zseMutexCanvasBar .zseMutexCanvasBtnText{
+    display: none;
+}
+.zseMutexPanel.isBpFullscreen .zseMutexCanvasBar .zseMutexFullscreenBtn .zseMutexCanvasBtnText{
+    display: inline;
+}
+.zseMutexPanel.isBpFullscreen .zseMutexTidyIcon{
+    display: block;
+}
+.zseMutexPanel.isBpFullscreen .zseMutexCanvasWrap{
+    min-height: 0;
 }
 
 /* 手机横屏 / 矮屏：蓝图工具栏和节点卡片更紧凑一点 */

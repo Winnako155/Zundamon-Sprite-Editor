@@ -12,6 +12,7 @@
     var state = null;
     var globalListener = null;
     var propPicker = null; // 当前打开的元素选择弹窗（同一时间只留一个）
+    var bpSheet = null; // 竖屏 / 全屏时弹出的「可用节点」或「参考资料」弹层（同样只留一个）
     // 百分比按钮、滚轮缩放和双指捏合共用同一套缩放范围；
     // 下限放低一点，横屏容器很矮、节点很多时自动适配也能把整张蓝图收进去~
     var ZOOM_MIN = 0.05;
@@ -53,6 +54,27 @@
 
         var canvasArea = makeEl("div", "zseMutexCanvasArea");
         var canvasBar = makeEl("div", "zseMutexCanvasBar");
+        // 竖屏 / 全屏时才出现的两个入口：可用节点和参考资料默认都收起来，点按钮再弹层查看~
+        var paletteBtn = makeEl("button", "zseAdjustBtn zseMutexCanvasBtn zseMutexPaletteToggle");
+        paletteBtn.type = "button";
+        paletteBtn.title = "可用节点";
+        paletteBtn.setAttribute("aria-label", "可用节点");
+        paletteBtn.setAttribute("aria-expanded", "false");
+        paletteBtn.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true">'
+            + '<rect x="3" y="3" width="5.5" height="5.5" rx="1.2"></rect>'
+            + '<rect x="11.5" y="3" width="5.5" height="5.5" rx="1.2"></rect>'
+            + '<rect x="3" y="11.5" width="5.5" height="5.5" rx="1.2"></rect>'
+            + '<rect x="11.5" y="11.5" width="5.5" height="5.5" rx="1.2"></rect>'
+            + '</svg><span class="zseMutexCanvasBtnText">可用节点</span>';
+        var refBtn = makeEl("button", "zseAdjustBtn zseMutexCanvasBtn zseMutexRefToggle");
+        refBtn.type = "button";
+        refBtn.title = "参考资料";
+        refBtn.setAttribute("aria-label", "参考资料");
+        refBtn.setAttribute("aria-expanded", "false");
+        refBtn.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true">'
+            + '<rect x="4" y="3" width="12" height="14" rx="1.8"></rect>'
+            + '<path d="M7 7h6M7 10h6M7 13h4"></path>'
+            + '</svg><span class="zseMutexCanvasBtnText">参考资料</span>';
         // 窄屏时的横竖屏切换按钮：图标是一个带旋转箭头的小手机 + 文字提示，宽屏由 CSS 藏起来~
         var orientBtn = makeEl("button", "zseAdjustBtn zseMutexCanvasBtn zseMutexOrientBtn");
         orientBtn.type = "button";
@@ -62,7 +84,7 @@
             + '<path d="M2.4 4.6l2.5.1-.4 2.5"></path>'
             + '<path d="M17.4 11.7a7.6 7.6 0 0 1-2.3 4.3"></path>'
             + '<path d="M17.6 15.4l-2.5-.1.4-2.5"></path>'
-            + '</svg><span class="zseMutexOrientText"></span>';
+            + '</svg><span class="zseMutexOrientText zseMutexCanvasBtnText"></span>';
         var orientText = orientBtn.querySelector(".zseMutexOrientText");
         var zoomOutBtn = makeEl("button", "zseAdjustBtn zseMutexCanvasBtn zseMutexZoomBtn", "－");
         zoomOutBtn.type = "button";
@@ -75,14 +97,37 @@
         zoomInBtn.type = "button";
         zoomInBtn.title = "放大画布";
         zoomInBtn.setAttribute("aria-label", "放大画布");
-        var tidyBtn = makeEl("button", "zseAdjustBtn zseMutexCanvasBtn", "整理布局");
+        var tidyBtn = makeEl("button", "zseAdjustBtn zseMutexCanvasBtn");
         tidyBtn.type = "button";
         tidyBtn.title = "按连线层级自动排一下节点位置";
+        tidyBtn.innerHTML = '<svg class="zseMutexTidyIcon" viewBox="0 0 20 20" aria-hidden="true">'
+            + '<path d="M4 6h12M4 10h12M4 14h12"></path>'
+            + '<circle cx="8" cy="6" r="1.5"></circle>'
+            + '<circle cx="12.5" cy="10" r="1.5"></circle>'
+            + '<circle cx="7" cy="14" r="1.5"></circle>'
+            + '</svg><span class="zseMutexCanvasBtnText">整理布局</span>';
+        // 全屏画布按钮：进入后铺满整个视口，再点一下退出还原~
+        var fullscreenBtn = makeEl("button", "zseAdjustBtn zseMutexCanvasBtn zseMutexFullscreenBtn");
+        fullscreenBtn.type = "button";
+        fullscreenBtn.setAttribute("aria-pressed", "false");
+        fullscreenBtn.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true">'
+            + '<path d="M3.5 7.5v-4h4"></path>'
+            + '<path d="M16.5 12.5v4h-4"></path>'
+            + '<path d="M3.5 3.5L8 8"></path>'
+            + '<path d="M16.5 16.5L12 12"></path>'
+            + '</svg><span class="zseMutexCanvasBtnText">全屏</span>';
+        var fullscreenText = fullscreenBtn.querySelector(".zseMutexCanvasBtnText");
+        // 缩放三连打包成一组，窄屏换行时不会把 ＋ 单独甩到下一行~
+        var zoomGroup = makeEl("div", "zseMutexZoomGroup");
+        zoomGroup.appendChild(zoomOutBtn);
+        zoomGroup.appendChild(zoomLabel);
+        zoomGroup.appendChild(zoomInBtn);
+        canvasBar.appendChild(paletteBtn);
+        canvasBar.appendChild(refBtn);
         canvasBar.appendChild(orientBtn);
-        canvasBar.appendChild(zoomOutBtn);
-        canvasBar.appendChild(zoomLabel);
-        canvasBar.appendChild(zoomInBtn);
+        canvasBar.appendChild(zoomGroup);
         canvasBar.appendChild(tidyBtn);
+        canvasBar.appendChild(fullscreenBtn);
         canvasArea.appendChild(canvasBar);
 
         var canvasWrap = makeEl("div", "zseMutexCanvasWrap");
@@ -115,6 +160,10 @@
             paletteList: paletteList,
             canvasArea: canvasArea,
             canvasBar: canvasBar,
+            paletteBtn: paletteBtn,
+            refBtn: refBtn,
+            fullscreenBtn: fullscreenBtn,
+            fullscreenText: fullscreenText,
             orientBtn: orientBtn,
             orientText: orientText,
             zoomOutBtn: zoomOutBtn,
@@ -140,7 +189,10 @@
             touchPoints: {},
             pinch: null,
             pinchCancelled: false,
-            pinchClickBlockUntil: 0
+            pinchClickBlockUntil: 0,
+            // 全屏状态和「窄屏弹层模式」标记：竖屏或全屏时节点栏 / 参考栏默认收进弹层~
+            bpFullscreen: false,
+            bpCompact: false
         };
 
         bindEvents(ui);
@@ -173,7 +225,11 @@
                     if (def.subtitle) {
                         btn.appendChild(makeEl("span", "zseMutexPaletteItemSub", def.subtitle));
                     }
-                    btn.addEventListener("click", function () { addNodeFromPalette(ui, def.type); });
+                    btn.addEventListener("click", function () {
+                        addNodeFromPalette(ui, def.type);
+                        // 弹层里点一下就顺手收起来，让人马上看到刚摆到画布上的节点~
+                        if (isBpSheetOpen(ui, "palette")) { closeBpSheet(ui); }
+                    });
                     ui.paletteList.appendChild(btn);
                 })(items[j]);
             }
@@ -207,12 +263,17 @@
         updateZoomLabel(ui);
         renderAll(ui);
         updateOrientButton(ui);
+        // 每次重新进蓝图都从非全屏开始，并按当前屏幕方向决定节点栏 / 参考栏要不要收进弹层~
+        ui.bpFullscreen = false;
+        applyBlueprintChrome(ui);
         return ui;
     }
 
     function close() {
         closePropPicker(true);
         if (state) {
+            closeBpSheet(state, true);
+            clearBlueprintChrome(state);
             state.touchPoints = {};
             state.pinch = null;
             state.pinchCancelled = false;
@@ -426,7 +487,8 @@
             ui.plusLockTarget = "";
         }
         updateOrientButton(ui);
-        if (forceFit || ui.fitOrientation !== kind) {
+        var compactChanged = applyBlueprintChrome(ui);
+        if (forceFit || compactChanged || ui.fitOrientation !== kind) {
             ui.fitOrientation = kind;
             fitCanvasToView(ui);
         } else {
@@ -444,6 +506,239 @@
             if (state !== ui) { return; }
             syncBlueprintOrientation(ui, false);
         }, 180);
+    }
+
+    // ---------- 竖屏 / 全屏弹层与全屏画布 ----------
+    // 竖屏手机的高度金贵：节点栏、函数提示、ID 对照表默认都收起来，
+    // 点工具条上的入口再以弹层形式展开，画布始终独占剩余的全部高度~
+    function isPortraitCompact() {
+        try {
+            if (typeof root.matchMedia === "function") {
+                return root.matchMedia("(max-width: 768px) and (orientation: portrait)").matches;
+            }
+        } catch (e) { /* 忽略 */ }
+        return root.innerWidth <= 768 && root.innerHeight > root.innerWidth;
+    }
+
+    function findMutexPanel(ui) {
+        var el = ui && ui.container;
+        while (el && el.nodeType === 1) {
+            if (el.classList && el.classList.contains("zseMutexPanel")) { return el; }
+            el = el.parentNode;
+        }
+        return null;
+    }
+
+    function getSideEl(ui) {
+        var direct = document.getElementById("zseMutexSide");
+        if (direct) { return direct; }
+        var bodyEl = ui && ui.container && ui.container.parentNode;
+        return (bodyEl && bodyEl.querySelector) ? bodyEl.querySelector(".zseMutexSide") : null;
+    }
+
+    function isBpSheetOpen(ui, kind) {
+        return !!(bpSheet && bpSheet.ui === ui && !bpSheet.closing && (!kind || bpSheet.kind === kind));
+    }
+
+    function restoreBpSheetNode(sheet) {
+        if (!sheet || !sheet.movedNode) { return; }
+        if (sheet.parent) { sheet.parent.appendChild(sheet.movedNode); }
+        sheet.movedNode = null;
+    }
+
+    function finalizeBpSheet(sheet) {
+        if (!sheet) { return; }
+        if (sheet.onKeyDown) {
+            try { document.removeEventListener("keydown", sheet.onKeyDown); } catch (e) { /* 忽略 */ }
+        }
+        restoreBpSheetNode(sheet);
+        if (sheet.backdrop && sheet.backdrop.parentNode) {
+            sheet.backdrop.parentNode.removeChild(sheet.backdrop);
+        }
+        if (bpSheet === sheet) { bpSheet = null; }
+        if (sheet.ui) { updateSheetButtons(sheet.ui); }
+    }
+
+    function closeBpSheet(ui, immediate) {
+        if (!bpSheet) { return; }
+        if (ui && bpSheet.ui !== ui) { return; }
+        var sheet = bpSheet;
+        if (immediate) {
+            finalizeBpSheet(sheet);
+            return;
+        }
+        if (sheet.closing) { return; }
+        sheet.closing = true;
+        if (sheet.modal) { sheet.modal.style.animation = "hideDialog 0.3s forwards ease"; }
+        if (sheet.backdrop) { sheet.backdrop.style.animation = "hideDialog_BackGround 0.3s forwards ease"; }
+        if (sheet.ui) { updateSheetButtons(sheet.ui); }
+        sheet.timer = setTimeout(function () {
+            sheet.timer = 0;
+            finalizeBpSheet(sheet);
+            // 取消高亮等按钮状态跟着弹层真正收完再刷新一次
+        }, PROP_PICKER_HIDE_DURATION);
+    }
+
+    function updateSheetButtons(ui) {
+        if (!ui) { return; }
+        var paletteOpen = isBpSheetOpen(ui, "palette");
+        var sideOpen = isBpSheetOpen(ui, "side");
+        if (ui.paletteBtn) {
+            ui.paletteBtn.classList.toggle("isActive", paletteOpen);
+            ui.paletteBtn.setAttribute("aria-expanded", paletteOpen ? "true" : "false");
+        }
+        if (ui.refBtn) {
+            ui.refBtn.classList.toggle("isActive", sideOpen);
+            ui.refBtn.setAttribute("aria-expanded", sideOpen ? "true" : "false");
+        }
+    }
+
+    function openBpSheet(ui, kind) {
+        if (!ui) { return; }
+        if (bpSheet) { closeBpSheet(null, true); }
+        closePropPicker(true);
+        var titleText = kind === "palette" ? "可用节点" : "参考资料";
+        var backdrop = makeEl("div", "zseMutexPickBackdrop");
+        var modal = makeEl("div", "zseMutexPickModal zseMutexBpSheetModal");
+        modal.setAttribute("role", "dialog");
+        modal.setAttribute("aria-modal", "true");
+        modal.setAttribute("aria-label", titleText);
+        modal.appendChild(makeEl("h2", "zseMutexPickTitle", titleText));
+
+        var body = makeEl("div", "zseMutexBpSheetBody");
+        var movedNode = null;
+        var parent = null;
+        if (kind === "palette") {
+            movedNode = ui.paletteList;
+            parent = ui.palette;
+        } else {
+            movedNode = getSideEl(ui);
+            parent = movedNode ? movedNode.parentNode : null;
+        }
+        if (movedNode && parent) { body.appendChild(movedNode); }
+        modal.appendChild(body);
+
+        var footer = makeEl("div", "zseMutexPickFooter");
+        var closeBtn = makeEl("button", "zseMutexPickBtn", "关闭");
+        closeBtn.type = "button";
+        closeBtn.addEventListener("click", function () { closeBpSheet(ui); });
+        footer.appendChild(closeBtn);
+        modal.appendChild(footer);
+
+        backdrop.appendChild(modal);
+        backdrop.addEventListener("click", function (ev) {
+            if (ev && ev.target === backdrop) { closeBpSheet(ui); }
+        });
+        var onKeyDown = function (ev) {
+            if (ev && (ev.key === "Escape" || ev.key === "Esc")) {
+                if (ev.preventDefault) { ev.preventDefault(); }
+                closeBpSheet(ui);
+            }
+        };
+        document.addEventListener("keydown", onKeyDown);
+        document.body.appendChild(backdrop);
+        backdrop.style.animation = "showDialog_BackGround 0.3s forwards ease";
+        modal.style.animation = "showDialog 0.3s forwards ease";
+        bpSheet = {
+            ui: ui,
+            kind: kind,
+            backdrop: backdrop,
+            modal: modal,
+            movedNode: movedNode,
+            parent: parent,
+            onKeyDown: onKeyDown,
+            closing: false,
+            timer: 0
+        };
+        updateSheetButtons(ui);
+    }
+
+    function toggleBpSheet(ui, kind) {
+        if (isBpSheetOpen(ui, kind)) {
+            closeBpSheet(ui);
+            return;
+        }
+        openBpSheet(ui, kind);
+    }
+
+    function updateFullscreenButton(ui) {
+        if (!ui || !ui.fullscreenBtn) { return; }
+        var on = !!ui.bpFullscreen;
+        var label = tr(on ? "退出全屏" : "全屏");
+        if (ui.fullscreenText) {
+            ui.fullscreenText.textContent = label;
+        } else {
+            ui.fullscreenBtn.textContent = label;
+        }
+        var tipText = tr(on ? "退出全屏" : "全屏");
+        ui.fullscreenBtn.title = tipText;
+        ui.fullscreenBtn.setAttribute("aria-label", tipText);
+        ui.fullscreenBtn.setAttribute("aria-pressed", on ? "true" : "false");
+        ui.fullscreenBtn.classList.toggle("isActive", on);
+    }
+
+    // 把当前是否处于「窄屏弹层模式」同步到面板 class 上：
+    // 竖屏或全屏时节点栏 / 参考栏让位给画布，其余形态保持原来的左右排布~
+    function applyBlueprintChrome(ui) {
+        if (!ui) { return false; }
+        var compact = !!(ui.bpFullscreen || isPortraitCompact());
+        var changed = (ui.bpCompact !== compact);
+        ui.bpCompact = compact;
+        var panel = findMutexPanel(ui);
+        if (panel) {
+            panel.classList.toggle("isBpCompact", compact);
+            panel.classList.toggle("isBpFullscreen", !!ui.bpFullscreen);
+        }
+        if (ui.container) {
+            ui.container.classList.toggle("isBpCompact", compact);
+        }
+        var sheetEl = document.getElementById("zseSpriteAdjust");
+        if (sheetEl) { sheetEl.classList.toggle("isBpFullscreen", !!ui.bpFullscreen); }
+        updateFullscreenButton(ui);
+        updateSheetButtons(ui);
+        if (!compact && bpSheet && bpSheet.ui === ui) {
+            // 转回横屏 / 退出全屏后侧栏回到原来的位置，弹层直接收掉免得悬在半空~
+            closeBpSheet(ui, true);
+        }
+        return changed;
+    }
+
+    function clearBlueprintChrome(ui) {
+        if (!ui) { return; }
+        ui.bpFullscreen = false;
+        ui.bpCompact = false;
+        var panel = findMutexPanel(ui);
+        if (panel) {
+            panel.classList.remove("isBpCompact");
+            panel.classList.remove("isBpFullscreen");
+        }
+        if (ui.container) { ui.container.classList.remove("isBpCompact"); }
+        var sheetEl = document.getElementById("zseSpriteAdjust");
+        if (sheetEl) { sheetEl.classList.remove("isBpFullscreen"); }
+        updateFullscreenButton(ui);
+        updateSheetButtons(ui);
+    }
+
+    function setBlueprintFullscreen(ui, on) {
+        if (!ui) { return; }
+        var next = !!on;
+        if (!!ui.bpFullscreen === next) { return; }
+        closePropPicker(true);
+        closeBpSheet(ui, true);
+        ui.bpFullscreen = next;
+        applyBlueprintChrome(ui);
+        // 进入和退出全屏都会换一次容器尺寸，等布局稳定后按新尺寸重新适配一遍缩放，
+        // 免得全屏后画面还按旧的小容器缩着，或者退了全屏却放大过头~
+        var refit = function () {
+            if (state !== ui) { return; }
+            syncBlueprintOrientation(ui, true);
+        };
+        if (typeof root.requestAnimationFrame === "function") {
+            root.requestAnimationFrame(function () {
+                root.requestAnimationFrame(refit);
+            });
+        }
+        setTimeout(refit, 80);
     }
 
     function portElement(ui, nodeId, portId, dir) {
@@ -1477,6 +1772,15 @@
         });
         ui.orientBtn.addEventListener("click", function () {
             handleOrientClick(ui);
+        });
+        ui.paletteBtn.addEventListener("click", function () {
+            toggleBpSheet(ui, "palette");
+        });
+        ui.refBtn.addEventListener("click", function () {
+            toggleBpSheet(ui, "side");
+        });
+        ui.fullscreenBtn.addEventListener("click", function () {
+            setBlueprintFullscreen(ui, !ui.bpFullscreen);
         });
         // 鼠标滚轮直接缩放画布：围绕鼠标位置缩放，范围和百分比按钮保持一致~
         ui.canvasWrap.addEventListener("wheel", function (ev) {

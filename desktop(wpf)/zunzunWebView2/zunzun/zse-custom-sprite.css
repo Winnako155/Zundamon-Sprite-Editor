@@ -868,15 +868,39 @@
         gap: 8px;
     }
     .zseAdjustPreviewPane{
-        flex: 0 0 250px;
+        /* 竖屏按视口高度给画布定个上限：以前写死 250px，在手机上几乎吃掉小半屏，
+           下面「分组与图层」只剩一条缝；现在跟着屏高缩，宽屏和横屏维持原来的大小~ */
+        flex: 0 0 auto;
         width: 100%;
         max-width: none;
-        height: 250px;
+        height: clamp(112px, 17vh, 200px);
         padding: 8px;
     }
     .zseAdjustPreviewCanvas{
         max-width: 100%;
         max-height: 100%;
+    }
+    /* 工具条三个按钮按页面宽度一起缩字号、图标和内边距，竖屏尽量挤成一行不换行，
+       省下来的高度全留给分组列表；真放不下时工具条可以横向滑，不会把按钮压出边界~ */
+    .zseAdjustToolbar{
+        flex-wrap: nowrap;
+        gap: clamp(3px, 1.2vw, 8px);
+        padding: 6px 8px;
+        overflow-x: auto;
+        overflow-y: hidden;
+        -webkit-overflow-scrolling: touch;
+    }
+    .zseAdjustNewGroupBtn{
+        gap: clamp(2px, 0.8vw, 6px);
+        padding: clamp(3px, 1.1vw, 5px) clamp(5px, 1.6vw, 12px);
+        font-size: clamp(10px, 2.55vw, 13px);
+        white-space: nowrap;
+        flex: 0 0 auto;
+    }
+    .zseAdjustNewGroupBtn svg{
+        width: clamp(12px, 3vw, 16px);
+        height: clamp(12px, 3vw, 16px);
+        flex-shrink: 0;
     }
     .zseAdjustGroups{
         padding: 8px 8px 6px;
