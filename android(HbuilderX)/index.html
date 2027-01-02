@@ -1103,6 +1103,8 @@
         <input type="file" accept="*/*" id="input_externalSpritePsd" style="display: none;" />
         <!-- 自定义立绘：任意分层 PSD，由 res/js/zse-custom-sprite.js 处理 -->
         <input type="file" accept="*/*" id="input_customSpritePsd" style="display: none;" />
+        <!-- 立绘打包文件（.zsepsd）：已调好的自定义立绘单文件，由 res/js/zse-sprite-pack.js 处理 -->
+        <input type="file" accept=".zsepsd,application/json,text/plain" id="input_customSpritePack" style="display: none;" />
     </div>
 
     <!-- 立绘管理：列出内置立绘和本地导入的立绘，每个都能打开立绘调整；本地立绘可以卸载（删除本地数据） -->
@@ -1116,6 +1118,7 @@
         <div id="localSpriteView_list"></div>
         <div class="localSpriteView_buttons">
             <button type="button" id="button_customSpriteImport" onclick="zseOpenCustomPsdPicker()" style="padding: 10px 20px; margin-right: 10px; border: 1px solid var(--color-primary); border-radius: 5px; background-color: var(--ui-surface); color: var(--color-primary-dark); font-family: inherit; font-size: 14px; white-space: nowrap; cursor: pointer;">导入自定义立绘 PSD</button>
+            <button type="button" id="button_customSpritePack" onclick="zseOpenSpritePackPicker()" style="padding: 10px 20px; margin-right: 10px; border: 1px solid var(--color-primary); border-radius: 5px; background-color: var(--ui-surface); color: var(--color-primary-dark); font-family: inherit; font-size: 14px; white-space: nowrap; cursor: pointer;">导入立绘打包</button>
             <button type="button" id="button_localSpriteClose" onclick="hideLocalSpriteView()">关闭</button>
         </div>
     </div>
@@ -1175,6 +1178,7 @@
 <script src="ag-psd.js"></script>
 <script src="decideView.js"></script>
 <script src="res/js/zse-custom-sprite.js"></script>
+<script src="res/js/zse-sprite-pack.js"></script>
 <!-- 互斥逻辑：执行引擎 / 本机存储 / 蓝图模型与画布 / 编辑器界面各管一块 -->
 <script src="res/js/zse-mutex-engine.js"></script>
 <script src="res/js/zse-mutex-store.js"></script>

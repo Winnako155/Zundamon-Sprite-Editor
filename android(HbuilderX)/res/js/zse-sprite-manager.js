@@ -100,6 +100,15 @@
             };
         })(opts.actorKey);
         actions.appendChild(settings);
+        // 本地自定义立绘可以导出成 .zsepsd 打包文件，方便在别的机器上直接导入
+        if (typeof opts.onExport === "function") {
+            var pack = document.createElement("button");
+            pack.type = "button";
+            pack.className = "localSpriteRow_pack";
+            pack.textContent = "导出打包";
+            pack.onclick = opts.onExport;
+            actions.appendChild(pack);
+        }
         // 内置立绘不能删除：只有传了 onUninstall 的本地立绘才画卸载按钮
         if (typeof opts.onUninstall === "function") {
             var uninstall = document.createElement("button");
@@ -191,7 +200,10 @@
                             meta: metaText,
                             onUninstall: (function (cfg) {
                                 return function () { uninstallExternalSprite(cfg); };
-                            })(config)
+                            })(config),
+                            onExport: isCustom ? (function (m) {
+                                return function () { exportSpritePack(m); };
+                            })(model) : null
                         }));
                     })(l);
                 }
@@ -270,10 +282,33 @@
             });
     }
 
+    // 导出本地自定义立绘：把图层图和软件私有配置打成 .zsepsd 单文件下载
+    function exportSpritePack(model) {
+        if (!window.zseSpritePack || typeof window.zseSpritePack.download !== "function") {
+            showDialog("提示", "立绘打包模块没有加载，请检查 res/js/zse-sprite-pack.js 是否存在的说~");
+            return;
+        }
+        try {
+            window.zseSpritePack.download(model);
+            tip("已导出打包文件");
+        } catch (e) {
+            showDialog("导出失败", (e && e.message) || "打包时出错，请重试。");
+        }
+    }
+
+    // 导入 .zsepsd 打包文件：弹出文件选择框，读取与登记由 zse-sprite-pack.js 绑定处理
+    function zseOpenSpritePackPicker() {
+        var input = document.getElementById("input_customSpritePack");
+        if (!input) { return; }
+        input.value = "";
+        input.click();
+    }
+
     // 暴露给 HTML 里的 onclick 和旧引用使用
     window.openLocalSpriteView = openLocalSpriteView;
     window.hideLocalSpriteView = hideLocalSpriteView;
     window.showLocalSpriteHelp = showLocalSpriteHelp;
     window.renderLocalSpriteList = renderLocalSpriteList;
     window.uninstallExternalSprite = uninstallExternalSprite;
+    window.zseOpenSpritePackPicker = zseOpenSpritePackPicker;
 })();
