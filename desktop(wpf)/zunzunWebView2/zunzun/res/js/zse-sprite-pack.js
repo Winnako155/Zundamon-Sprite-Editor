@@ -37,6 +37,17 @@
             ? window.zseMutexStore : null;
     }
 
+    // 互斥规则引擎：导入包内规则前做语法检查，避免把非法脚本写进本机存储
+    function engineApi() {
+        return (window.zseMutexEngine && typeof window.zseMutexEngine === "object")
+            ? window.zseMutexEngine : null;
+    }
+
+    // 词条取词：非中文界面命中词表，拿不到就原样返回
+    function T(text) {
+        return (typeof window.lipT === "function") ? window.lipT(text) : text;
+    }
+
     function packNow() {
         var d = new Date();
         var off = -d.getTimezoneOffset();
@@ -94,17 +105,54 @@
 
     // ---------------- 打包（record -> 打包对象） ----------------
 
+    // 从当前嘴组（config.groups 里 mouth 组）按 layerIndex 收集嘴帧位图，补进 lip.frames。
+    // 运行时嘴帧已经落进 layers，导出打包时据此重建，避免编辑器里新导入再导出丢掉嘴集。
+    function rebuildLipFrames(record, layers) {
+        var lip = record.lip && typeof record.lip === "object" ? record.lip : null;
+        if (lip && Array.isArray(lip.frames) && lip.frames.length) { return lip; }
+        var config = record.config || {};
+        var groups = Array.isArray(config.groups) ? config.groups : [];
+        var frames = [];
+        groups.forEach(function (g) {
+            if (!g || g.mouth !== true) { return; }
+            var items = Array.isArray(g.items) ? g.items : [];
+            items.forEach(function (it) {
+                var li = it && Number(it.layerIndex);
+                if (isNaN(li) || li < 0 || li >= layers.length) { return; }
+                var L = layers[li];
+                if (!L || !L.img) { return; }
+                frames.push({
+                    id: String(L.lipId || it.name || ("mouth_" + (frames.length + 1))),
+                    name: String(L.name || it.name || ""),
+                    x: Number(L.x) || 0,
+                    y: Number(L.y) || 0,
+                    w: Number(L.width) || 0,
+                    h: Number(L.height) || 0,
+                    img: String(L.img)
+                });
+            });
+        });
+        if (!frames.length) { return lip; }
+        var out = { version: 1, mouthSet: String((lip && lip.mouthSet) || "zun1.1"), frames: frames };
+        if (lip && lip.map && typeof lip.map === "object") { out.map = lip.map; }
+        return out;
+    }
+
     // 从一条立绘记录抽出可随包分发的字段；运行时缓存（stats、临时状态）不打包
     function build(record) {
         record = record || {};
         var layers = Array.isArray(record.layers) ? record.layers : [];
         if (!layers.length) {
-            throw new Error("这条立绘里没有可用的图层，无法打包。");
+            throw new Error(T("这条立绘里没有可用的图层，无法打包。"));
         }
         var sprite = {
             name: String(record.name || "自定义立绘"),
             character: String(record.character || "自定义立绘"),
             painter: String(record.painter || "自定义"),
+            sourceKey: String(record.sourceKey || ""),
+            // 改変标注：该打包由编辑器内调整 / 组合而成，再配布时须标明为改変后的立绘并遵守画师规章
+            derived: true,
+            sourceNotice: "改変した立ち絵です。再配布の際は元画师の規約・ガイドラインに従ってください。",
             canvasWidth: Number(record.canvasWidth) || 1000,
             canvasHeight: Number(record.canvasHeight) || 1000,
             // 图层只保留渲染与对位需要的字段，去掉运行时才有的临时状态
@@ -128,8 +176,9 @@
             // 软件私有配置：分组结构、单选互斥、元素变换、闭眼与嘴眼标记
             config: record.config || null
         };
-        // 可选：包内携带的 UST 口型数据（嘴集帧位图 + 元音映射）；旧版本读取会自动忽略该字段
-        var lip = sanitizeLip(record.lip);
+        // 可选：包内携带的 UST 口型数据（嘴集帧位图 + 元音映射）；旧版本读取会自动忽略该字段。
+        // 记录里没现成帧时，从当前嘴组把已落盘的嘴帧收集回来再打包。
+        var lip = sanitizeLip(rebuildLipFrames(record, layers));
         if (lip) { sprite.lip = lip; }
         // 互斥规则（用户在调整页写的联动逻辑）也属于软件私有部分，有就一并带走
         var mutex = mutexApi();
@@ -180,19 +229,19 @@
     // 校验并归一化打包对象；返回 { record, warnings }，校验失败抛错
     function validate(data) {
         if (!data || typeof data !== "object") {
-            throw new Error("这看起来不是立绘打包文件。");
+            throw new Error(T("这看起来不是立绘打包文件。"));
         }
         if (data.format !== PACK_FORMAT) {
-            throw new Error("这看起来不是立绘打包文件。");
+            throw new Error(T("这看起来不是立绘打包文件。"));
         }
         var v = Number(data.version || 0);
-        if (!(v >= 1)) { throw new Error("立绘打包文件版本无法识别。"); }
-        if (v > PACK_VERSION) { throw new Error("立绘打包文件版本过新，请升级编辑器。"); }
+        if (!(v >= 1)) { throw new Error(T("打包文件版本无法识别。")); }
+        if (v > PACK_VERSION) { throw new Error(T("打包文件版本过新，请升级编辑器。")); }
 
         var sprite = data.sprite || {};
         var layers = Array.isArray(sprite.layers) ? sprite.layers : [];
         if (!layers.length) {
-            throw new Error("打包文件里没有可用的图层。");
+            throw new Error(T("打包文件里没有可用的图层。"));
         }
         var cleanedLayers = [];
         for (var i = 0; i < layers.length; i++) {
@@ -215,7 +264,22 @@
             });
         }
         if (!cleanedLayers.length) {
-            throw new Error("打包文件里的图层都缺少图片。");
+            throw new Error(T("打包文件里的图层都缺少图片。"));
+        }
+
+        // 包内互斥规则先过规则引擎语法检查；引擎在线且非法就拒绝导入，避免把坏脚本写进本机存储
+        var mutexIn = sprite.mutex || null;
+        if (mutexIn && typeof mutexIn.source === "string" && mutexIn.source.trim()) {
+            var engine = engineApi();
+            if (engine && typeof engine.check === "function") {
+                var chk;
+                try { chk = engine.check(mutexIn.source); }
+                catch (eChk) { chk = { ok: false, errors: [String(eChk && eChk.message || eChk)] }; }
+                if (!chk || !chk.ok) {
+                    var errs = (chk && Array.isArray(chk.errors) && chk.errors.length) ? chk.errors.join("；") : "未知错误";
+                    throw new Error(T("打包文件里的互斥规则无法通过校验：") + errs);
+                }
+            }
         }
 
         var record = {
@@ -223,13 +287,16 @@
             name: String(sprite.name || "自定义立绘"),
             character: String(sprite.character || "自定义立绘"),
             painter: String(sprite.painter || "自定义"),
+            sourceKey: String(sprite.sourceKey || ""),
+            derived: sprite.derived === true,
+            sourceNotice: String(sprite.sourceNotice || ""),
             savedAt: Date.now(),
             canvasWidth: Number(sprite.canvasWidth) || 1000,
             canvasHeight: Number(sprite.canvasHeight) || 1000,
             layers: cleanedLayers,
             config: sprite.config || null,
             // 互斥规则原样带回，导入登记后再写回本机存储
-            mutex: sprite.mutex || null
+            mutex: mutexIn
         };
         // UST 口型数据（可选）：包里带了就归一化带回，没带则为空，不影响旧包导入
         var lip = sanitizeLip(sprite.lip);
@@ -250,14 +317,14 @@
     // 读文件文本 -> 校验 -> 归一化 record（异步，不直接登记）
     function parseFile(file) {
         return new Promise(function (resolve, reject) {
-            if (!file) { reject(new Error("未选择文件。")); return; }
+            if (!file) { reject(new Error(T("未选择文件。"))); return; }
             var reader = new FileReader();
             reader.onload = function () {
                 var data;
                 try {
                     data = JSON.parse(String(reader.result || ""));
                 } catch (e) {
-                    reject(new Error("打包文件读取失败，不是有效的 JSON。"));
+                    reject(new Error(T("打包文件读取失败，不是有效的 JSON。")));
                     return;
                 }
                 try {
@@ -267,29 +334,47 @@
                     reject(e2);
                 }
             };
-            reader.onerror = function () { reject(new Error("打包文件读取失败。")); };
+            reader.onerror = function () { reject(new Error(T("打包文件读取失败。"))); };
             reader.readAsText(file, "utf-8");
         });
     }
 
     // 把一条已校验、归一化的立绘记录登记到本机（本地文件导入 / 远程拉取共用）。
-    // 等价于导入 PSD 后点应用；打包里带的互斥规则一并写回本机存储，没有就不动现有规则。
+    // 等价于导入 PSD 后点应用；打包里带的互斥规则会先向用户确认，再写回本机存储，没有就不动现有规则。
     function importRecord(record) {
         var api = customApi();
         if (!api || typeof api.commitNew !== "function") {
-            throw new Error("自定义立绘模块没有加载，无法登记打包立绘。");
+            throw new Error(T("自定义立绘模块没有加载，无法登记打包立绘。"));
         }
-        api.commitNew(record);
         var mutex = mutexApi();
-        if (record.mutex && mutex && typeof mutex.saveRule === "function") {
-            return new Promise(function (resolve) {
-                mutex.saveRule(record.actorKey, record.mutex.source, {
-                    blueprint: record.mutex.blueprint || null,
-                    blueprintSource: record.mutex.blueprintSource
-                }, function () { resolve(record); });
+        var hasRule = record.mutex && mutex && typeof mutex.saveRule === "function"
+            && typeof record.mutex.source === "string" && record.mutex.source.trim();
+
+        function register() {
+            api.commitNew(record);
+            if (hasRule) {
+                return new Promise(function (resolve) {
+                    mutex.saveRule(record.actorKey, record.mutex.source, {
+                        blueprint: record.mutex.blueprint || null,
+                        blueprintSource: record.mutex.blueprintSource
+                    }, function () { resolve(record); });
+                });
+            }
+            return record;
+        }
+
+        // 包内带可执行互斥脚本：先弹确认，用户同意才登记；无弹窗环境（测试等）退化为直接导入
+        if (hasRule && typeof showConfirmView === "function") {
+            return new Promise(function (resolve, reject) {
+                showConfirmView(
+                    T("导入确认"),
+                    T("这个立绘打包文件附带了互斥规则（脚本），导入后会在本工具内执行。请确认来源可信，是否继续导入？"),
+                    function () { resolve(register()); },
+                    function () { reject(new Error(T("已取消导入。"))); }
+                );
             });
         }
-        return record;
+        return register();
     }
 
     // 解析后走现有自定义立绘通道登记到本机
@@ -307,10 +392,10 @@
                 input.value = "";
                 if (!file) { return; }
                 importFile(file).then(function () {
-                    if (typeof tip === "function") { tip("打包立绘已导入"); }
+                    if (typeof tip === "function") { tip(T("打包立绘已导入")); }
                 }).catch(function (e) {
                     if (typeof showDialog === "function") {
-                        showDialog("导入失败", (e && e.message) || "打包文件无法识别，请重试。");
+                        showDialog(T("导入失败"), (e && e.message) || T("打包文件无法识别，请重试。"));
                     }
                 });
             });

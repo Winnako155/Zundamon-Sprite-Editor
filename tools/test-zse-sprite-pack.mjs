@@ -25,6 +25,26 @@ function loadPack() {
   return sandbox.window.zseSpritePack;
 }
 
+// 可注入互斥引擎 / 存储 / 自定义模块的加载器，覆盖校验与登记链路
+function loadPackWithWin(winExtra, globalExtra) {
+  const window = Object.assign(
+    { zseMutexEngine: null, zseMutexStore: null, zseCustomSprite: null },
+    winExtra
+  );
+  const sandbox = createSandbox({
+    window,
+    document: {
+      readyState: "complete",
+      getElementById: () => null,
+      addEventListener() {},
+      body: { appendChild() {}, removeChild() {} },
+    },
+    ...globalExtra,
+  });
+  runScriptInSandbox(readAndroid("res/js", "zse-sprite-pack.js"), sandbox, "zse-sprite-pack.js");
+  return { pack: sandbox.window.zseSpritePack, window };
+}
+
 function makeRecord() {
   return {
     actorKey: "custom_orig",
@@ -169,4 +189,81 @@ test("归一化：缺图帧被丢弃，帧与映射都为空时不保留 lip 字
   const dataEmpty = pack.build(empty);
   assert.equal(dataEmpty.sprite.lip, undefined);
   assert.equal(pack.validate(dataEmpty).record.lip, undefined);
+});
+
+test("打包：sourceKey 随包往返保留（供 META 按稳定标识命中）", () => {
+  const pack = loadPack();
+  const rec0 = makeRecord();
+  rec0.sourceKey = "custom_myclrc78";
+  const data = pack.build(rec0);
+  assert.equal(data.sprite.sourceKey, "custom_myclrc78");
+  const rec = pack.validate(data).record;
+  assert.equal(rec.sourceKey, "custom_myclrc78");
+});
+
+test("打包：记录缺嘴帧时从当前嘴巴分组收集帧位图", () => {
+  const pack = loadPack();
+  const rec = makeRecord();
+  rec.layers = [{ uid: "m1", name: "姆呼", lipId: "Mufu", x: 465, y: 479, width: 66, height: 18, img: DOT_PNG }];
+  rec.config.groups = [{ name: "嘴巴", multiSelect: false, mouth: true, items: [{ layerIndex: 0, name: "姆呼", lipId: "Mufu" }] }];
+  delete rec.lip;
+  const data = pack.build(rec);
+  assert.equal(data.sprite.lip.frames.length, 1);
+  assert.equal(data.sprite.lip.frames[0].id, "Mufu");
+  assert.equal(data.sprite.lip.frames[0].img, DOT_PNG);
+});
+
+test("互斥：引擎在线时非法规则在校验阶段被拒绝", () => {
+  const { pack } = loadPackWithWin({
+    zseMutexEngine: { check: () => ({ ok: false, errors: ["语法错误"] }) },
+  });
+  const data = pack.build(makeRecord());
+  data.sprite.mutex = { source: "bad rule" };
+  assert.throws(() => pack.validate(data), /互斥规则/);
+});
+
+test("互斥：引擎在线且规则合法时放行并原样带回", () => {
+  const { pack } = loadPackWithWin({
+    zseMutexEngine: { check: () => ({ ok: true }) },
+  });
+  const data = pack.build(makeRecord());
+  data.sprite.mutex = { source: '提示(1);' };
+  const rec = pack.validate(data).record;
+  assert.equal(rec.mutex.source, '提示(1);');
+});
+
+test("导入：无确认弹窗环境直接登记，规则写回本机存储", () => {
+  const saved = [];
+  const { pack } = loadPackWithWin({
+    zseCustomSprite: { commitNew(rec) { saved.push(rec.actorKey); } },
+    zseMutexStore: { saveRule(key, source, opts, cb) { saved.push([key, source]); cb && cb(); } },
+  });
+  const rec = makeRecord();
+  rec.mutex = { source: '提示(1);' };
+  return Promise.resolve(pack.importRecord(rec)).then((r) => {
+    assert.equal(r.actorKey, rec.actorKey);
+    assert.ok(saved.some((x) => Array.isArray(x) && x[1] === '提示(1);'));
+  });
+});
+
+test("导入：带规则时弹确认，取消则不登记", () => {
+  let committed = false;
+  const { pack } = loadPackWithWin(
+    {
+      zseCustomSprite: { commitNew() { committed = true; } },
+      zseMutexStore: { saveRule() {} },
+    },
+    {
+      showConfirmView(title, content, onOk, onCancel) { onCancel(); },
+    }
+  );
+  const rec = makeRecord();
+  rec.mutex = { source: '提示(1);' };
+  return Promise.resolve(pack.importRecord(rec)).then(
+    () => assert.fail("取消时应当拒绝登记"),
+    (e) => {
+      assert.match(e.message, /已取消/);
+      assert.equal(committed, false);
+    }
+  );
 });

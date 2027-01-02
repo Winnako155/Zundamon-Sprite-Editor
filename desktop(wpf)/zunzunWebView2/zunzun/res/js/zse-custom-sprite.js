@@ -155,7 +155,25 @@
         { label: "Bluesky", url: "https://bsky.app/profile/saretra05.bsky.social" }
     ];
 
-    function getCustomMeta(actorKey) { return CUSTOM_SPRITE_META[actorKey] || null; }
+    // 按 record / meta 对象查找归属元信息：包内稳定 sourceKey 优先，其次列表名精确，
+    // 再按人物主名兜底。导入后 actorKey 会重新生成，不能再只靠它命中。
+    function getCustomMeta(ref) {
+        if (!ref) { return null; }
+        if (typeof ref === "string") { ref = { actorKey: ref }; }
+        if (ref.sourceKey && CUSTOM_SPRITE_META[ref.sourceKey]) { return CUSTOM_SPRITE_META[ref.sourceKey]; }
+        var keys = Object.keys(CUSTOM_SPRITE_META);
+        if (ref.name) {
+            for (var i = 0; i < keys.length; i++) {
+                if (CUSTOM_SPRITE_META[keys[i]].name === ref.name) { return CUSTOM_SPRITE_META[keys[i]]; }
+            }
+        }
+        if (ref.character) {
+            for (var j = 0; j < keys.length; j++) {
+                if (CUSTOM_SPRITE_META[keys[j]].character === ref.character) { return CUSTOM_SPRITE_META[keys[j]]; }
+            }
+        }
+        return ref.actorKey ? (CUSTOM_SPRITE_META[ref.actorKey] || null) : null;
+    }
 
     // 拼接日文协议正文（showDialog 纯文本展示）
     function buildCustomReadme(meta) {
@@ -514,6 +532,7 @@
                 items.push({
                     layerIndex: idx,
                     name: String(ri.name == null ? "" : ri.name).trim() || L.name || ("图层" + (idx + 1)),
+                    lipId: String(ri.lipId || L.lipId || ""),
                     dx: Number(ri.dx) || 0,
                     dy: Number(ri.dy) || 0,
                     scale: normalizeItemScale(ri.scale),
@@ -618,10 +637,15 @@
 
     // 把包内 UST 元音映射登记到对照表；包内优先，主程序 lipUst.js 的内置硬编码作为兜底
     function registerRecordLip(record) {
+        if (!window.LipUst || !LipUst.actorMouthTable || !record.actorKey) { return; }
         var lip = readRecordLip(record);
-        if (!lip || !lip.map) { return; }
-        if (window.LipUst && LipUst.actorMouthTable && record.actorKey) {
+        if (lip && lip.map) {
             LipUst.actorMouthTable[record.actorKey] = lip.map;
+            return;
+        }
+        // 这 20 款旧本地自定义立绘复用俊子（zun1.1）嘴集：包内没带映射时，把 zun1.1 表兜底挂到新 actorKey 下
+        if (getCustomMeta(record) && LipUst.actorMouthTable["zun1.1"]) {
+            LipUst.actorMouthTable[record.actorKey] = LipUst.actorMouthTable["zun1.1"];
         }
     }
 
@@ -1006,13 +1030,15 @@
                 var baseH = Number(L.height) || 0;
                 var newW = baseW * itemScale;
                 var newH = baseH * itemScale;
+                var lipId = String(entry.lipId || L.lipId || "");
                 bin.push({
                     img: L.img,
                     name: entry.name || L.name || ("图层" + (entry.layerIndex + 1)),
                     // 元素 id 用 PSD 图层序号生成（而不是按分组/顺序递增计数）：
                     // 这样在「分组与图层」里调顺序、挪分组、改名字/翻译名字，id 都不会变，
                     // 用户写好的互斥规则就能一直对上同一个元素的说~
-                    id: "zseCustomItem_" + (Number(entry.layerIndex) + 1),
+                    // 嘴帧条目保留 lipId 作为 id，持久化组重建后元音映射仍能按帧名命中
+                    id: lipId || ("zseCustomItem_" + (Number(entry.layerIndex) + 1)),
                     // 缩放围绕原图中心展开，偏移量加完后把多出来的位移补回去~
                     x: (Number(L.x) || 0) + dx + (baseW - newW) / 2,
                     y: (Number(L.y) || 0) + dy + (baseH - newH) / 2,
@@ -1084,14 +1110,27 @@
                 mouthList.mouthMarked = true;
                 if (mouthList.items[0]) { mouthList.items[0].isSelected = true; }
             }
-            // 持久化进 config.groups，供打包导出随包带走（条目用 layerIndex 引用登记帧）
+            // 持久化进 config.groups，供打包导出随包带走（条目用 layerIndex 引用登记帧）。
+            // 同一记录重复构建时复用已有嘴组，避免每次 buildStructure 都多压一个 mouth 组。
             if (!record.config) { record.config = { version: 1, groups: [] }; }
-            record.config.groups.push({
-                name: "嘴巴", multiSelect: false, mouth: true,
-                items: mouthIdx.map(function (li) {
-                    return { layerIndex: li, name: layers[li].name, dx: 0, dy: 0 };
-                })
+            var mouthGroup = null;
+            for (var gi = 0; gi < record.config.groups.length; gi++) {
+                if (record.config.groups[gi] && record.config.groups[gi].mouth === true) {
+                    mouthGroup = record.config.groups[gi]; break;
+                }
+            }
+            var mouthItems = mouthIdx.map(function (li) {
+                var L = layers[li];
+                return { layerIndex: li, name: L.name, lipId: L.lipId || "", dx: 0, dy: 0 };
             });
+            if (mouthGroup) {
+                mouthGroup.items = mouthItems;
+            } else {
+                record.config.groups.push({
+                    name: "嘴巴", multiSelect: false, mouth: true,
+                    items: mouthItems
+                });
+            }
             built++;
         }
         if (typeof syncAllRowListStyles === "function") { syncAllRowListStyles(); }
@@ -1127,7 +1166,7 @@
         var canvasW = record.canvasWidth || 1000;
         var canvasH = record.canvasHeight || 1000;
         canvasSizeX = canvasW; canvasSizeY = canvasH;
-        var cmLocal = getCustomMeta(record.actorKey);
+        var cmLocal = getCustomMeta(record);
         nowActor = cmLocal ? cmLocal.name : (record.name || "自定义立绘");
         window.painter = cmLocal ? cmLocal.painter : (record.painter || "自定义");
         window.readMe = cmLocal ? buildCustomReadme(cmLocal)
@@ -1547,9 +1586,10 @@
     function commitNewCustomSprite(record) {
         var key = record.actorKey;
         var name = record.name || "自定义立绘";
+        var character = record.character || "自定义立绘";
         var icon = pickSpriteIcon(record);
         var config = makeConfig({
-            actorKey: key, name: name, character: "自定义立绘",
+            actorKey: key, name: name, character: character,
             painter: record.painter || "自定义", ico: icon
         });
         readConfigList(function (list) {
@@ -1559,13 +1599,17 @@
                 if (list[i] && list[i].actorKey === key) {
                     found = true;
                     list[i].name = name;
+                    list[i].character = character;
+                    list[i].sourceKey = record.sourceKey || "";
                     list[i].canvasWidth = record.canvasWidth;
                     list[i].canvasHeight = record.canvasHeight;
                 }
             }
             if (!found) {
                 list.push({
-                    actorKey: key, name: name, painter: record.painter || "自定义",
+                    actorKey: key, name: name, character: character,
+                    sourceKey: record.sourceKey || "",
+                    painter: record.painter || "自定义",
                     canvasWidth: record.canvasWidth, canvasHeight: record.canvasHeight
                 });
             }
@@ -1724,7 +1768,7 @@
                     if (model && model.layers && model.layers.length) {
                         externalSpriteModels[meta.actorKey] = model;
                         var icon = model.ico || pickSpriteIcon(model);
-                        var cm = getCustomMeta(meta.actorKey);
+                        var cm = getCustomMeta(meta);
                         registerEntry(makeConfig({
                             actorKey: meta.actorKey,
                             name: cm ? cm.name : (meta.name || model.name || "自定义立绘"),

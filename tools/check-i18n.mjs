@@ -206,6 +206,8 @@ const uiFiles = [
   path.join(DLG, "res/js/zse-sprite-adjust.js"),
   path.join(DLG, "res/js/zse-sprite-manager.js"),
   path.join(DLG, "res/js/zse-custom-sprite.js"),
+  path.join(DLG, "res/js/zse-sprite-pack.js"),
+  path.join(DLG, "res/js/zse-sprite-remote.js"),
 ];
 const CJK_RUN = /[\u4e00-\u9fff][^"'`<>{}()\[\]\n]{1,}[\u4e00-\u9fff]/g;
 for (const abs of uiFiles) {
