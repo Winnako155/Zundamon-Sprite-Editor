@@ -1393,10 +1393,60 @@
         };
     }
 
+    // 离开互斥逻辑编辑器前，如果里面有没保存的改动（代码 / 蓝图都算），
+    // 先用项目统一的多选弹窗问一下：先保存再走、不保存直接走，或者留下来继续编辑~
+    function confirmLeaveMutex(proceed) {
+        var ed = window.zseMutexEditor;
+        if (!ed || typeof ed.hasUnsavedChanges !== "function" || !ed.hasUnsavedChanges()) {
+            proceed();
+            return;
+        }
+        if (typeof showChoiceDialog !== "function") {
+            proceed();
+            return;
+        }
+        function leaveNow() {
+            // 已经保存或明确丢弃：清掉带给预览的临时草稿，关掉编辑器后再继续切走~
+            adjustMutexDraftRule = null;
+            if (typeof ed.close === "function") { ed.close(); }
+            proceed();
+        }
+        showChoiceDialog(
+            uiText("互斥逻辑"),
+            uiText("互斥逻辑的代码 / 蓝图里还有没保存的修改，要先保存再离开吗？"),
+            [
+                {
+                    label: uiText("先保存并离开"),
+                    primary: true,
+                    onPick: function () {
+                        if (typeof ed.save !== "function") { leaveNow(); return; }
+                        // 保存失败（比如语法 / 蓝图检查没过）就留在原地，编辑器里会提示原因~
+                        ed.save(function (ok) { if (ok) { leaveNow(); } });
+                    }
+                },
+                {
+                    label: uiText("不保存，直接离开"),
+                    onPick: leaveNow
+                }
+            ],
+            null,
+            uiText("留下继续编辑")
+        );
+    }
+
     // 切换标签页：只改显隐，不碰调整页里的未保存分组编辑（点「应用」才保存分组）~
+    // 离开互斥逻辑标签时先走 confirmLeaveMutex 问一句，有没保存的改动别直接丢掉~
     function setAdjustTab(tab) {
         ensureAdjustPage();
         var nextTab = tab === "mutex" ? "mutex" : (tab === "preview" ? "preview" : "groups");
+        if (adjustActiveTab === "mutex" && nextTab !== "mutex") {
+            confirmLeaveMutex(function () { applyAdjustTab(nextTab); });
+            return;
+        }
+        applyAdjustTab(nextTab);
+    }
+
+    function applyAdjustTab(nextTab) {
         var wasTab = adjustActiveTab;
         adjustActiveTab = nextTab;
         var groupsPanel = byId("zseAdjustPanel");
@@ -1814,7 +1864,7 @@
         renderGroups();
         syncInspector();
         // 每次打开都从「分组与图层」开始，互斥逻辑编辑器按需加载
-        setAdjustTab("groups");
+        applyAdjustTab("groups");
         if (window.zseMutexEditor && typeof window.zseMutexEditor.close === "function") {
             window.zseMutexEditor.close();
         }
@@ -1862,15 +1912,17 @@
 
     function cancelAdjustPage() {
         if (adjustHideTimer) { return; }
-        // 自定义 PSD 插入素材是直接往图层数组里加的，取消时把多出来的图层收回去，免得残留在内存里~
-        if (adjustState && adjustState.kind === "custom" && adjustState.record
-            && typeof adjustState.customBaseLayerCount === "number" && adjustState.record.layers
-            && adjustState.record.layers.length > adjustState.customBaseLayerCount) {
-            adjustState.record.layers.length = adjustState.customBaseLayerCount;
-        }
-        releaseRuleSandbox(adjustState);
-        closeAdjustPage();
-        adjustState = null;
+        confirmLeaveMutex(function () {
+            // 自定义 PSD 插入素材是直接往图层数组里加的，取消时把多出来的图层收回去，免得残留在内存里~
+            if (adjustState && adjustState.kind === "custom" && adjustState.record
+                && typeof adjustState.customBaseLayerCount === "number" && adjustState.record.layers
+                && adjustState.record.layers.length > adjustState.customBaseLayerCount) {
+                adjustState.record.layers.length = adjustState.customBaseLayerCount;
+            }
+            releaseRuleSandbox(adjustState);
+            closeAdjustPage();
+            adjustState = null;
+        });
     }
 
     // ---------- 打开调整页的入口 ----------

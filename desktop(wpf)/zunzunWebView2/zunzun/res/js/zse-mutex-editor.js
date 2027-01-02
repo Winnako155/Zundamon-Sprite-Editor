@@ -304,6 +304,7 @@
             savedEntry: null,
             loaded: false,
             saving: false,
+            saveWaiters: [],
             lastCheck: null,
             runtimeError: null,
             statusNote: "",
@@ -912,8 +913,14 @@
         apply();
     }
 
-    function saveCurrent() {
-        if (!active || !active.loaded || active.saving) { return; }
+    // done 可选：保存成功 / 失败（含校验没通过）后回调 done(ok)，给离开前的确认弹窗用~
+    function saveCurrent(done) {
+        var notify = (typeof done === "function") ? done : function () { };
+        if (!active || !active.loaded) { notify(false); return; }
+        if (active.saving) {
+            active.saveWaiters.push(notify);
+            return;
+        }
         var ctx = active.context;
         var engine = root.zseMutexEngine;
         var store = root.zseMutexStore;
@@ -924,6 +931,7 @@
             if (!active.blueprintCheck || !active.blueprintCheck.ok) {
                 updateStatus("蓝图检查未通过，补好节点 / 连线后再保存的说~");
                 updateSaveState();
+                notify(false);
                 return;
             }
         }
@@ -941,6 +949,7 @@
                 if (first && first.line) { jumpToLine(first.line); }
             }
             updateSaveState();
+            notify(false);
             return;
         }
         if (active.mode !== "blueprint") {
@@ -971,12 +980,22 @@
             }
         }
 
-        active.saving = true;
+        var saveState = active;
+        saveState.saving = true;
+        saveState.saveWaiters.push(notify);
         updateSaveState();
+
+        function settleSaveWaiters(ok) {
+            var waiters = saveState.saveWaiters.splice(0);
+            for (var wi = 0; wi < waiters.length; wi++) {
+                try { waiters[wi](ok); } catch (e) { /* 忽略回调异常 */ }
+            }
+        }
 
         function finish(ok) {
             if (!active || active.context !== ctx) {
                 // 保存过程中调整页关掉或换了立绘：规则已经写入本机，界面就不用再改了
+                settleSaveWaiters(ok);
                 return;
             }
             active.saving = false;
@@ -984,6 +1003,7 @@
                 updateSaveState();
                 updateStatus("保存到本机失败，请再试一次的说~");
                 if (typeof root.tip === "function") { root.tip("本机规则保存失败，重启后可能会丢失", 4000); }
+                settleSaveWaiters(ok);
                 return;
             }
             active.baseline = src;
@@ -1024,6 +1044,7 @@
             updateStatus(successText);
             updateSaveState();
             if (typeof root.tip === "function") { root.tip(successText, 2200); }
+            settleSaveWaiters(ok);
         }
 
         if (shouldRemove) {
@@ -1314,6 +1335,8 @@
         hasUnsavedChanges: function () {
             return isDirty();
         },
+        // 给离开前的确认弹窗用：按和「保存并生效」按钮同一套校验 / 保存流程存到本机，完成后回调 save(done)
+        save: saveCurrent,
         // 给「预览」页签取当前编辑器里正在编辑的源码（代码模式 / 蓝图模式都算，没保存也能拿去试跑）
         getActiveSource: function (actorKey) {
             if (!active || !active.context) { return null; }

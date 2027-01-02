@@ -64,8 +64,9 @@ function hideDialogView() {
 
 //多选一对话框：复用现有 #dialogView 的标题、正文和按钮样式，在中间插入若干选项按钮~
 //choices: [{ label: "显示文字", onPick: function(){ ... } }, ...]；点现有“取消”按钮只关闭
-function showChoiceDialog(title, content, choices, onCancel) {
-    showDialog(title, content, onCancel, "取消");
+//第五个参数 cancelLabel 可选：自定义“取消”按钮上的文字（默认仍是“取消”）
+function showChoiceDialog(title, content, choices, onCancel, cancelLabel) {
+    showDialog(title, content, onCancel, cancelLabel || "取消");
     var box = document.getElementById("dialogView");
     if (!box) { return; }
     var list = document.createElement("div");
