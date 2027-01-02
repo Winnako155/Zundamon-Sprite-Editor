@@ -7,10 +7,9 @@
         用文本编辑器能直接读懂，排查问题比自定义二进制方便。
      2) 包里是「解析后的图层图 + 软件私有部分」：分组/单选/偏移/缩放/透明度/翻转/
         旋转/闭眼顺序/嘴眼标记，以及立绘名、画师、画布尺寸等元信息。
-     3) 原始 PSD 二进制作为可选的 psd 字段随包内嵌（base64）：导入 PSD 时留存了源文件
-        就一并带走；没有留存则不带该字段，旧版本读取会自动忽略。图层渲染仍用解析后
-        的位图，不需要 ag-psd 二次解析。
-     4) 素材版权仍归各画师所有，能否二次配布（含原始 PSD 工程文件）以作者许可为准；
+     3) 不内嵌原始 PSD 二进制：包内只带解析后的图层位图，不保存、不搬运画师原始 PSD
+        源文件；图层渲染用解析后的位图，不需要 ag-psd 二次解析。
+     4) 素材版权仍归各画师所有，能否二次配布以作者许可为准；
         本格式只负责搬运，不随仓库内置任何第三方素材。
    - 对外接口：
      zseSpritePack.build(record)        由立绘记录生成可序列化的打包对象
@@ -132,16 +131,6 @@
         // 可选：包内携带的 UST 口型数据（嘴集帧位图 + 元音映射）；旧版本读取会自动忽略该字段
         var lip = sanitizeLip(record.lip);
         if (lip) { sprite.lip = lip; }
-        // 可选：随包内嵌原始 PSD 二进制（base64）。导入时留存了源文件就一并带走，
-        // 没有（旧包 / 内置立绘 / 未留存源的记录）则不带该字段，旧版本读取也会自动忽略。
-        if (record.psd && record.psd.base64) {
-            sprite.psd = {
-                fileName: String(record.psd.fileName || "source.psd"),
-                mime: String(record.psd.mime || "image/vnd.adobe.photoshop"),
-                bytes: Number(record.psd.bytes) || 0,
-                base64: String(record.psd.base64)
-            };
-        }
         // 互斥规则（用户在调整页写的联动逻辑）也属于软件私有部分，有就一并带走
         var mutex = mutexApi();
         var rule = (mutex && record.actorKey) ? mutex.getRule(record.actorKey) : null;
@@ -185,28 +174,6 @@
         return data;
     }
 
-    // 把记录里留存的原始 PSD 二进制单独导出成 .psd 文件；没有留存则抛错
-    function downloadPsd(record) {
-        var psd = record && record.psd;
-        if (!psd || typeof psd.base64 !== "string" || !psd.base64) {
-            throw new Error("这条立绘没有留存原始 PSD 文件。");
-        }
-        var bin = atob(psd.base64);
-        var bytes = new Uint8Array(bin.length);
-        for (var i = 0; i < bin.length; i++) { bytes[i] = bin.charCodeAt(i); }
-        var blob = new Blob([bytes], { type: psd.mime || "image/vnd.adobe.photoshop" });
-        var url = URL.createObjectURL(blob);
-        var a = document.createElement("a");
-        a.href = url;
-        a.download = String(psd.fileName || "source.psd");
-        a.style.display = "none";
-        document.body.appendChild(a);
-        a.click();
-        setTimeout(function () {
-            document.body.removeChild(a);
-            URL.revokeObjectURL(url);
-        }, 1000);
-    }
 
     // ---------------- 解析（文件 -> 归一化 record） ----------------
 
@@ -267,19 +234,6 @@
         // UST 口型数据（可选）：包里带了就归一化带回，没带则为空，不影响旧包导入
         var lip = sanitizeLip(sprite.lip);
         if (lip) { record.lip = lip; }
-
-        // 原始 PSD 源（可选）：包里带了就归一化带回，没带则置空，不影响旧包导入
-        var psd = sprite.psd || null;
-        if (psd && typeof psd.base64 === "string" && psd.base64) {
-            record.psd = {
-                fileName: String(psd.fileName || "source.psd"),
-                mime: String(psd.mime || "image/vnd.adobe.photoshop"),
-                bytes: Number(psd.bytes) || 0,
-                base64: psd.base64
-            };
-        } else {
-            record.psd = null;
-        }
 
         // 配置交给自定义立绘模块做字段兜底；拿不到模块就原样保留，交给结构脚本兜底
         var api = customApi();
@@ -369,7 +323,6 @@
         EXT: PACK_EXT,
         build: build,
         download: download,
-        downloadPsd: downloadPsd,
         validate: validate,
         parseFile: parseFile,
         importRecord: importRecord,

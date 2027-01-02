@@ -84,27 +84,23 @@ test("拒绝：版本无法识别 / 版本过新", () => {
   assert.throws(() => pack.validate({ ...base, version: 999 }), /版本过新/);
 });
 
-test("打包：留存的原始 PSD 源随包内嵌并在校验后还原", () => {
+test("版权：不内嵌画师原始 PSD，记录里带 psd 也不会进包", () => {
   const pack = loadPack();
   const record = makeRecord();
   record.psd = { fileName: "角色.psd", mime: "image/vnd.adobe.photoshop", bytes: 1234, base64: "QUJDREVGRw==" };
   const data = pack.build(record);
-  assert.equal(data.sprite.psd.base64, "QUJDREVGRw==");
-  assert.equal(data.sprite.psd.fileName, "角色.psd");
-  assert.equal(data.sprite.psd.bytes, 1234);
+  assert.equal(data.sprite.psd, undefined);
 
   const rec = pack.validate(data).record;
-  assert.equal(rec.psd.base64, "QUJDREVGRw==");
-  assert.equal(rec.psd.bytes, 1234);
-  assert.equal(rec.psd.mime, "image/vnd.adobe.photoshop");
+  assert.equal(rec.psd, undefined);
 });
 
-test("兼容：旧包不带 psd 字段时还原为 null", () => {
+test("兼容：旧包里残留的 psd 字段在校验时被丢弃，不回写记录", () => {
   const pack = loadPack();
   const data = pack.build(makeRecord());
-  assert.equal(data.sprite.psd, undefined);
+  data.sprite.psd = { fileName: "旧包.psd", mime: "image/vnd.adobe.photoshop", bytes: 1, base64: "QUJD" };
   const rec = pack.validate(data).record;
-  assert.equal(rec.psd, null);
+  assert.equal(rec.psd, undefined);
 });
 
 function makeLip() {
