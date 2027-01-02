@@ -1333,3 +1333,9 @@ input[type="range"]:disabled{
     filter: grayscale(1);
     cursor: not-allowed;
 }
+/* UST 偏移输入框没导入乐谱时压灰，和上面不可用的滑条一个样子 */
+#input_lipUstOffset:disabled{
+    opacity: 0.45;
+    filter: grayscale(1);
+    cursor: not-allowed;
+}

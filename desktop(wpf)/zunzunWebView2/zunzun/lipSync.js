@@ -42,7 +42,7 @@ var lipState = {
     ustNoteCount: 0,         // 音符数量（状态栏显示）
     ustTempo: 0,             // 速度（状态栏显示）
     ustOffset: 0,            // 音频相对乐谱的偏移（毫秒，自动对齐得出）
-    ustEnabled: true,        // 用户开关：关掉就回到纯响度判断
+    ustEnabled: false,       // 用户开关：默认关着，开了才按乐谱定口型
     ustMouthMap: {},         // 元音 → 嘴部素材
     ustError: "",            // 最近一次导入失败的原因（清掉旧乐谱后仍要告诉用户为什么）
     ustImportTick: 0,        // 每次导入（成功 / 失败）自增，CLI 靠它判断「这次导入有结果了」
@@ -2874,6 +2874,14 @@ function lipOpennessAt(t) {
 // 由音符的时值和歌词决定用哪个元音，响度只负责「有没有在唱」。
 // 算法都在 lipUst.js 里（纯计算、两端共用），这里只管接界面。
 
+// 导入入口统一成一个按钮：点开再选导入声音还是 UST 乐谱，别让两个按钮并排挤在一起~
+function lipShowImportMenu() {
+    showChoiceDialog("导入", "请选择要导入的内容：", [
+        { label: "导入声音", onPick: lipPickAudio },
+        { label: "导入 UST 乐谱", onPick: lipPickUst }
+    ], null);
+}
+
 function lipPickUst() {
     var el = document.getElementById("input_lipUst");
     if (el) { el.click(); }
@@ -2881,6 +2889,7 @@ function lipPickUst() {
 
 function lipToggleUst(on) {
     lipState.ustEnabled = !!on;
+    lipSyncSwitchStyle("lipUstEnabled", !!on);
     lipUstUpdateStatus();
     lipDrawPreviewNow(true);
 }
@@ -2898,6 +2907,7 @@ function lipUstClearTrack() {
         nameEl.textContent = "未导入";
         nameEl.title = "";
     }
+    lipUstSyncOffsetInput();
 }
 
 // 导入失败：先清状态，再把原因写到乐谱状态行（不是音频那行），最后刷新一次画面
@@ -2934,6 +2944,7 @@ function lipLoadUstFile(file) {
             lipState.ustEnabled = true;
             var cb = document.getElementById("input_lipUstEnabled");
             if (cb) { cb.checked = true; }
+            lipSyncSwitchStyle("lipUstEnabled", true);
             var nameEl = document.getElementById("text_lipUstName");
             if (nameEl) {
                 nameEl.textContent = lipState.ustName;
@@ -2959,11 +2970,13 @@ function lipLoadUstFile(file) {
 function lipUstAutoAlign() {
     if (!lipState.ustTrack || !lipState.envelope) {
         lipState.ustOffset = 0;
+        lipUstSyncOffsetInput();
         return;
     }
     if (!window.LipUst || !window.LipUst.estimateOffset) { return; }
     lipState.ustOffset = window.LipUst.estimateOffset(
         lipState.ustTrack, lipState.envelope, lipState.envRate, lipState.duration);
+    lipUstSyncOffsetInput();
 }
 
 // 把「元音 → 嘴部素材」建好（换立绘、改嘴部勾选时都会重来一遍）
@@ -2984,7 +2997,47 @@ function lipVowelAt(t) {
     return window.LipUst.vowelAt(lipState.ustTrack, t || 0, lipState.ustOffset);
 }
 
+// 把当前偏移写回输入框：没导入乐谱时压灰禁用；正在输入时先别抢用户打的字~
+function lipUstSyncOffsetInput() {
+    var input = document.getElementById("input_lipUstOffset");
+    if (!input) { return; }
+    var hasTrack = !!lipState.ustTrack;
+    input.disabled = !hasTrack;
+    if (document.activeElement === input) { return; }
+    input.value = String(hasTrack ? Math.round(lipState.ustOffset || 0) : 0);
+}
+
+// 输入框改一下就立刻按新偏移重算口型；空串 / 只敲了个负号先不动，等失焦再规整
+function lipOnUstOffsetInput(input) {
+    if (!input || !lipState.ustTrack) { return; }
+    var raw = String(input.value).trim();
+    if (!raw || raw === "-" || raw === "+") { return; }
+    var v = Number(raw);
+    if (!isFinite(v)) { return; }
+    lipState.ustOffset = Math.round(v);
+    lipUstUpdateStatus();
+    lipDrawPreviewNow(true);
+}
+
+// 回车 / 失焦时收尾：非法输入退回当前偏移，合法输入规整成整数写回
+function lipCommitUstOffset(input) {
+    if (!input) { return; }
+    if (!lipState.ustTrack) {
+        input.value = "0";
+        input.disabled = true;
+        return;
+    }
+    var raw = String(input.value).trim();
+    var v = raw ? Number(raw) : NaN;
+    if (!isFinite(v)) { v = lipState.ustOffset || 0; }
+    lipState.ustOffset = Math.round(v);
+    input.value = String(lipState.ustOffset);
+    lipUstUpdateStatus();
+    lipDrawPreviewNow(true);
+}
+
 function lipUstUpdateStatus() {
+    lipUstSyncOffsetInput();
     var el = document.getElementById("text_lipUstStatus");
     if (!el) { return; }
     var say = (typeof lipT === "function") ? lipT : function (s) { return s; };
@@ -4320,6 +4373,22 @@ document.getElementById("input_lipUst").onchange = function () {
     lipLoadUstFile(file);
 };
 
+// UST 偏移输入：每敲一个合法数字就重绘，回车 / 失焦时再规整成整数
+var lipUstOffsetInput = document.getElementById("input_lipUstOffset");
+if (lipUstOffsetInput) {
+    lipUstOffsetInput.oninput = function () { lipOnUstOffsetInput(this); };
+    lipUstOffsetInput.onchange = function () { lipCommitUstOffset(this); };
+    lipUstOffsetInput.onkeydown = function (e) {
+        var key = e.key || "";
+        if (key === "Enter" || key === "NumpadEnter" || e.keyCode === 13) {
+            e.preventDefault();
+            lipCommitUstOffset(this);
+            this.blur();
+        }
+    };
+    lipUstOffsetInput.onblur = function () { lipCommitUstOffset(this); };
+}
+
 document.getElementById("input_lipProgress").oninput = function () {
     var dur = lipState.duration || lipGetAudioEl().duration || 0;
     if (!dur) { return; }
@@ -4624,6 +4693,10 @@ var lipHelpTexts = {
     audio: {
         title: "音频",
         content: "点「选择音频」上传一段朗读音频（mp3 / wav / m4a 等）。\n上传后会自动分析口型，进度和结果显示在下方。\n导入 .ust 乐谱（BETA）后，口型改由音符的时值和歌词里的元音决定，响度只负责「有没有在唱」：\n· 只看第一轨，多轨工程请先在 UTAU / OpenUtau 里合成一轨；\n· 导入后按音频自动对齐，可用「偏移」手动微调（正数表示音频晚）；\n· 取消勾选嘴部素材后，乐谱只会在勾选的那几帧里挑。"
+    },
+    ustOffset: {
+        title: "偏移",
+        content: "偏移是乐谱相对音频的整体平移，单位毫秒（ms），正数表示音频比乐谱晚。\n导入 .ust 后会先按音频自动对齐，这里可以直接改数字微调；改完立即按新偏移重绘口型。\n还没导入乐谱时不能改；先用「导入」按钮选「导入 UST 乐谱」，再回来调。"
     },
     preview: {
         title: "预览",
