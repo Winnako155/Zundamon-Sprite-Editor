@@ -1014,6 +1014,107 @@
     width: 100%;
     margin: 2px 0 8px;
 }
+/* 元音嘴部帧弹窗：复用 #dialogView 外壳和 rowList 素材卡片，每个元音一行；
+   卡片点一下指定、再点一次已指定的退回内置对照表 */
+#dialogView_choices.lipMouthMapDialogList{
+    max-height: 62vh;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 12px;
+}
+.lipMouthMapHead{
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    width: 100%;
+}
+.lipMouthMapHead button{
+    margin-top: 0;
+}
+/* 多个嘴分组（比如抬头 / 不抬头两套嘴）时按组分块，每组各自一套元音配置 */
+.lipMouthMapGroup{
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    padding-top: 10px;
+    border-top: 1px solid var(--color-primary-border);
+}
+.lipMouthMapGroup:first-of-type{
+    padding-top: 0;
+    border-top: none;
+}
+.lipMouthMapGroupHead{
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+.lipMouthMapGroupName{
+    font-size: 13px;
+    font-weight: bold;
+    color: var(--color-primary-dark);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+.lipMouthMapSection{
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+.lipMouthMapSectionHead{
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+}
+.lipMouthMapVowel{
+    font-size: 14px;
+    font-weight: bold;
+    color: var(--ui-text);
+    white-space: nowrap;
+}
+.lipMouthMapNow{
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--ui-text-dim);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+#dialogView .lipMouthMapDialogList .rowList{
+    width: 100%;
+    box-sizing: border-box;
+    padding: 4px;
+    border: 1px solid var(--color-primary-border);
+    border-radius: 8px;
+    background-color: var(--ui-surface);
+}
+#dialogView .lipMouthMapDialogList .rowList_Item{
+    width: 72px;
+    padding: 6px;
+}
+#dialogView .lipMouthMapDialogList .rowList_Item img{
+    max-width: 36px;
+    max-height: 44px;
+}
+#dialogView .lipMouthMapDialogList .rowList_Item p{
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.3;
+    max-height: none;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    text-align: center;
+}
 /* 外部立绘未内置提示：素材禁止二次配布，样式跟随全局主题色 */
 #externalSpriteView_backGround{
     position: fixed;

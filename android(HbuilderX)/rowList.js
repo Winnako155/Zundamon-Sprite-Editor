@@ -84,6 +84,8 @@ function rowList_isEyeList(addTarget){
     return rowList_isEyeId(addTarget.id);
 }
 function rowList_update(thisItem,addTarget){
+    // UST 开着时对口型模式的嘴巴分组压灰锁住，点击和自动逻辑都别改它的勾选~
+    if(addTarget && addTarget.classList && addTarget.classList.contains("lipUstMouthLocked")){ return; }
     var allowMulti;
     if (typeof zsePreviewMode !== "undefined" && zsePreviewMode) {
         //「预览」页签按草稿里的分组多选设置严格单选 / 多选，没开多选的分组只留一个~

@@ -172,6 +172,38 @@
         }
         return out;
     }
+    // 手动指定的元音嘴部帧：按立绘 id → 嘴分组 key 两级分桶存，只留非空字符串；
+    // 老项目里是扁平的「立绘 → 元音 → 素材」，这里也照原样带着，读回时按通用老数据兜底~
+    function projCollectUstMouthPicks() {
+        var out = {};
+        var st = window.lipState;
+        var src = (st && st.ustMouthPicks) || {};
+        if (typeof src !== "object") { return out; }
+        for (var actorKey in src) {
+            if (!Object.prototype.hasOwnProperty.call(src, actorKey)) { continue; }
+            var actorPicks = src[actorKey];
+            if (!actorPicks || typeof actorPicks !== "object") { continue; }
+            var oneActor = {};
+            for (var bucketKey in actorPicks) {
+                if (!Object.prototype.hasOwnProperty.call(actorPicks, bucketKey)) { continue; }
+                var bucket = actorPicks[bucketKey];
+                if (typeof bucket === "string" && bucket) {
+                    // 兼容还没迁移的旧扁平结构
+                    oneActor[bucketKey] = bucket;
+                    continue;
+                }
+                if (!bucket || typeof bucket !== "object") { continue; }
+                var oneGroup = {};
+                for (var vowel in bucket) {
+                    if (!Object.prototype.hasOwnProperty.call(bucket, vowel)) { continue; }
+                    if (typeof bucket[vowel] === "string" && bucket[vowel]) { oneGroup[vowel] = bucket[vowel]; }
+                }
+                if (Object.keys(oneGroup).length) { oneActor[bucketKey] = oneGroup; }
+            }
+            if (Object.keys(oneActor).length) { out[actorKey] = oneActor; }
+        }
+        return out;
+    }
     // 完整快照（存文件用）：带 savedAt、带（可选的）音频 data
     function projCollect() {
         var st = window.lipState || {};
@@ -202,7 +234,9 @@
                 ust: {
                     enabled: projChecked("input_lipUstEnabled"),
                     name: st.ustName || "",
-                    offset: st.ustOffset || 0
+                    offset: st.ustOffset || 0,
+                    // 手动指定的「元音 → 嘴部素材」跟着项目一起存，重新打开还能接着用
+                    mouthPicks: projCollectUstMouthPicks()
                 },
                 zoom: projValue("input_lipZoom"),
                 regions: projCollectRegions()
@@ -296,9 +330,25 @@
             st.duration = 0;
             st.audioBuffer = null;
             st.smooth = 0;
+            // 乐谱状态统一走 lipSync 的清空入口：track / 名字 / 偏移 / 音符数 / 速度
+            // 还有界面上那几行状态一起复位，免得旧乐谱的残影留在界面上~
+            if (typeof window.lipUstClearTrack === "function") {
+                window.lipUstClearTrack();
+            }
             st.ustName = "";
             st.ustOffset = 0;
             st.ustTrack = null;
+            st.ustNoteCount = 0;
+            st.ustTempo = 0;
+            st.ustError = "";
+            // 手动指定的元音嘴部帧和 UST 开关也回到默认，等新项目的 lip.ust 再装回来
+            if (typeof window.lipApplyProjectUst === "function") {
+                window.lipApplyProjectUst({ enabled: false, mouthPicks: {} });
+            } else {
+                st.ustMouthPicks = {};
+                st.ustMouthMap = {};
+                st.ustEnabled = false;
+            }
         }
         var audio = projId("lipAudio");
         if (audio) {
@@ -314,7 +364,6 @@
         if (nameEl) { nameEl.textContent = projT("未选择"); nameEl.title = ""; }
         if (typeof window.lipSetStatus === "function") { window.lipSetStatus(projT("未选择音频")); }
         if (typeof window.lipResetRegions === "function") { window.lipResetRegions(false); }
-        if (window.LipUst && typeof window.LipUst.clear === "function") { window.LipUst.clear(); }
     }
 
     // 套用音频：内嵌过就直接喂给页面（等价于点「选择音频」），否则只提示文件名
@@ -361,7 +410,14 @@
             projSetCheck("input_lipBlink", lip.blink.enabled);
             projSetRange("input_lipBlinkSpeed", lip.blink.speed);
         }
-        if (lip.ust) { projSetCheck("input_lipUstEnabled", lip.ust.enabled); }
+        if (lip.ust) {
+            if (typeof window.lipApplyProjectUst === "function") {
+                // 开关、偏移和手动指定的嘴部帧一起还原；乐谱本体不在项目里，导入后照常匹配
+                window.lipApplyProjectUst(lip.ust);
+            } else {
+                projSetCheck("input_lipUstEnabled", lip.ust.enabled);
+            }
+        }
         projSetRange("input_lipZoom", lip.zoom);
         projSetSelect("input_lipMp4Mode", ex.mp4Mode);
         projSetSelect("input_lipExportSize", ex.size);

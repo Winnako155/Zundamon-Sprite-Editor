@@ -43,7 +43,11 @@ var lipState = {
     ustTempo: 0,             // 速度（状态栏显示）
     ustOffset: 0,            // 音频相对乐谱的偏移（毫秒，自动对齐得出）
     ustEnabled: false,       // 用户开关：默认关着，开了才按乐谱定口型
-    ustMouthMap: {},         // 元音 → 嘴部素材
+    ustMouthMap: {},         // 元音 → 嘴部素材（当前生效那一套嘴的映射）
+    ustMouthPicks: {},       // 手动指定：立绘 id → 嘴分组 key → 元音 → 素材 key（老数据可能还是扁平的）
+    actorMouthFrames: {},    // 每个立绘当前生效那套嘴的帧，跨区间换立绘时按区间的 actorKey 取
+    actorMouthGroupKeys: {}, // 每个立绘当前生效的是哪个嘴分组（按当前显示 / 勾选状态二选一）
+    actorMouthMaps: {},      // 每个立绘对应的元音映射缓存（跟上面那套帧、分组配套）
     ustError: "",            // 最近一次导入失败的原因（清掉旧乐谱后仍要告诉用户为什么）
     ustImportTick: 0,        // 每次导入（成功 / 失败）自增，CLI 靠它判断「这次导入有结果了」
     spriteName: "",         // 上一次刷新时对应的立绘名，用于识别“播放中换立绘”
@@ -259,6 +263,7 @@ function lipEnterMode() {
     else {
         lipSetStatus("已就绪：" + lipState.duration.toFixed(1) + " 秒");
     }
+    lipSyncMouthGroupLock();
     lipDrawPreviewNow(true);
 }
 
@@ -291,6 +296,7 @@ function lipLeaveMode() {
         try { lipGetAudioEl().pause(); } catch (e) { }
     }
     lipPause();
+    lipSyncMouthGroupLock(true);
     if (lipState.changeTimer) {
         clearTimeout(lipState.changeTimer);
         lipState.changeTimer = 0;
@@ -309,13 +315,15 @@ function lipOnSpriteChanged() {
         // 朗读模式下换立绘时，新立绘的嘴巴列表会重新创建（默认单选），这里补上多选
         lipEnableMouthMultiSelect();
         lipRefreshMouthLists();
-        // 播放中换了立绘：新立绘默认只勾了一个口型，直接驱动会“定住不动”。
-        // 这里按立绘名 / 列表是否重建来判断，是的话重新兜底勾选最小/最大两帧；
-        // 只是用户自己增删勾选时不干预，保留用户的选择。
-        if (switched && lipState.mouthList) {
+        // 播放中换了立绘 / 切了抬头状态（生效的嘴分组换了）：新那套嘴可能只勾了一个口型甚至没勾，
+        // 直接驱动会“定住不动”。这里按立绘名 / 列表是否重建 / 生效分组是否切换来判断，
+        // 是的话重新兜底勾选最小/最大两帧；只是用户自己增删勾选时不干预，保留用户的选择。
+        var activeMouthChanged = !!(lipState.mouthList && prevMouthList && prevMouthList !== lipState.mouthList);
+        if ((switched || activeMouthChanged) && lipState.mouthList) {
             lipAutoSelectMouthFrames();
             lipState.spriteName = nowActor;
         }
+        lipSyncMouthGroupLock();
         lipRefreshStatic();
         // 自动保存：用户正在编辑某条片段时，改动图层/表情/嘴部勾选会直接写回该片段。
         // 刚换立绘的那一次只更新签名，避免把新立绘的默认勾选覆盖到旧片段上。
@@ -336,7 +344,7 @@ function lipOnSpriteChanged() {
 // 二、嘴部素材收集
 // ============================================================
 
-// 找出所有“嘴部”rowList：优先认调整页标记的嘴部分组，
+// 找出所有“嘴部”rowList：优先认调整页标记的嘴部分组（可以标记多组，比如抬头 / 不抬头两套嘴），
 // 老立绘 / 旧记录没有标记信息时再退回原来的 id 前缀匹配（嘴巴 / 嘴巴(抬头) / 嘴 / 口）~
 function lipGetMouthLists() {
     var marked = [];
@@ -466,7 +474,8 @@ function lipUpdateMouthHint() {
     }
 }
 
-// 刷新嘴部列表：优先选“当前有选中项”的那套嘴（有的立绘有站立/前倾两套），
+// 刷新嘴部列表：优先选“当前显示着且有选中项”的那套嘴（有的立绘有站立 / 前倾 / 抬头几套），
+// 两套都标了嘴时只让当前状态对应的那一套生效，渲染二选一、不会叠着画；
 // 口型只在用户勾选的素材里切换；一个都没勾时兜底用整套嘴
 function lipRefreshMouthLists() {
     var lists = lipGetMouthLists();
@@ -485,6 +494,7 @@ function lipRefreshMouthLists() {
 
     if (!target) {
         lipState.mouthFrames = [];
+        lipUstCacheActorFrames();
         lipUstResolveMouthMap();
         lipUpdateMouthHint();
         lipUstUpdateStatus();
@@ -498,6 +508,7 @@ function lipRefreshMouthLists() {
     lipState.mouthFrames = chosen.sort(function (a, b) {
         return (a.height || 0) - (b.height || 0);
     });
+    lipUstCacheActorFrames();
     lipUstResolveMouthMap();
     lipUpdateMouthHint();
     // 换立绘 / 改嘴部勾选之后，「对上 N 个元音素材」要跟着变，别停在旧结果~
@@ -602,10 +613,28 @@ function lipRefreshStatic() {
 }
 
 // 根据张嘴程度挑一帧嘴部素材；vowel 由乐谱给出时优先按元音挑
-function lipPickMouthFrame(openness, vowel) {
+// region：当前时间命中的区间（可选）；区间带的 actorKey 和当前立绘不一样时，
+// 用那套立绘上次缓存下来的嘴部帧和映射，跨区间换立绘不会继续拿旧映射凑合~
+function lipPickMouthFrame(openness, vowel, region) {
     var frames = lipState.mouthFrames;
-    if (!frames.length) { return null; }
     var map = lipState.ustMouthMap || {};
+    var regionKey = (region && region.actorKey) ? String(region.actorKey) : "";
+    var currentKey = lipUstActorKey();
+    if (regionKey && regionKey !== currentKey) {
+        var cachedFrames = lipState.actorMouthFrames && lipState.actorMouthFrames[regionKey];
+        if (cachedFrames && cachedFrames.length) {
+            frames = cachedFrames;
+            var cachedMap = lipState.actorMouthMaps && lipState.actorMouthMaps[regionKey];
+            if (!cachedMap && window.LipUst && window.LipUst.resolveMouthMap) {
+                var cachedGroupKey = (lipState.actorMouthGroupKeys && lipState.actorMouthGroupKeys[regionKey]) || "";
+                cachedMap = window.LipUst.resolveMouthMap(regionKey, cachedFrames,
+                    lipUstPicksForGroup(regionKey, cachedGroupKey, false)) || {};
+                if (lipState.actorMouthMaps) { lipState.actorMouthMaps[regionKey] = cachedMap; }
+            }
+            map = cachedMap || {};
+        }
+    }
+    if (!frames.length) { return null; }
     if (vowel && lipState.ustEnabled && window.LipUst) {
         if (vowel === "rest" || vowel === "closed" || openness < 0.05) {
             if (map.closed) { return map.closed; }
@@ -1731,7 +1760,7 @@ function lipDrawScene(ctx, w, h, openness, bgColor, timeSec) {
     for (var i = 0; i < ops.length; i++) {
         var op = ops[i];
         if (op.type === "mouth") {
-            var frame = lipPickMouthFrame(openness, lipVowelAt(timeSec || 0));
+            var frame = lipPickMouthFrame(openness, lipVowelAt(timeSec || 0), region);
             if (!frame) { continue; }
             var mImg = lipImgCache[frame.img];
             if (!mImg) { continue; }
@@ -2887,9 +2916,31 @@ function lipPickUst() {
     if (el) { el.click(); }
 }
 
+// UST 开着时，对口型模式里的嘴巴分组要压灰锁住不能改；关掉或离开模式就恢复~
+function lipSyncMouthGroupLock(forceUnlock) {
+    var locked = !forceUnlock && (typeof nowMode !== "undefined") && nowMode === "lip" && !!lipState.ustEnabled;
+    for (var i = 0; i < allRowLists.length; i++) {
+        var list = allRowLists[i];
+        if (!list) { continue; }
+        if (list.classList) { list.classList.remove("lipUstMouthLocked"); }
+        if (list.theTitle && list.theTitle.classList) { list.theTitle.classList.remove("lipUstMouthLocked"); }
+        if (list.setAttribute) { list.removeAttribute("aria-disabled"); }
+    }
+    if (!locked) { return; }
+    var mouths = lipGetMouthLists();
+    for (var j = 0; j < mouths.length; j++) {
+        var m = mouths[j];
+        if (!m) { continue; }
+        if (m.classList) { m.classList.add("lipUstMouthLocked"); }
+        if (m.theTitle && m.theTitle.classList) { m.theTitle.classList.add("lipUstMouthLocked"); }
+        if (m.setAttribute) { m.setAttribute("aria-disabled", "true"); }
+    }
+}
+
 function lipToggleUst(on) {
     lipState.ustEnabled = !!on;
     lipSyncSwitchStyle("lipUstEnabled", !!on);
+    lipSyncMouthGroupLock();
     lipUstUpdateStatus();
     lipDrawPreviewNow(true);
 }
@@ -2945,6 +2996,7 @@ function lipLoadUstFile(file) {
             var cb = document.getElementById("input_lipUstEnabled");
             if (cb) { cb.checked = true; }
             lipSyncSwitchStyle("lipUstEnabled", true);
+            lipSyncMouthGroupLock();
             var nameEl = document.getElementById("text_lipUstName");
             if (nameEl) {
                 nameEl.textContent = lipState.ustName;
@@ -2979,16 +3031,625 @@ function lipUstAutoAlign() {
     lipUstSyncOffsetInput();
 }
 
-// 把「元音 → 嘴部素材」建好（换立绘、改嘴部勾选时都会重来一遍）
-// 只用 lipState.mouthFrames：那是用户勾选、真正参与口型、也已经贴好图的几帧。
+// ============================================================
+// 四·补·二、手动指定元音嘴部帧
+// ============================================================
+// 写死的对照表总有对不上的立绘（比如自己导入的 PSD），这里让用户直接把
+// 五个元音和闭嘴/静音指到具体某张嘴部素材上。
+// 立绘可能标了多个嘴分组（比如抬头 / 不抬头两套嘴），所以手动指定按
+// 「立绘 id → 嘴分组 key → 元音 → 素材 key」两级分桶存，每个分组各配一套；
+// 老项目里的扁平数据迁进兜底桶，换立绘、切换抬头状态、保存项目再打开都能接着用的说~
+
+var LIP_MOUTH_MAP_VOWELS = [
+    { key: "a", label: "a · 啊" },
+    { key: "i", label: "i · 衣" },
+    { key: "u", label: "u · 呜" },
+    { key: "e", label: "e · 诶" },
+    { key: "o", label: "o · 哦" },
+    { key: "closed", label: "闭嘴 / 静音" }
+];
+
+// 旧版本手动指定是扁平的「立绘 → 元音 → 素材」，迁移后统一放进这个兜底桶~
+var LIP_MOUTH_PICKS_LEGACY = "*";
+
+function lipUstActorKey() {
+    return (typeof window.nowActorKey === "string") ? window.nowActorKey : "";
+}
+
+// 嘴分组的稳定 key：优先用调整页 / 结构脚本打在运行时 rowList 上的 _zseGroupKey，
+// 老列表没有这个标记时退回 rowList 的 id；项目文件里也按这个 key 分桶~
+function lipMouthGroupKey(list) {
+    if (!list) { return ""; }
+    if (list._zseGroupKey != null && String(list._zseGroupKey) !== "") { return String(list._zseGroupKey); }
+    return String(list.id || "");
+}
+
+// 老格式判断：某个立绘桶里直接是「元音 → 字符串」就说明是旧扁平数据~
+function lipUstPicksAreFlat(bucket) {
+    if (!bucket || typeof bucket !== "object") { return false; }
+    for (var k in bucket) {
+        if (Object.prototype.hasOwnProperty.call(bucket, k) && typeof bucket[k] === "string") { return true; }
+    }
+    return false;
+}
+
+// 取某个立绘的嘴部指定总表；碰到旧扁平结构就原地迁成「分组 key → 元音 → 素材」~
+function lipUstActorPicks(actorKey, create) {
+    var key = actorKey || lipUstActorKey();
+    if (!lipState.ustMouthPicks || typeof lipState.ustMouthPicks !== "object") {
+        lipState.ustMouthPicks = {};
+    }
+    var map = lipState.ustMouthPicks[key];
+    if ((!map || typeof map !== "object") && create) {
+        map = {};
+        lipState.ustMouthPicks[key] = map;
+    }
+    if (!map || typeof map !== "object") { return null; }
+    if (lipUstPicksAreFlat(map)) {
+        var flat = {};
+        for (var k in map) {
+            if (Object.prototype.hasOwnProperty.call(map, k) && typeof map[k] === "string" && map[k]) {
+                flat[k] = map[k];
+            }
+        }
+        map = {};
+        map[LIP_MOUTH_PICKS_LEGACY] = flat;
+        lipState.ustMouthPicks[key] = map;
+    }
+    return map;
+}
+
+// 取某个立绘 + 某个嘴分组的手动指定：读的时候没有分组数据就退回旧扁平兜底桶，
+// 写的时候（create=true）一定写到指定分组里，免得把两套嘴的手动指定串在一起~
+function lipUstPicksForGroup(actorKey, groupKey, create) {
+    var map = lipUstActorPicks(actorKey, create);
+    if (!map) { return null; }
+    var gk = String(groupKey == null ? "" : groupKey);
+    if (create) {
+        var targetKey = gk || LIP_MOUTH_PICKS_LEGACY;
+        if (!map[targetKey] || typeof map[targetKey] !== "object") { map[targetKey] = {}; }
+        return map[targetKey];
+    }
+    if (gk && map[gk] && typeof map[gk] === "object") { return map[gk]; }
+    if (map[LIP_MOUTH_PICKS_LEGACY] && typeof map[LIP_MOUTH_PICKS_LEGACY] === "object") {
+        return map[LIP_MOUTH_PICKS_LEGACY];
+    }
+    if (!gk) {
+        // 还没选出生效分组时（比如刚进页面），只有一组就直接用它，别让手动指定看起来丢了~
+        var onlyKey = null;
+        var count = 0;
+        for (var k in map) {
+            if (Object.prototype.hasOwnProperty.call(map, k) && map[k] && typeof map[k] === "object") {
+                count++;
+                onlyKey = k;
+            }
+        }
+        if (count === 1) { return map[onlyKey]; }
+    }
+    return null;
+}
+
+// 清掉空桶：某组元音全被删了就把分组桶摘掉，整只立绘都没指定了就摘掉立绘桶~
+function lipUstPruneActorPicks(actorKey) {
+    if (!lipState.ustMouthPicks || typeof lipState.ustMouthPicks !== "object") { return; }
+    var map = lipState.ustMouthPicks[actorKey];
+    if (!map || typeof map !== "object") {
+        delete lipState.ustMouthPicks[actorKey];
+        return;
+    }
+    for (var gk in map) {
+        if (!Object.prototype.hasOwnProperty.call(map, gk)) { continue; }
+        var bucket = map[gk];
+        if (!bucket || typeof bucket !== "object" || !Object.keys(bucket).length) { delete map[gk]; }
+    }
+    if (!Object.keys(map).length) { delete lipState.ustMouthPicks[actorKey]; }
+}
+
+// 清洗项目文件里读回来的手动指定：兼容旧扁平格式和新分组格式，只留非空字符串，脏数据别带进映射~
+function lipSanitizeUstMouthPicks(raw) {
+    var out = {};
+    if (!raw || typeof raw !== "object") { return out; }
+    Object.keys(raw).forEach(function (actorKey) {
+        var src = raw[actorKey];
+        if (!src || typeof src !== "object") { return; }
+        if (lipUstPicksAreFlat(src)) {
+            var flat = {};
+            Object.keys(src).forEach(function (vowel) {
+                if (typeof src[vowel] === "string" && src[vowel]) { flat[vowel] = src[vowel]; }
+            });
+            if (Object.keys(flat).length) {
+                var legacy = {};
+                legacy[LIP_MOUTH_PICKS_LEGACY] = flat;
+                out[actorKey] = legacy;
+            }
+            return;
+        }
+        var oneActor = {};
+        Object.keys(src).forEach(function (groupKey) {
+            var bucket = src[groupKey];
+            if (!bucket || typeof bucket !== "object") { return; }
+            var oneGroup = {};
+            Object.keys(bucket).forEach(function (vowel) {
+                if (typeof bucket[vowel] === "string" && bucket[vowel]) { oneGroup[vowel] = bucket[vowel]; }
+            });
+            if (Object.keys(oneGroup).length) { oneActor[groupKey] = oneGroup; }
+        });
+        if (Object.keys(oneActor).length) { out[actorKey] = oneActor; }
+    });
+    return out;
+}
+
+// 当前参与口型的素材 key：优先用 id，没有 id 就拿图片文件名顶一下~
+function lipMouthItemKey(item) {
+    if (!item) { return ""; }
+    if (item.id) { return String(item.id); }
+    var img = String(item.img || "");
+    return img.slice(img.lastIndexOf("/") + 1).replace(/\.png$/i, "");
+}
+
+// 当前这套嘴巴列表里的全部素材（不一定都勾选了）——手动指定时可以选没勾的，
+// 选中后会自动把它勾上，不然它进不了 mouthFrames 也就画不出来~
+function lipMouthMapAllItems() {
+    var list = lipState.mouthList;
+    if (!list || !list.items || !list.items.length) { return []; }
+    return list.items;
+}
+
+// 按 key 在当前嘴巴列表里找素材（给界面回显 / 自动勾选用）
+function lipMouthMapFindItem(key) {
+    if (!key) { return null; }
+    var items = lipMouthMapAllItems();
+    if (window.LipUst && typeof window.LipUst.matchMouthItem === "function") {
+        return window.LipUst.matchMouthItem(items, key);
+    }
+    for (var i = 0; i < items.length; i++) {
+        if (lipMouthItemKey(items[i]) === key) { return items[i]; }
+    }
+    return null;
+}
+
+function lipMouthMapItemLabel(item) {
+    if (!item) { return ""; }
+    var name = item.name || item.id || "";
+    var key = lipMouthItemKey(item);
+    return (name && key && name !== key) ? (name + "（" + key + "）") : (name || key);
+}
+
+// 把当前立绘生效那套嘴的帧和分组 key 记到缓存里，跨区间换立绘时按区间的 actorKey 还能取到~
+function lipUstCacheActorFrames() {
+    var key = lipUstActorKey();
+    if (!lipState.actorMouthFrames || typeof lipState.actorMouthFrames !== "object") {
+        lipState.actorMouthFrames = {};
+    }
+    if (!lipState.actorMouthMaps || typeof lipState.actorMouthMaps !== "object") {
+        lipState.actorMouthMaps = {};
+    }
+    if (!lipState.actorMouthGroupKeys || typeof lipState.actorMouthGroupKeys !== "object") {
+        lipState.actorMouthGroupKeys = {};
+    }
+    lipState.actorMouthFrames[key] = lipState.mouthFrames || [];
+    lipState.actorMouthGroupKeys[key] = lipMouthGroupKey(lipState.mouthList);
+    delete lipState.actorMouthMaps[key]; // 帧或分组变了，旧映射作废，等下面 resolve 重建
+}
+
+// 把「元音 → 嘴部素材」建好（换立绘、切抬头状态、改嘴部勾选、改手动指定时都会重来一遍）
+// 只用 lipState.mouthFrames：那是当前生效那套嘴里用户勾选、真正参与口型、也已经贴好图的几帧。
 // 拿整套素材建映射的话，用户取消勾选的素材照样会被乐谱选中，没贴图时嘴部直接不画~
+// 手动指定按当前生效的嘴分组取，抬头 / 不抬头两套嘴各用各的映射~
 function lipUstResolveMouthMap() {
     lipState.ustMouthMap = {};
-    if (!window.LipUst || !window.LipUst.resolveMouthMap) { return; }
-    var actor = (typeof window.nowActorKey === "string") ? window.nowActorKey : "";
-    var items = lipState.mouthFrames || [];
-    if (!items.length) { return; }
-    lipState.ustMouthMap = window.LipUst.resolveMouthMap(actor, items) || {};
+    var actor = lipUstActorKey();
+    var groupKey = lipMouthGroupKey(lipState.mouthList);
+    if (window.LipUst && window.LipUst.resolveMouthMap) {
+        var items = lipState.mouthFrames || [];
+        if (items.length) {
+            var picks = lipUstPicksForGroup(actor, groupKey, false);
+            lipState.ustMouthMap = window.LipUst.resolveMouthMap(actor, items, picks) || {};
+        }
+    }
+    if (!lipState.actorMouthMaps || typeof lipState.actorMouthMaps !== "object") {
+        lipState.actorMouthMaps = {};
+    }
+    if (!lipState.actorMouthGroupKeys || typeof lipState.actorMouthGroupKeys !== "object") {
+        lipState.actorMouthGroupKeys = {};
+    }
+    lipState.actorMouthGroupKeys[actor] = groupKey;
+    lipState.actorMouthMaps[actor] = lipState.ustMouthMap;
+    lipMouthMapSyncUi();
+}
+
+// 弹窗里的上下文：当前在配哪个立绘、每个嘴分组有哪些素材、每行渲染好的节点~
+var lipMouthMapDialog = null;
+
+// 按 key 在给定素材表里找一帧（先走 lipUst.js 的宽松匹配，找不到再按 id 比）
+function lipMouthMapFindIn(items, key) {
+    if (!key || !items || !items.length) { return null; }
+    if (window.LipUst && typeof window.LipUst.matchMouthItem === "function") {
+        var hit = window.LipUst.matchMouthItem(items, key);
+        if (hit) { return hit; }
+    }
+    for (var i = 0; i < items.length; i++) {
+        if (lipMouthItemKey(items[i]) === String(key)) { return items[i]; }
+    }
+    return null;
+}
+
+// 弹窗里每个分组每行的「当前生效」和卡片选中态：按该组自己的 picks 解析一遍，
+// 没手动指定时解析出来的就是内置对照表那一帧，直接把它预选上给用户看~
+function lipMouthMapRenderDialog() {
+    var d = lipMouthMapDialog;
+    if (!d) { return; }
+    if (!d.listEl || !d.listEl.parentNode) { lipMouthMapDialog = null; return; }
+    if (!d.maps || typeof d.maps !== "object") { d.maps = {}; }
+    var groups = d.groups || [];
+    for (var gi = 0; gi < groups.length; gi++) {
+        (function (group) {
+            var picks = lipUstPicksForGroup(d.actorKey, group.key, false) || {};
+            var map = {};
+            if (window.LipUst && typeof window.LipUst.resolveMouthMap === "function" && group.items.length) {
+                map = window.LipUst.resolveMouthMap(d.actorKey, group.items, picks) || {};
+            }
+            d.maps[group.key] = map;
+            LIP_MOUTH_MAP_VOWELS.forEach(function (v) {
+                var row = group.rows[v.key];
+                if (!row) { return; }
+                var eff = map[v.key] || null;
+                var effKey = eff ? lipMouthItemKey(eff) : "";
+                var pickKey = picks[v.key] || "";
+                var pickItem = pickKey ? lipMouthMapFindIn(group.items, pickKey) : null;
+                var isManual = !!(pickItem && eff && lipMouthItemKey(pickItem) === effKey);
+                Object.keys(row.cards).forEach(function (key) {
+                    var card = row.cards[key];
+                    var on = key === effKey;
+                    if (on) {
+                        card.style.setProperty("background-color", "var(--color-primary)");
+                        card.style.color = "#fff";
+                    } else {
+                        card.style.backgroundColor = "";
+                        card.style.color = "";
+                    }
+                    card.classList.toggle("isSelected", on);
+                    card.setAttribute("aria-pressed", on ? "true" : "false");
+                });
+                if (eff) {
+                    row.nowEl.textContent = lipTd("当前生效：") + lipMouthMapItemLabel(eff)
+                        + lipTd(isManual ? "（手动）" : "（自动）");
+                } else if (pickKey) {
+                    row.nowEl.textContent = lipTd("当前生效：无（指定的帧未生效）");
+                } else {
+                    row.nowEl.textContent = lipTd("当前生效：无");
+                }
+            });
+        })(groups[gi]);
+    }
+}
+
+// 主界面刷新（换立绘 / 改嘴部勾选 / 改手动指定）时顺手同步弹窗~
+function lipMouthMapSyncUi() {
+    if (lipMouthMapDialog) { lipMouthMapRenderDialog(); }
+}
+
+// 弹窗标题：标题右边挂项目统一的圆形问号按钮，说明点开还是用项目弹窗~
+function lipBuildMouthMapDialogTitle() {
+    var titleEl = document.getElementById("dialogView_title");
+    if (!titleEl) { return; }
+    titleEl.innerHTML = "";
+    var row = document.createElement("span");
+    row.className = "zseAdjustEyeDialogTitleRow";
+    var text = document.createElement("span");
+    text.textContent = lipTd("元音嘴部帧");
+    var helpBtn = document.createElement("button");
+    helpBtn.type = "button";
+    helpBtn.className = "lipHelpButton";
+    helpBtn.textContent = "?";
+    helpBtn.title = lipTd("元音嘴部帧说明");
+    helpBtn.setAttribute("aria-label", lipTd("元音嘴部帧说明"));
+    helpBtn.addEventListener("click", function (e) {
+        if (e && e.stopPropagation) { e.stopPropagation(); }
+        lipMouthMapDialog = null;
+        lipShowHelp("mouthMap");
+    });
+    row.appendChild(text);
+    row.appendChild(helpBtn);
+    titleEl.appendChild(row);
+}
+
+// 把一组素材整理成弹窗能用的清单：id 为空或重复的卡片顺手剔掉~
+function lipMouthMapItemList(list) {
+    var items = (list && list.items) ? list.items : [];
+    return items.map(function (it) {
+        return {
+            id: lipMouthItemKey(it),
+            name: it.name || it.id || "",
+            img: String(it.img || ""),
+            height: Number(it.height) || 0
+        };
+    }).filter(function (it) { return !!it.id; });
+}
+
+// 只拿当前立绘嘴巴列表时的兜底清单：从立绘调整页点进来时优先用调整页给的那份，
+// 这里按运行时已标记的嘴分组分别整理，保证每个分组都有自己的一块~
+function lipMouthMapLiveContext() {
+    var groups = [];
+    var lists = lipGetMouthLists();
+    for (var i = 0; i < lists.length; i++) {
+        var list = lists[i];
+        if (!list || !list.items || !list.items.length) { continue; }
+        var items = lipMouthMapItemList(list);
+        if (!items.length) { continue; }
+        var name = (list.theTitle && list.theTitle.innerText) ? String(list.theTitle.innerText) : String(list.id || "");
+        groups.push({ key: lipMouthGroupKey(list), name: name, items: items });
+    }
+    return { actorKey: lipUstActorKey(), groups: groups };
+}
+
+// 整理弹窗的上下文：新格式按分组来；老调用只给了 items 的话也包成单组~
+function lipMouthMapDialogGroups(ctx) {
+    var rawGroups = null;
+    if (ctx && Array.isArray(ctx.groups)) {
+        rawGroups = ctx.groups;
+    } else if (ctx && Array.isArray(ctx.items)) {
+        rawGroups = [{ key: "", name: "", items: ctx.items }];
+    } else {
+        rawGroups = lipMouthMapLiveContext().groups;
+    }
+    var groups = [];
+    for (var gi = 0; gi < rawGroups.length; gi++) {
+        var src = rawGroups[gi] || {};
+        var key = src.key != null ? String(src.key) : "";
+        var name = src.name != null ? String(src.name) : "";
+        var rawItems = Array.isArray(src.items) ? src.items : [];
+        // 素材清单去重，别让同一个 key 出现两张卡片~
+        var seen = {};
+        var items = rawItems.filter(function (it) {
+            var k = it ? String(it.id || "") : "";
+            if (!k || seen[k]) { return false; }
+            seen[k] = true;
+            return true;
+        });
+        groups.push({
+            key: key,
+            name: name || key || lipTd("嘴部"),
+            items: items,
+            rows: {}
+        });
+    }
+    return groups;
+}
+
+// 打开「元音嘴部帧」弹窗：复用 #dialogView 外壳和 rowList 素材卡片，
+// 按嘴分组分块，每个分组各自给 a / i / u / e / o 和闭嘴 / 静音各配一行~
+function lipOpenMouthMapDialog(ctx) {
+    var actorKey = (ctx && ctx.actorKey) ? String(ctx.actorKey) : lipUstActorKey();
+    var groups = lipMouthMapDialogGroups(ctx);
+    lipMouthMapDialog = {
+        actorKey: actorKey,
+        groups: groups,
+        maps: {},
+        listEl: null
+    };
+    showDialog("元音嘴部帧", "", function () { lipMouthMapDialog = null; }, "关闭");
+    var box = document.getElementById("dialogView");
+    if (!box) { lipMouthMapDialog = null; return; }
+    lipBuildMouthMapDialogTitle();
+    var list = document.createElement("div");
+    list.id = "dialogView_choices";
+    list.className = "dialogView_confirm_buttons lipMouthMapDialogList";
+    lipMouthMapDialog.listEl = list;
+    var head = document.createElement("div");
+    head.className = "lipMouthMapHead";
+    var clearBtn = document.createElement("button");
+    clearBtn.type = "button";
+    clearBtn.id = "button_lipMouthMapClear";
+    clearBtn.textContent = lipTd("恢复自动");
+    clearBtn.addEventListener("click", function () { lipClearMouthMapPicks(); });
+    head.appendChild(clearBtn);
+    list.appendChild(head);
+    if (!groups.length) {
+        var emptyEl = document.createElement("div");
+        emptyEl.className = "zseAdjustEyeEmpty";
+        emptyEl.textContent = lipTd("没有嘴部素材");
+        list.appendChild(emptyEl);
+    }
+    groups.forEach(function (group) {
+        var groupEl = document.createElement("div");
+        groupEl.className = "lipMouthMapGroup";
+        var groupHead = document.createElement("div");
+        groupHead.className = "lipMouthMapGroupHead";
+        var groupNameEl = document.createElement("span");
+        groupNameEl.className = "lipMouthMapGroupName";
+        groupNameEl.setAttribute("data-i18n-skip", "1");
+        groupNameEl.textContent = group.name;
+        groupHead.appendChild(groupNameEl);
+        groupEl.appendChild(groupHead);
+        if (!group.items.length) {
+            var emptyGroupEl = document.createElement("div");
+            emptyGroupEl.className = "zseAdjustEyeEmpty";
+            emptyGroupEl.textContent = lipTd("没有嘴部素材");
+            groupEl.appendChild(emptyGroupEl);
+        }
+        LIP_MOUTH_MAP_VOWELS.forEach(function (v) {
+            var section = document.createElement("section");
+            section.className = "lipMouthMapSection";
+            var secHead = document.createElement("div");
+            secHead.className = "lipMouthMapSectionHead";
+            var vowelEl = document.createElement("span");
+            vowelEl.className = "lipMouthMapVowel";
+            vowelEl.textContent = lipTd(v.label);
+            var nowEl = document.createElement("span");
+            nowEl.className = "lipMouthMapNow";
+            secHead.appendChild(vowelEl);
+            secHead.appendChild(nowEl);
+            section.appendChild(secHead);
+            var rowList = document.createElement("div");
+            rowList.className = "rowList";
+            rowList.setAttribute("role", "listbox");
+            var cards = {};
+            group.items.forEach(function (it) {
+                var key = String(it.id || "");
+                if (!key) { return; }
+                var card = document.createElement("div");
+                card.className = "rowList_Item";
+                card.setAttribute("role", "button");
+                card.setAttribute("tabindex", "0");
+                card.setAttribute("aria-pressed", "false");
+                card.title = it.name || key;
+                if (it.img) {
+                    var img = document.createElement("img");
+                    img.src = it.img;
+                    img.alt = "";
+                    img.setAttribute("draggable", "false");
+                    card.appendChild(img);
+                }
+                var nameEl = document.createElement("p");
+                nameEl.setAttribute("data-i18n-skip", "1");
+                nameEl.textContent = it.name || key;
+                card.appendChild(nameEl);
+                var pick = function () { lipOnMouthMapPick(group.key, v.key, key); };
+                card.addEventListener("click", pick);
+                card.addEventListener("keydown", function (e) {
+                    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); }
+                });
+                cards[key] = card;
+                rowList.appendChild(card);
+            });
+            section.appendChild(rowList);
+            groupEl.appendChild(section);
+            group.rows[v.key] = { nowEl: nowEl, cards: cards };
+        });
+        list.appendChild(groupEl);
+    });
+    var okBtn = document.getElementById("dialogView_ok");
+    box.insertBefore(list, okBtn || null);
+    lipMouthMapRenderDialog();
+}
+
+// 把某一帧在对应嘴分组的实时列表里勾上（没勾的话就勾上，不然它进不了 mouthFrames 也画不出来）~
+function lipMouthMapEnsureLiveChecked(groupKey, key) {
+    var lists = lipGetMouthLists();
+    var targetList = null;
+    var gk = String(groupKey == null ? "" : groupKey);
+    for (var i = 0; i < lists.length; i++) {
+        if (lipMouthGroupKey(lists[i]) === gk) { targetList = lists[i]; break; }
+    }
+    if (!targetList && !gk) { targetList = lipState.mouthList; }
+    if (!targetList || !targetList.items) { return false; }
+    var item = lipMouthMapFindIn(targetList.items, key);
+    if (!item || item.isSelected) { return false; }
+    item.isSelected = true;
+    lipPaintMouthItem(item);
+    return true;
+}
+
+// 不是当前生效的分组时，有缓存帧就顺手把缓存映射也更新掉，切过去就能直接用；
+// 改的是另一套嘴（和当前生效分组不同）就先不动缓存，等切过去再按新分组的指定重建~
+function lipMouthMapRefreshActorCache(actorKey, groupKey) {
+    var activeGroup = (actorKey === lipUstActorKey())
+        ? lipMouthGroupKey(lipState.mouthList)
+        : ((lipState.actorMouthGroupKeys && lipState.actorMouthGroupKeys[actorKey]) || "");
+    if (groupKey != null && String(groupKey) !== "" && activeGroup && String(groupKey) !== activeGroup) { return; }
+    var frames = lipState.actorMouthFrames && lipState.actorMouthFrames[actorKey];
+    if (!frames || !frames.length || !window.LipUst || typeof window.LipUst.resolveMouthMap !== "function") { return; }
+    if (!lipState.actorMouthMaps || typeof lipState.actorMouthMaps !== "object") {
+        lipState.actorMouthMaps = {};
+    }
+    lipState.actorMouthMaps[actorKey] = window.LipUst.resolveMouthMap(actorKey, frames,
+        lipUstPicksForGroup(actorKey, activeGroup, false)) || {};
+}
+
+// 点素材卡片：指定给这个分组的这一行元音；再点一次已经手动指定的卡片就退回内置对照表~
+function lipOnMouthMapPick(groupKey, vowel, key) {
+    var d = lipMouthMapDialog;
+    var actorKey = d ? d.actorKey : lipUstActorKey();
+    var gk = String(groupKey == null ? "" : groupKey);
+    var group = null;
+    if (d && d.groups) {
+        for (var gi = 0; gi < d.groups.length; gi++) {
+            if (String(d.groups[gi].key) === gk) { group = d.groups[gi]; break; }
+        }
+    }
+    var items = group ? group.items : lipMouthMapAllItems();
+    var picks = lipUstPicksForGroup(actorKey, gk, true);
+    var curMap = (d && d.maps && d.maps[gk]) ? d.maps[gk] : {};
+    var eff = curMap[vowel] || null;
+    var pickItem = picks[vowel] ? lipMouthMapFindIn(items, picks[vowel]) : null;
+    var isManual = !!(pickItem && eff && lipMouthItemKey(pickItem) === lipMouthItemKey(eff));
+    var manualKey = "";
+    if (isManual && lipMouthItemKey(pickItem) === String(key)) {
+        delete picks[vowel];
+    } else if (!isManual && eff && lipMouthItemKey(eff) === String(key)) {
+        // 点的就是内置对照表预选的那一帧：保持自动，不额外锁成手动指定~
+        lipUstPruneActorPicks(actorKey);
+        lipMouthMapRenderDialog();
+        return;
+    } else {
+        picks[vowel] = String(key);
+        manualKey = String(key);
+    }
+    lipUstPruneActorPicks(actorKey);
+    var current = actorKey === lipUstActorKey();
+    if (current) {
+        var activeGroup = lipMouthGroupKey(lipState.mouthList);
+        var isActive = (gk === activeGroup) || (!activeGroup && !gk);
+        var needStatic = false;
+        if (manualKey) {
+            needStatic = lipMouthMapEnsureLiveChecked(gk, manualKey);
+        }
+        if (isActive) {
+            if (needStatic) {
+                lipRefreshMouthLists(); // 会把刚勾上的帧收进 mouthFrames，顺手重建映射
+            } else {
+                lipUstResolveMouthMap();
+            }
+            lipUstUpdateStatus();
+            if (needStatic) { lipRefreshStatic(); }
+            lipDrawPreviewNow(true);
+        }
+    } else {
+        lipMouthMapRefreshActorCache(actorKey, gk);
+    }
+    lipMouthMapRenderDialog();
+    // 开了自动保存的话，改完立刻触发一轮比对，别等四秒~
+    if (typeof window.zseProjAutoTick === "function") { window.zseProjAutoTick(); }
+}
+
+// 把当前立绘的手动指定全部清掉，回到内置对照表（弹窗里每行会重新预选对照表那一帧）~
+function lipClearMouthMapPicks() {
+    var actorKey = (lipMouthMapDialog && lipMouthMapDialog.actorKey) ? lipMouthMapDialog.actorKey : lipUstActorKey();
+    if (lipState.ustMouthPicks) { delete lipState.ustMouthPicks[actorKey]; }
+    if (actorKey === lipUstActorKey()) {
+        lipUstResolveMouthMap();
+        lipUstUpdateStatus();
+        lipDrawPreviewNow(true);
+    } else {
+        lipMouthMapRefreshActorCache(actorKey, null);
+    }
+    lipMouthMapRenderDialog();
+    if (typeof window.zseProjAutoTick === "function") { window.zseProjAutoTick(); }
+    tip("已恢复自动匹配");
+}
+
+// 项目文件里读回来的 UST 设置：手动指定整份换上，开关 / 偏移也同步。
+// 乐谱本体不在项目里（只记了文件名和偏移），所以这里不碰 ustTrack~
+function lipApplyProjectUst(ust) {
+    ust = ust || {};
+    lipState.ustMouthPicks = lipSanitizeUstMouthPicks(ust.mouthPicks);
+    if (typeof ust.enabled === "boolean") {
+        lipState.ustEnabled = ust.enabled;
+        var cb = document.getElementById("input_lipUstEnabled");
+        if (cb) { cb.checked = ust.enabled; }
+        lipSyncSwitchStyle("lipUstEnabled", ust.enabled);
+    }
+    lipSyncMouthGroupLock();
+    if (ust.offset !== undefined && ust.offset !== null && ust.offset !== ""
+        && isFinite(Number(ust.offset))) {
+        lipState.ustOffset = Math.round(Number(ust.offset));
+    }
+    // 每个立绘的映射缓存都作废，免得旧手动指定留在缓存里
+    lipState.actorMouthMaps = {};
+    lipUstResolveMouthMap();
+    lipUstUpdateStatus();
+    lipDrawPreviewNow(true);
 }
 
 // 查询某一时刻该用哪个元音；没导入 ust 或用户关掉时返回 null，回落到按响度
@@ -3039,17 +3700,19 @@ function lipCommitUstOffset(input) {
 function lipUstUpdateStatus() {
     lipUstSyncOffsetInput();
     var el = document.getElementById("text_lipUstStatus");
-    if (!el) { return; }
+    if (!el) { lipMouthMapSyncUi(); return; }
     var say = (typeof lipT === "function") ? lipT : function (s) { return s; };
     if (!lipState.ustTrack) {
         // 导入失败时把原因留在这一行，别悄悄退回响度判断让用户以为导入成功了~
         el.textContent = say(lipState.ustError || "未导入乐谱：现在按响度判断口型");
+        lipMouthMapSyncUi();
         return;
     }
     var mapped = Object.keys(lipState.ustMouthMap || {}).length;
     el.textContent = say("乐谱 " + (lipState.ustNoteCount || 0) + " 个音符 / "
         + (lipState.ustTempo || "-") + " BPM，偏移 " + Math.round(lipState.ustOffset || 0)
         + " ms，对上 " + mapped + " 个元音素材" + (lipState.ustEnabled ? "" : "（已关闭）"));
+    lipMouthMapSyncUi();
 }
 // ============================================================
 // 五、选择音频 / 播放控制
@@ -5566,6 +6229,10 @@ var lipHelpTexts = {
     mouth: {
         title: "口型",
         content: "灵敏度越高，张嘴幅度越大；平滑越高，口型变化越柔和。\n具体嘴部素材会根据当前立绘自动匹配。"
+    },
+    mouthMap: {
+        title: "元音嘴部帧",
+        content: "导入 .ust 乐谱后，口型会按歌词的元音来挑嘴部素材。\n在立绘调整页的工具条里点「元音嘴部帧」，可以给 a / i / u / e / o 和闭嘴/静音各挑一张嘴部素材：点素材卡片就指定，再点一次已手动指定的卡片就退回内置对照表。\n如果立绘标了多个嘴部分组（比如抬头 / 不抬头两套嘴），弹窗会按分组分块，每个分组各自配一套；同一元音在不同分组可以指不同帧，渲染时按当前显示 / 勾选的那套嘴二选一，不会两套叠着画。\n每行默认按内置对照表把对应的那一帧选好，直接看得到当前用的是哪张嘴；对不上的立绘（比如自己导入的 PSD）再点别的卡片换掉就行。\n没勾选的嘴部素材也能点，选中后会自动帮你勾上；之后在「嘴巴」列表里取消勾选，指到它的那一行会暂时退回内置对照表。\n弹窗顶部的「恢复自动」会清掉当前立绘的手动指定；手动指定按立绘和分组分别保存，换立绘再换回来、切换抬头状态、保存或重新打开项目都会保留。\n「用乐谱定口型」打开时，对口型模式里立绘设置的嘴巴分组会压灰锁住，口型直接按勾选的嘴形来。"
     },
     bob: {
         title: "动画",
