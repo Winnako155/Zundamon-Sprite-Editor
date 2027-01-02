@@ -5,3 +5,4 @@ import "./test-zse-mutex-engine.mjs";
 import "./test-zse-mutex-store.mjs";
 import "./test-zse-mutex-blueprint.mjs";
 import "./test-zse-custom-structure.mjs";
+import "./test-zse-closed-eye.mjs";

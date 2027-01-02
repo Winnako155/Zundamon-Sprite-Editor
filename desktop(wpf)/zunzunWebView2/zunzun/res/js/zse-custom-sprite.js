@@ -369,11 +369,20 @@
                 });
             }
             if (items.length || keepEmpty) {
+                // 闭眼元素按新记录的有序列表还原；旧记录只有元素上的 closedEye 单值标记，当成只有那一项~
+                var orderedClosed = rowList_readClosedEyes(items, rg.closedEyes, function (it) {
+                    return it ? it.layerIndex : null;
+                });
+                rowList_syncClosedEyeFlags(items, orderedClosed);
                 var outGroup = {
                     name: String(rg.name == null ? "" : rg.name).trim() || "未命名分组",
                     //旧配置没有 multiSelect 字段时按可多选处理，和以前的行为保持一致~
                     multiSelect: rg.multiSelect !== false,
-                    items: items
+                    items: items,
+                    //闭眼元素的有序列表（layerIndex），数组顺序就是眨眼时的播放顺序~
+                    closedEyes: rowList_closedEyeKeys(orderedClosed, function (it) {
+                        return it ? it.layerIndex : null;
+                    })
                 };
                 //调整页标记的嘴部 / 眼睛分组随配置保存；旧配置没有这些字段就留空，交给调整页默认推断 / 运行时老规则匹配~
                 if (typeof rg.mouth === "boolean") { outGroup.mouth = rg.mouth; }
@@ -415,7 +424,7 @@
             var opacities = [];
             var rotations = [];
             var flips = [];
-            var closedEyes = [];
+            var layerIndexes = [];
             // 配置里是“从上到下”，render() 按数组顺序从下往上绘制，所以这里反过来传
             for (var ii = items.length - 1; ii >= 0; ii--) {
                 var entry = items[ii];
@@ -449,8 +458,15 @@
                 opacities.push(itemOpacity);
                 rotations.push(itemRotation);
                 flips.push(itemFlipX);
-                closedEyes.push(!!entry.closedEye);
+                layerIndexes.push(Number(entry.layerIndex));
             }
+            // 闭眼元素顺序：新配置读 group.closedEyes，旧配置退回元素上的 closedEye 标记（按配置顺序）~
+            var orderedClosed = rowList_readClosedEyes(items, group.closedEyes, function (it) {
+                return it ? it.layerIndex : null;
+            });
+            var closedOrderKeys = rowList_closedEyeKeys(orderedClosed, function (it) {
+                return it ? it.layerIndex : null;
+            });
             // 新建的空分组也照样建出来，保证调整页里的分组和编辑器里一致；多选参数和配置页里的勾选一致~
             rowList_init(group.name || "未命名分组", group.multiSelect !== false, bin);
             var list = allRowLists[allRowLists.length - 1];
@@ -466,9 +482,21 @@
                     list.items[k].opacity = opacities[k] !== undefined ? opacities[k] : 1;
                     list.items[k].rotation = rotations[k] !== undefined ? rotations[k] : 0;
                     list.items[k].flipX = flips[k] !== undefined ? flips[k] : false;
-                    // 闭眼元素标记只有眼睛分组里才认，其它分组一律清掉防误用~
-                    if (group.eye && closedEyes[k]) { list.items[k].closedEyeMarked = true; }
-                    else { delete list.items[k].closedEyeMarked; }
+                    // 闭眼元素标记只有眼睛分组里才认，其它分组一律清掉防误用；
+                    // closedEyeMarked 保持布尔，closedEyeOrder 记播放顺序（注意 list.items 顺序是反过来的）~
+                    var closedPos = -1;
+                    if (layerIndexes[k] !== undefined) {
+                        for (var ci = 0; ci < closedOrderKeys.length; ci++) {
+                            if (String(closedOrderKeys[ci]) === String(layerIndexes[k])) { closedPos = ci; break; }
+                        }
+                    }
+                    if (group.eye && closedPos >= 0) {
+                        list.items[k].closedEyeMarked = true;
+                        list.items[k].closedEyeOrder = closedPos;
+                    } else {
+                        delete list.items[k].closedEyeMarked;
+                        delete list.items[k].closedEyeOrder;
+                    }
                 }
             }
             built++;

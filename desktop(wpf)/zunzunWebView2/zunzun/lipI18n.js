@@ -963,6 +963,10 @@
         "闭眼元素": "Closed-eye element",
         "选择闭眼元素": "Choose closed-eye element",
         "自动推断": "Auto detect",
+        "已选顺序：": "Selected order:",
+        "未指定（自动推断）": "Not set (auto detect)",
+        "移出闭眼顺序": "Remove from closed-eye sequence",
+        "加入闭眼顺序": "Add to closed-eye sequence",
         "此分组是眼睛分组（用于自动眨眼）": "This group is an eye group (for auto blink)",
     };
     var DICT_JA = {
@@ -1846,6 +1850,10 @@
         "闭眼元素": "閉じ目要素",
         "选择闭眼元素": "閉じ目要素を選択",
         "自动推断": "自動判定",
+        "已选顺序：": "選択順：",
+        "未指定（自动推断）": "未指定（自動判定）",
+        "移出闭眼顺序": "閉じ目順から外す",
+        "加入闭眼顺序": "閉じ目順に追加",
         "此分组是眼睛分组（用于自动眨眼）": "このグループは目グループです（自動まばたき用）",
     };
 

@@ -156,3 +156,63 @@ function showAllRowListsByActorHook(){
         }
     }
 }
+
+// ============================================================
+// 闭眼元素的有序列表（和旧版「单个元素标记」兼容）
+// 老版本只在元素自己身上写 closedEye: true，表示唯一那张闭眼帧；
+// 新版本把多个闭眼元素按播放顺序存进分组级的 closedEyes 数组。
+// 读取时新数组优先；没有这个字段就退回老标记，按元素顺序当成只有那一项的说~
+// ============================================================
+// 元素在配置里的稳定键：内置立绘用 ref，自定义 PSD 用 layerIndex~
+function rowList_closedEyeKey(item){
+    if(!item){ return null; }
+    if(item.ref != null && String(item.ref) !== ""){ return item.ref; }
+    if(item.layerIndex != null && String(item.layerIndex) !== ""){ return item.layerIndex; }
+    return null;
+}
+
+// 从保存的数据里还原有序闭眼列表：返回按播放顺序排好的元素对象数组~
+function rowList_readClosedEyes(items, savedOrder, keyOf){
+    items = Array.isArray(items) ? items : [];
+    var getKey = (typeof keyOf === "function") ? keyOf : rowList_closedEyeKey;
+    var result = [];
+    function pushItem(it){
+        if(it && result.indexOf(it) < 0){ result.push(it); }
+    }
+    if(Array.isArray(savedOrder)){
+        for(var i = 0; i < savedOrder.length; i++){
+            var want = String(savedOrder[i]);
+            for(var j = 0; j < items.length; j++){
+                var key = getKey(items[j]);
+                if(key != null && String(key) === want){ pushItem(items[j]); break; }
+            }
+        }
+        return result;
+    }
+    // 旧记录没有有序列表，只有元素上的 closedEye 单值标记：按元素顺序收进列表~
+    for(var k = 0; k < items.length; k++){
+        if(items[k] && items[k].closedEye){ pushItem(items[k]); }
+    }
+    return result;
+}
+
+// 把有序闭眼列表写成可保存的键数组，数组顺序就是眨眼时的播放顺序~
+function rowList_closedEyeKeys(items, keyOf){
+    var getKey = (typeof keyOf === "function") ? keyOf : rowList_closedEyeKey;
+    var keys = [];
+    var list = Array.isArray(items) ? items : [];
+    for(var i = 0; i < list.length; i++){
+        var key = getKey(list[i]);
+        if(key != null && String(key) !== ""){ keys.push(key); }
+    }
+    return keys;
+}
+
+// 让元素上的旧字段 closedEye 跟有序列表保持同步，老版本读新记录也能认出闭眼元素~
+function rowList_syncClosedEyeFlags(items, orderedItems){
+    var list = Array.isArray(items) ? items : [];
+    var ordered = Array.isArray(orderedItems) ? orderedItems : [];
+    for(var i = 0; i < list.length; i++){
+        if(list[i]){ list[i].closedEye = ordered.indexOf(list[i]) >= 0; }
+    }
+}

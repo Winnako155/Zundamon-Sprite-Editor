@@ -568,7 +568,7 @@
         }
     }
 
-    // 眼睛分组可以标记多组（左右眼分开的立绘各标一组），每组只认一个闭眼元素；
+    // 眼睛分组可以标记多组（左右眼分开的立绘各标一组），每组可以按顺序指定多个闭眼元素；
     // 没保存过眼睛标记的老记录就按老规则自动点亮所有匹配的分组，运行时也还能退回原来的推断~
     function finalizeEyeMarks(groups, hasSavedEye) {
         var gi, g, items, ii;
@@ -578,19 +578,20 @@
             g.eye = hasSavedEye ? !!g.eye : false;
             items = g.items || [];
             if (!g.eye) {
-                // 取消眼睛标记时顺手清掉闭眼元素，免得下次点亮还留着旧选择~
-                for (ii = 0; ii < items.length; ii++) {
-                    if (items[ii]) { items[ii].closedEye = false; }
-                }
+                // 取消眼睛标记时把整组闭眼列表一起清掉，免得下次点亮还留着旧选择~
+                g.closedEyes = [];
+                rowList_syncClosedEyeFlags(items, []);
                 continue;
             }
-            // 同一组只保留第一个闭眼元素，多出来的清掉（搬元素 / 旧数据兜底）
-            var closedSeen = false;
-            for (ii = 0; ii < items.length; ii++) {
-                if (!items[ii]) { continue; }
-                if (items[ii].closedEye && !closedSeen) { closedSeen = true; }
-                else { items[ii].closedEye = false; }
+            // 只留还在这组里的元素并去重，顺序保持用户选定的顺序（搬元素后残留的顺手清掉）~
+            var valid = [];
+            var ordered = Array.isArray(g.closedEyes) ? g.closedEyes : [];
+            for (ii = 0; ii < ordered.length; ii++) {
+                var it = ordered[ii];
+                if (it && items.indexOf(it) >= 0 && valid.indexOf(it) < 0) { valid.push(it); }
             }
+            g.closedEyes = valid;
+            rowList_syncClosedEyeFlags(items, valid);
         }
         if (!hasSavedEye) {
             for (gi = 0; gi < groups.length; gi++) {
@@ -634,6 +635,7 @@
                 multiSelect: src.multiSelect !== false,
                 mouth: hasSavedMouth ? !!src.mouth : false,
                 eye: hasSavedEye ? !!src.eye : false,
+                closedEyes: [],
                 items: []
             };
             var items = src.items || [];
@@ -657,6 +659,9 @@
                     _simPicked: layerPicked
                 });
             }
+            // 闭眼元素按配置里的顺序还原；旧配置只有元素上的 closedEye 布尔，按元素顺序当成一项~
+            group.closedEyes = rowList_readClosedEyes(group.items, src.closedEyes);
+            rowList_syncClosedEyeFlags(group.items, group.closedEyes);
             groups.push(group);
         }
         finalizeMouthMarks(groups, hasSavedMouth);
@@ -723,6 +728,7 @@
                 multiSelect: sg.multiSelect !== undefined ? !!sg.multiSelect : (rawGroup ? rawGroup.multiSelect : true),
                 mouth: hasSavedMouth ? !!sg.mouth : false,
                 eye: hasSavedEye ? !!sg.eye : false,
+                closedEyes: [],
                 items: []
             };
             var savedItems = sg.items || [];
@@ -760,6 +766,9 @@
                 usedRefs[si.ref] = true;
                 group.items.push(makeEntry(entry, si));
             }
+            // 闭眼元素按保存的顺序还原；老记录没有 closedEyes 字段时退回元素上的 closedEye 单值标记~
+            group.closedEyes = rowList_readClosedEyes(group.items, sg.closedEyes);
+            rowList_syncClosedEyeFlags(group.items, group.closedEyes);
             groups.push(group);
         }
 
@@ -784,6 +793,7 @@
                         multiSelect: !!rg.multiSelect,
                         mouth: false,
                         eye: false,
+                        closedEyes: [],
                         items: []
                     };
                     groups.push(target);
@@ -803,6 +813,7 @@
                     multiSelect: !!rawG.multiSelect,
                     mouth: false,
                     eye: false,
+                    closedEyes: [],
                     items: []
                 };
                 for (var j = 0; j < rawG.items.length; j++) {
@@ -1142,7 +1153,7 @@
             + "「分组与图层」页只负责编辑草稿：点元素卡片是切换这个元素的显示 / 隐藏，初始显示状态和结构加载时的默认选中项一致；开了「多选」的分组可以同时显示多个，没开多选的分组点另一个元素时会先关掉同组原来的显示，只留一个；画板只绘制显示着的元素，显示 / 隐藏只在下面的卡片上切换~\n"
             + "点卡片上的「调节」按钮或画板里显示着的元素是单选聚焦，聚焦元素用于下方面板，调节未显示的元素时会顺手把它显示出来；画板给聚焦元素加主题色虚线框，只有显示着的元素能被拖动改偏移，点画板不会把元素隐藏掉；在画板上点选元素时下面列表会平滑滚到它所在的卡片~\n"
             + "分组上的「多选」开关同时管这页的显示 / 隐藏和保存到真实立绘的配置；「嘴部」开关用来指定对口型模式使用的嘴部分组，每个立绘最多标记一个，切换时会自动取消上一个；没标记过的老立绘会按「嘴巴 / 嘴 / 口」开头的分组自动推断并点亮~\n"
-            + "「眼睛」开关用来指定自动眨眼模式使用的眼睛分组，可以同时标记多组（左右眼分开的立绘各标一组），取消勾选就会取消标记；点亮后分组里会出现「闭眼元素」按钮，点它可以从这组元素里挑一张当闭眼帧，选「自动推断」就交回按素材名 / 画面特征兜底；没标记过的老立绘会按「眼睛 / Eye」开头的分组自动推断并点亮~\n"
+            + "「眼睛」开关用来指定自动眨眼模式使用的眼睛分组，可以同时标记多组（左右眼分开的立绘各标一组），取消勾选就会取消标记并清掉这组的闭眼元素；点亮后分组里会出现「闭眼元素」按钮，点它可以从这组元素里挑一张或多张当闭眼帧，多选时按已选顺序逐帧切换，还能调整先后和删除；选「自动推断」就交回按素材名 / 画面特征兜底；没标记过的老立绘会按「眼睛 / Eye」开头的分组自动推断并点亮~\n"
             + "这页点击不会执行互斥规则，拖动、偏移、缩放等修改仍然写回当前显示状态下的草稿，点「应用」才保存~\n"
             + "想试看多选和互斥效果请切到「预览」页：里面直接复用主界面的立绘编辑模式，操作的是当前草稿结构，点选元素会按真实互斥规则联动，只用于试看、不写入配置~\n"
             + "「互斥逻辑」页用来编写和保存本机互斥规则；所有修改都要点「应用」才会保存，下次打开这个立绘仍然生效的说~\n"
@@ -1824,27 +1835,62 @@
         return btn;
     }
 
-    // 找分组里当前指定的闭眼元素（一组最多一个，兜底取第一个）
-    function findClosedEyeItem(group) {
-        var items = (group && group.items) || [];
-        for (var i = 0; i < items.length; i++) {
-            if (items[i] && items[i].closedEye) { return items[i]; }
+    // 拿分组里按播放顺序排好的闭眼元素列表；顺带过滤掉已经不在分组里的残留项~
+    function getClosedEyeItems(group) {
+        if (!group) { return []; }
+        if (!Array.isArray(group.closedEyes)) { group.closedEyes = []; }
+        var items = group.items || [];
+        var valid = [];
+        for (var i = 0; i < group.closedEyes.length; i++) {
+            var it = group.closedEyes[i];
+            if (it && items.indexOf(it) >= 0 && valid.indexOf(it) < 0) { valid.push(it); }
         }
-        return null;
+        if (valid.length !== group.closedEyes.length) { group.closedEyes = valid; }
+        rowList_syncClosedEyeFlags(items, group.closedEyes);
+        return group.closedEyes;
     }
 
-    // 眼睛分组的「闭眼元素」行：复用通用按钮 + 多选一弹窗，不另造一套控件~
+    // 点选 / 取消一个闭眼元素：加入就排到队尾，取消就从队列里拿走~
+    function toggleClosedEye(group, item) {
+        if (!group || !item) { return; }
+        var list = getClosedEyeItems(group);
+        var idx = list.indexOf(item);
+        if (idx >= 0) { list.splice(idx, 1); }
+        else { list.push(item); }
+        rowList_syncClosedEyeFlags(group.items || [], list);
+    }
+
+    function moveClosedEye(group, index, delta) {
+        var list = getClosedEyeItems(group);
+        var target = index + delta;
+        if (index < 0 || index >= list.length || target < 0 || target >= list.length) { return; }
+        var tmp = list[index];
+        list[index] = list[target];
+        list[target] = tmp;
+        rowList_syncClosedEyeFlags(group.items || [], list);
+    }
+
+    function removeClosedEye(group, index) {
+        var list = getClosedEyeItems(group);
+        if (index < 0 || index >= list.length) { return; }
+        list.splice(index, 1);
+        rowList_syncClosedEyeFlags(group.items || [], list);
+    }
+
+    // 眼睛分组的「闭眼元素」行：复用通用按钮 + 现有弹窗，按钮文字按顺序列出已选闭眼帧~
     function createEyeClosedRow(group) {
         var row = document.createElement("div");
         row.className = "zseAdjustEyeRow";
         var label = document.createElement("span");
         label.className = "zseAdjustEyeLabel";
         label.textContent = "闭眼元素";
-        var closed = findClosedEyeItem(group);
+        var closedList = getClosedEyeItems(group);
         var btn = document.createElement("button");
         btn.type = "button";
         btn.className = "zseAdjustBtn zseAdjustEyePickBtn";
-        btn.textContent = closed ? itemDisplayName(closed) : "自动推断";
+        btn.textContent = closedList.length
+            ? closedList.map(function (it) { return itemDisplayName(it); }).join(" → ")
+            : "自动推断";
         btn.title = "选择闭眼元素";
         btn.setAttribute("aria-label", "选择闭眼元素");
         btn.addEventListener("click", function (e) {
@@ -1856,39 +1902,98 @@
         return row;
     }
 
+    // 闭眼元素多选弹窗：沿用现有 #dialogView，按钮复用 .zseAdjustBtn / .zseAdjustIconBtn~
     function openClosedEyeDialog(group) {
         if (!adjustState || !group) { return; }
-        var choices = [];
-        choices.push({
-            label: "自动推断",
-            primary: !findClosedEyeItem(group),
-            onPick: function () {
-                var items = group.items || [];
-                for (var i = 0; i < items.length; i++) { items[i].closedEye = false; }
-                renderGroups();
-                schedulePreviewDraw();
-            }
-        });
-        var items = group.items || [];
-        for (var ii = 0; ii < items.length; ii++) {
-            (function (item) {
-                choices.push({
-                    label: (ii + 1) + ". " + itemDisplayName(item),
-                    primary: !!item.closedEye,
-                    onPick: function () {
-                        var list = group.items || [];
-                        for (var k = 0; k < list.length; k++) {
-                            list[k].closedEye = (list[k] === item);
-                        }
-                        renderGroups();
-                        schedulePreviewDraw();
-                    }
-                });
-            })(items[ii]);
+        showDialog("闭眼元素",
+            "选择分组「" + escapeHtmlText(groupDisplayName(group)) + "」里用到的闭眼元素：\n"
+            + "可以多选，眨眼时会按下面的顺序逐帧切换；点元素加入或移出，右侧按钮调整先后和删除的说~",
+            null, "关闭");
+        var box = document.getElementById("dialogView");
+        if (!box) { return; }
+        var list = document.createElement("div");
+        list.id = "dialogView_choices";
+        list.className = "dialogView_confirm_buttons zseAdjustEyeDialogChoices";
+        var okBtn = document.getElementById("dialogView_ok");
+
+        function afterChange() {
+            renderGroups();
+            schedulePreviewDraw();
         }
-        showChoiceDialog("闭眼元素",
-            "选择分组「" + escapeHtmlText(groupDisplayName(group)) + "」里用哪张素材当闭眼帧：",
-            choices, null);
+
+        function refresh() {
+            var items = group.items || [];
+            var closed = getClosedEyeItems(group);
+            rowList_syncClosedEyeFlags(items, closed);
+            list.innerHTML = "";
+
+            var selectedWrap = document.createElement("div");
+            selectedWrap.className = "zseAdjustEyeSelected";
+            var selectedTitle = document.createElement("p");
+            selectedTitle.className = "zseAdjustEyeSelectedTitle";
+            selectedTitle.textContent = closed.length ? "已选顺序：" : "未指定（自动推断）";
+            selectedWrap.appendChild(selectedTitle);
+            for (var si = 0; si < closed.length; si++) {
+                (function (idx, item) {
+                    var row = document.createElement("div");
+                    row.className = "zseAdjustEyeRow zseAdjustEyeSelectedRow";
+                    var order = document.createElement("span");
+                    order.className = "zseAdjustEyeOrder";
+                    order.textContent = (idx + 1) + ".";
+                    var name = document.createElement("span");
+                    name.className = "zseAdjustEyeLabel zseAdjustEyeSelectedName";
+                    name.textContent = itemDisplayName(item);
+                    row.appendChild(order);
+                    row.appendChild(name);
+                    row.appendChild(makeIconButton("up", "上移", idx === 0, function () {
+                        moveClosedEye(group, idx, -1); refresh(); afterChange();
+                    }));
+                    row.appendChild(makeIconButton("down", "下移", idx === closed.length - 1, function () {
+                        moveClosedEye(group, idx, 1); refresh(); afterChange();
+                    }));
+                    row.appendChild(makeIconButton("trash", "删除", false, function () {
+                        removeClosedEye(group, idx); refresh(); afterChange();
+                    }));
+                    selectedWrap.appendChild(row);
+                })(si, closed[si]);
+            }
+            list.appendChild(selectedWrap);
+
+            var autoBtn = document.createElement("button");
+            autoBtn.type = "button";
+            autoBtn.className = "zseAdjustBtn zseAdjustEyePickBtn" + (closed.length ? "" : " isPrimary");
+            autoBtn.textContent = "自动推断";
+            autoBtn.onclick = function () {
+                group.closedEyes = [];
+                rowList_syncClosedEyeFlags(group.items || [], []);
+                refresh();
+                afterChange();
+            };
+            list.appendChild(autoBtn);
+
+            var allWrap = document.createElement("div");
+            allWrap.className = "zseAdjustEyeChoices";
+            for (var ii = 0; ii < items.length; ii++) {
+                (function (item) {
+                    var pos = closed.indexOf(item);
+                    var btn = document.createElement("button");
+                    btn.type = "button";
+                    btn.className = "zseAdjustBtn zseAdjustEyePickBtn" + (pos >= 0 ? " isPrimary" : "");
+                    btn.textContent = (pos >= 0 ? ("#" + (pos + 1) + " ") : "") + itemDisplayName(item);
+                    btn.title = pos >= 0 ? "移出闭眼顺序" : "加入闭眼顺序";
+                    btn.onclick = function () {
+                        toggleClosedEye(group, item);
+                        refresh();
+                        afterChange();
+                    };
+                    allWrap.appendChild(btn);
+                })(items[ii]);
+            }
+            list.appendChild(allWrap);
+        }
+
+        refresh();
+        box.insertBefore(list, okBtn || null);
     }
 
     function renderGroups() {
@@ -2010,11 +2115,9 @@
                 eyeInput.addEventListener("change", function () {
                     group.eye = !!this.checked;
                     if (!group.eye) {
-                        // 取消标记时顺手清掉这组的闭眼元素，和嘴部取消标记一样干脆~
-                        var gItems = group.items || [];
-                        for (var gei = 0; gei < gItems.length; gei++) {
-                            if (gItems[gei]) { gItems[gei].closedEye = false; }
-                        }
+                        // 取消标记时把整组闭眼元素一起清掉，和嘴部取消标记一样干脆~
+                        group.closedEyes = [];
+                        rowList_syncClosedEyeFlags(group.items || [], []);
                     }
                     renderGroups();
                 });
@@ -2913,7 +3016,11 @@
         if (idx < 0) { return; }
         sourceGroup.items.splice(idx, 1);
         targetGroup.items.push(item);
-        // 闭眼元素只在自己原来那组里认，搬到别组就把闭眼标记摘掉，免得误用~
+        // 闭眼元素只在自己原来那组里认，搬到别组就从闭眼顺序里摘掉，免得误用~
+        if (Array.isArray(sourceGroup.closedEyes)) {
+            var cIdx = sourceGroup.closedEyes.indexOf(item);
+            if (cIdx >= 0) { sourceGroup.closedEyes.splice(cIdx, 1); }
+        }
         item.closedEye = false;
         if (adjustState.selected && adjustState.selected.item === item) {
             adjustState.selected.group = targetGroup;
@@ -2933,6 +3040,11 @@
                 var idx = group.items.indexOf(item);
                 if (idx < 0) { return; }
                 group.items.splice(idx, 1);
+                if (Array.isArray(group.closedEyes)) {
+                    var cIdx = group.closedEyes.indexOf(item);
+                    if (cIdx >= 0) { group.closedEyes.splice(cIdx, 1); }
+                }
+                rowList_syncClosedEyeFlags(group.items, group.closedEyes || []);
                 // 内置 / 外部 PSD 立绘：把删掉的原始图层记下来，免得下次打开被当成新增图层补回来~
                 if (adjustState.kind === "builtin" && item.ref && !item.inserted) {
                     if (!adjustState.removedRefs) { adjustState.removedRefs = {}; }
@@ -2972,6 +3084,10 @@
             targetGroup.items.push(item);
             // 整组并走时也把闭眼标记摘掉，避免别的眼睛分组里莫名多出一个闭眼元素~
             item.closedEye = false;
+            if (Array.isArray(targetGroup.closedEyes)) {
+                var cIdx = targetGroup.closedEyes.indexOf(item);
+                if (cIdx >= 0) { targetGroup.closedEyes.splice(cIdx, 1); }
+            }
             if (adjustState.selected && adjustState.selected.item === item) {
                 adjustState.selected.group = targetGroup;
             }
@@ -3649,6 +3765,8 @@
                 }
                 var newItems = [];
                 var entries = group.items || [];
+                // 闭眼元素的有序列表：新配置用 group.closedEyes，旧配置只有元素上的 closedEye 单值标记~
+                var orderedClosedEntries = rowList_readClosedEyes(entries, group.closedEyes);
                 for (var ei = 0; ei < entries.length; ei++) {
                     var entry = entries[ei];
                     var item = null;
@@ -3698,11 +3816,15 @@
                     item.opacity = normalizeItemOpacity(entry.opacity);
                     item.rotation = normalizeItemRotation(entry.rotation);
                     item.flipX = normalizeItemFlipX(entry.flipX);
-                    // 闭眼元素标记跟着元素走：只有眼睛分组里才认，其它分组一律清掉防误用~
-                    if (hasEyeInfo && group.eye && entry.closedEye) {
+                    // 闭眼元素标记跟着元素走：只有眼睛分组里才认，其它分组一律清掉防误用；
+                    // closedEyeMarked 保持布尔方便老逻辑认，closedEyeOrder 记播放顺序的说~
+                    var closedOrder = orderedClosedEntries.indexOf(entry);
+                    if (hasEyeInfo && group.eye && closedOrder >= 0) {
                         item.closedEyeMarked = true;
-                    } else if (item.closedEyeMarked !== undefined) {
-                        delete item.closedEyeMarked;
+                        item.closedEyeOrder = closedOrder;
+                    } else {
+                        if (item.closedEyeMarked !== undefined) { delete item.closedEyeMarked; }
+                        if (item.closedEyeOrder !== undefined) { delete item.closedEyeOrder; }
                     }
                     list.appendChild(item);
                     item.addTarget = list;
@@ -3779,6 +3901,8 @@
         for (var gi = 0; gi < state.groups.length; gi++) {
             var g = state.groups[gi];
             var items = [];
+            var closedList = getClosedEyeItems(g);
+            rowList_syncClosedEyeFlags(g.items || [], closedList);
             for (var ii = 0; ii < g.items.length; ii++) {
                 var it = g.items[ii];
                 var L = layers[it.layerIndex];
@@ -3792,7 +3916,7 @@
                     opacity: Math.round(normalizeItemOpacity(it.opacity) * 1000) / 1000,
                     flipX: normalizeItemFlipX(it.flipX),
                     rotation: normalizeItemRotation(it.rotation),
-                    closedEye: !!it.closedEye
+                    closedEye: closedList.indexOf(it) >= 0
                 });
                 totalItems++;
             }
@@ -3801,6 +3925,8 @@
                 multiSelect: g.multiSelect !== false,
                 mouth: !!g.mouth,
                 eye: !!g.eye,
+                // 新字段：按顺序存 layerIndex 列表；单个 closeEye 布尔也照写，老版本也能认出来~
+                closedEyes: rowList_closedEyeKeys(closedList),
                 items: items
             });
         }
@@ -3812,6 +3938,8 @@
         for (var bgi = 0; bgi < state.groups.length; bgi++) {
             var bg = state.groups[bgi];
             var bItems = [];
+            var closedList = getClosedEyeItems(bg);
+            rowList_syncClosedEyeFlags(bg.items || [], closedList);
             for (var bii = 0; bii < bg.items.length; bii++) {
                 var bi = bg.items[bii];
                 var rawEntry = state.rawItemMap[bi.ref];
@@ -3827,7 +3955,7 @@
                         opacity: Math.round(normalizeItemOpacity(bi.opacity) * 1000) / 1000,
                         flipX: normalizeItemFlipX(bi.flipX),
                         rotation: normalizeItemRotation(bi.rotation),
-                        closedEye: !!bi.closedEye,
+                        closedEye: closedList.indexOf(bi) >= 0,
                         inserted: true,
                         img: bi.img,
                         x: Number(bi.x) || 0,
@@ -3848,7 +3976,7 @@
                     opacity: Math.round(normalizeItemOpacity(bi.opacity) * 1000) / 1000,
                     flipX: normalizeItemFlipX(bi.flipX),
                     rotation: normalizeItemRotation(bi.rotation),
-                    closedEye: !!bi.closedEye
+                    closedEye: closedList.indexOf(bi) >= 0
                 });
             }
             bGroups.push({
@@ -3858,6 +3986,8 @@
                 multiSelect: bg.multiSelect !== false,
                 mouth: !!bg.mouth,
                 eye: !!bg.eye,
+                // 新字段：按播放顺序存元素 ref 列表；元素上的 closedEye 也照写，老版本还能认~
+                closedEyes: rowList_closedEyeKeys(closedList),
                 items: bItems
             });
         }
@@ -3890,7 +4020,8 @@
         for (var i = 0; i < groups.length; i++) {
             var g = groups[i];
             parts.push("G" + (g.id || "") + "|" + (g.name || "") + "|" + (g.multiSelect ? 1 : 0)
-                + "|" + (g.eye ? 1 : 0));
+                + "|" + (g.eye ? 1 : 0)
+                + "|" + rowList_closedEyeKeys(getClosedEyeItems(g)).join(","));
             var items = g.items || [];
             for (var j = 0; j < items.length; j++) {
                 var it = items[j];

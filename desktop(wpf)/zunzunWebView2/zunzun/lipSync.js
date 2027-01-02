@@ -352,6 +352,7 @@ function lipGetMouthLists() {
 // 老立绘 / 旧记录没有标记信息时再退回原来的列表名推断（眼睛 / Eye 开头，排除眼框和特效）~
 function lipGetEyeLists() {
     var marked = [];
+    var explicitMarked = [];
     var fallback = [];
     var hasMarkInfo = false;
     for (var i = 0; i < allRowLists.length; i++) {
@@ -359,10 +360,18 @@ function lipGetEyeLists() {
         if (!list || !list.id) { continue; }
         if (list.eyeMarked === true) { marked.push(list); }
         if (typeof list.eyeMarked === "boolean") { hasMarkInfo = true; }
+        // 元素上带着显式闭眼标记的列表也收进来：哪怕旧结构缺 eyeMarked 元数据，用户选过的闭眼帧也不能丢~
+        var hasClosedMark = false;
+        var its = list.items || [];
+        for (var ii = 0; ii < its.length; ii++) {
+            if (its[ii] && its[ii].closedEyeMarked) { hasClosedMark = true; break; }
+        }
+        if (hasClosedMark) { explicitMarked.push(list); }
         var isDefaultEye = (typeof rowList_isEyeId === "function") ? rowList_isEyeId(list.id) : lipIsEyeList(list);
         if (isDefaultEye) { fallback.push(list); }
     }
     if (marked.length) { return marked; }
+    if (explicitMarked.length) { return explicitMarked; }
     // 结构里已经有明确标记（全部为 false）说明用户在调整页取消了眼睛标记，不再按名字硬认~
     if (hasMarkInfo) { return []; }
     return fallback;
@@ -639,18 +648,35 @@ function lipPickEyeByPattern(list, ref, pats, excludePats) {
     return best;
 }
 
-// 调整页给这组指定的闭眼元素：同一个列表里只认第一个带 closedEyeMarked 的素材~
-function lipPickMarkedClosedEye(list) {
+// 调整页给这组指定的闭眼元素：按 closedEyeOrder 从小到大排好，旧结构没有顺序号就按素材顺序~
+// 返回的是播放顺序的数组，第一个是最先出现的过渡帧，最后一个是完全闭上的帧~
+function lipPickMarkedClosedEyes(list) {
     var items = (list && list.items) || [];
+    var marked = [];
     for (var i = 0; i < items.length; i++) {
         var it = items[i];
         if (!it || !it.closedEyeMarked || !it.img) { continue; }
-        return it;
+        marked.push({ item: it, order: (typeof it.closedEyeOrder === "number" && isFinite(it.closedEyeOrder)) ? it.closedEyeOrder : Infinity, index: i });
     }
-    return null;
+    marked.sort(function (a, b) {
+        if (a.order !== b.order) { return a.order - b.order; }
+        return a.index - b.index;
+    });
+    var out = [];
+    for (var k = 0; k < marked.length; k++) {
+        if (out.indexOf(marked[k].item) < 0) { out.push(marked[k].item); }
+    }
+    return out;
 }
 
-// 在一组眼睛素材里找眨眼方案：有调整页指定的闭眼元素就用它，没有就按素材名 / 画面特征推断~
+// 兼容老调用：只取第一个显式闭眼元素~
+function lipPickMarkedClosedEye(list) {
+    var listOut = lipPickMarkedClosedEyes(list);
+    return listOut.length ? listOut[0] : null;
+}
+
+// 在一组眼睛素材里找眨眼方案：调整页显式指定的闭眼元素绝对优先（可以按顺序多个），
+// 只有完全没指定时才按素材名 / 画面特征 / 半闭帧推断~
 function lipFindEyeSwapInList(list, useUserMark) {
     var selected = list.items.filter(function (it) { return it && it.isSelected; });
     // 两种起点都可以眨眼：
@@ -659,34 +685,43 @@ function lipFindEyeSwapInList(list, useUserMark) {
     if (selected.length > 1) { return null; }
     var open = selected.length === 1 ? selected[0] : null;
     if (open && !open.img) { return null; }
-    // 用户本来选的就是闭眼/半闭眼：没有“睁眼”可以换回来，直接不眨眼
+
+    // 1) 用户显式指定的闭眼元素优先：不管有没有 eyeMarked 元数据、也不管素材叫什么名字，都直接按顺序播~
+    var markedList = lipPickMarkedClosedEyes(list);
+    if (markedList.length) {
+        var frames = markedList.filter(function (it) { return it !== open; });
+        // 指定的闭眼元素和当前睁眼是同一张就没办法换，直接不眨~
+        if (!frames.length) { return null; }
+        return {
+            list: list,
+            open: open,
+            frames: frames,              // 有序闭眼帧列表，眨眼时按这份顺序逐段切换
+            half: frames.length > 1 ? frames[0] : null,   // 兼容旧字段：多帧时第一帧当过渡帧
+            closed: frames[frames.length - 1],            // 兼容旧字段：最后一帧当完全闭眼帧
+            approx: false,
+            byPixel: false,
+            byMark: true
+        };
+    }
+
+    // 2) 没有显式指定才走老推断：用户本来选的就是闭眼/半闭眼，没有“睁眼”可以换回来，直接不眨眼
     if (open && lipMatchAny(lipItemText(open), lipEyeShutPats)) { return null; }
     if (open && lipMatchAny(lipItemText(open), lipEyeSquintPats)) { return null; }
 
-    // 调整页标记的闭眼元素优先；和睁眼是同一张就没办法换，直接不眨~
-    var shut = null;
-    var byMark = false;
-    if (useUserMark) {
-        var markedClosed = lipPickMarkedClosedEye(list);
-        if (markedClosed && markedClosed === open) { return null; }
-        if (markedClosed) { shut = markedClosed; byMark = true; }
-    }
+    // 先找真闭眼（「半闭」这类不算：眯一下不是眨眼，那几个在下面当中间帧）
+    var shut = lipPickEyeByPattern(list, open, lipEyeShutPats, lipEyeSquintPats);
     var byPixel = false;
     if (!shut) {
-        // 先找真闭眼（「半闭」这类不算：眯一下不是眨眼，那几个在下面当中间帧）
-        shut = lipPickEyeByPattern(list, open, lipEyeShutPats, lipEyeSquintPats);
-        if (!shut) {
-            // 素材没有语义命名（比如向日葵俊达萌的「眼睛1~25」）时，按像素特征兜底找一条闭合线
-            shut = lipPickEyeByPixel(list, open);
-            byPixel = !!shut;
-            if (!shut && lipEyePixelBusy(list)) { lipEyeFindBusy = true; return null; }  // 还在统计像素，统计完会重新调一次
-        }
+        // 素材没有语义命名（比如向日葵俊达萌的「眼睛1~25」）时，按像素特征兜底找一条闭合线
+        shut = lipPickEyeByPixel(list, open);
+        byPixel = !!shut;
+        if (!shut && lipEyePixelBusy(list)) { lipEyeFindBusy = true; return null; }  // 还在统计像素，统计完会重新调一次
     }
     if (!shut) { return null; }
     // 中间那帧（合眼过程）：优先半闭/半睁，和闭眼 / 睁眼是同一张就不要了
     var half = lipPickEyeByPattern(list, open, [/半闭/, /半閉/, /half/i, /半睁/, /half.?open/i], lipEyeBadPats);
     if (half === shut || half === open) { half = null; }
-    return { list: list, open: open, half: half, closed: shut, approx: false, byPixel: byPixel, byMark: byMark };
+    return { list: list, open: open, half: half, closed: shut, approx: false, byPixel: byPixel, byMark: false };
 }
 
 // 当前立绘能不能眨眼：返回所有可用的眼睛方案。优先认调整页标记的眼睛分组（可多组，左右眼各标各的），
@@ -719,8 +754,13 @@ function lipFindEyeSwaps() {
         var list = eyeLists[j];
         if (!list || !list.items || !list.items.length) { continue; }
         if (mouthSet.indexOf(list) >= 0) { continue; }
-        if (!lipIsEyeList(list)) { continue; }
-        var cand = lipFindEyeSwapInList(list, false);
+        // 带着显式闭眼标记的列表即使名字不像眼睛列表也要算进来~
+        var hasExplicitMark = false;
+        for (var ei = 0; ei < list.items.length; ei++) {
+            if (list.items[ei] && list.items[ei].closedEyeMarked) { hasExplicitMark = true; break; }
+        }
+        if (!lipIsEyeList(list) && !hasExplicitMark) { continue; }
+        var cand = lipFindEyeSwapInList(list, true);
         if (lipEyeFindBusy) { return []; }  // 还在统计像素，统计完会重新调一次
         if (!cand) { continue; }
         if (String(list.id).indexOf("眼睛") === 0) { return [cand]; }
@@ -828,7 +868,7 @@ function lipPickEyeByPixel(list, open) {
     return best;
 }
 
-// 眨眼用的绘制槽位：和嘴部槽位一样，把三张素材塞进绘制指令里，
+// 眨眼用的绘制槽位：和嘴部槽位一样，把用到的素材塞进绘制指令里，
 // 这样区间快照（每个片段各自的立绘样式）也能带着自己那套眨眼素材
 function lipEyeSlotOp(swap) {
     if (!swap) { return null; }
@@ -839,15 +879,32 @@ function lipEyeSlotOp(swap) {
             opacity: it.opacity, rotation: it.rotation, flipX: it.flipX
         };
     };
-    return { type: "eye", open: copy(swap.open), half: copy(swap.half), closed: copy(swap.closed) };
+    var frames = null;
+    if (swap.byMark && Array.isArray(swap.frames) && swap.frames.length) {
+        frames = [];
+        for (var fi = 0; fi < swap.frames.length; fi++) {
+            var frameCopy = copy(swap.frames[fi]);
+            if (frameCopy) { frames.push(frameCopy); }
+        }
+    }
+    return {
+        type: "eye",
+        open: copy(swap.open),
+        half: copy(swap.half),
+        closed: copy(swap.closed),
+        frames: frames
+    };
 }
 
-// 把绘制指令里眼睛槽位的三张图加进待加载列表（区间快照也走这里）
+// 把绘制指令里眼睛槽位的图加进待加载列表（区间快照也走这里）
 function lipPreloadEyeOps(ops, jobs) {
     for (var i = 0; i < ops.length; i++) {
         var op = ops[i];
         if (!op || op.type !== "eye") { continue; }
         var parts = [op.open, op.half, op.closed];
+        if (Array.isArray(op.frames)) {
+            for (var fi = 0; fi < op.frames.length; fi++) { parts.push(op.frames[fi]); }
+        }
         for (var k = 0; k < parts.length; k++) {
             var it = parts[k];
             if (it && it.img) { jobs.push(lipLoadImage(it.img)); }
@@ -905,9 +962,19 @@ function lipBlinkPhaseAt(timeSec) {
     return (u >= 0 && u < 1) ? u : -1;
 }
 
-// 按眨眼进度取三张素材之一：睁 → 半闭 → 闭 → 半闭 → 睁
+// 按眨眼进度取素材：
+// - 有显式指定的闭眼帧序列时，按顺序把整段眨眼均分成 N 段，每段显示一帧（单帧时整段都是它）；
+// - 老推断方案没有 frames，就沿用 睁 → 半闭 → 闭 → 半闭 → 睁 的三段节奏~
 function lipEyeItemForPhase(op, u) {
     if (u < 0) { return op.open; }
+    var frames = op.frames;
+    if (Array.isArray(frames) && frames.length) {
+        var n = frames.length;
+        var idx = Math.floor(lipClamp(u, 0, 1) * n);
+        if (idx < 0) { idx = 0; }
+        if (idx >= n) { idx = n - 1; }
+        return frames[idx];
+    }
     if (u < 0.30) { return op.half || op.closed; }
     if (u < 0.70) { return op.closed; }
     return op.half || op.closed;
@@ -1026,8 +1093,8 @@ function lipCharacterAnchor(drawOps) {
             continue;
         }
         if (op.type === "eye") {
-            // 眨眼槽位按“睁眼（没有就取闭合帧）”的坐标算，三张素材坐标基本一致
-            var eRef = op.open || op.closed;
+            // 眨眼槽位按“睁眼（没有就取第一张闭眼帧）”的坐标算，几张素材坐标基本一致
+            var eRef = op.open || (Array.isArray(op.frames) && op.frames.length ? op.frames[0] : op.closed);
             if (eRef) {
                 if (eRef.x < minX) { minX = eRef.x; }
                 if (eRef.x + eRef.width > maxX) { maxX = eRef.x + eRef.width; }
@@ -1270,8 +1337,11 @@ function lipRegionsReady() {
         for (var j = 0; j < ops.length; j++) {
             var op = ops[j];
             if (op.type === "eye") {
-                // 眨眼槽位的三张也要加载完，否则导出中途会闪
+                // 眨眼槽位用到的几张（含显式多帧序列）也要加载完，否则导出中途会闪
                 var parts = [op.open, op.half, op.closed];
+                if (Array.isArray(op.frames)) {
+                    for (var fi = 0; fi < op.frames.length; fi++) { parts.push(op.frames[fi]); }
+                }
                 for (var k = 0; k < parts.length; k++) {
                     if (parts[k] && parts[k].img && !lipImgCache[parts[k].img]) { return false; }
                 }
