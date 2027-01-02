@@ -301,6 +301,10 @@ function setActorHooksEnabled(enabled){
     refreshRowListMultiSelect();
     //关闭自动适配后，把之前被立绘逻辑隐藏的集合全部重新显示出来
     if(!actorHooksEnabled){ showAllRowListsByActorHook(); }
+    //对口型模式下自动眨眼的多眼睛分组互斥方案跟着开关走，刷新一下置灰状态和绘制计划~
+    if (typeof nowMode !== "undefined" && nowMode === "lip" && typeof lipRefreshStatic === "function") {
+        try { lipRefreshStatic(); } catch (e) { console.error(e); }
+    }
 }
 //开关右侧的圆形问号：说明这个设置的作用（复用通用提示框）
 function showActorHookHelp(){

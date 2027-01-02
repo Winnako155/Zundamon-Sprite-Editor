@@ -517,6 +517,13 @@ function lipRefreshStatic() {
     var eyeSwaps = lipFindEyeSwaps();
     lipState.eyeSwaps = eyeSwaps;
     lipState.eyeSwap = eyeSwaps[0] || null;
+    // 多眼睛分组（眼眶 + 眼珠之类）走互斥计划：闭眼帧可以跨组，播放时靠互斥把其它组的睁眼元素藏起来~
+    var eyePlan = lipBuildMultiEyePlan();
+    lipState.eyePlan = eyePlan;
+    var planGroupByList = [];
+    if (eyePlan) {
+        for (var pg = 0; pg < eyePlan.groups.length; pg++) { planGroupByList.push(eyePlan.groups[pg].list); }
+    }
     var ops = [];
     for (var li = allRowLists.length - 1; li >= 0; li--) {
         var list = allRowLists[li];
@@ -528,10 +535,17 @@ function lipRefreshStatic() {
             if (list === lipState.mouthList) { ops.push({ type: "mouth" }); }
             continue;
         }
-        // 眨眼的那几套眼睛都留槽位：位置照旧，画哪张由时间决定
+        // 多组互斥方案里的眼睛分组：整组素材打包进一个槽位，播放时只画计划里点名的那些~
+        var planGroupIdx = planGroupByList.indexOf(list);
+        if (planGroupIdx >= 0) {
+            var planOp = lipMultiEyeOp(eyePlan, planGroupIdx);
+            if (planOp) { ops.push(planOp); }
+            continue;
+        }
+        // 单组眨眼的那套眼睛留槽位：位置照旧，画哪张由时间决定
         var eyeSwapForList = null;
         for (var es = 0; es < eyeSwaps.length; es++) {
-            if (eyeSwaps[es].list === list) { eyeSwapForList = eyeSwaps[es]; break; }
+            if (eyeSwaps[es].list === list && !eyeSwaps[es].multi) { eyeSwapForList = eyeSwaps[es]; break; }
         }
         if (eyeSwapForList) {
             var eyeOp = lipEyeSlotOp(eyeSwapForList);
@@ -675,6 +689,37 @@ function lipPickMarkedClosedEye(list) {
     return listOut.length ? listOut[0] : null;
 }
 
+// 把所有已标记眼睛分组里的显式闭眼元素收成一条全局顺序：
+// closedEyeOrder 现在是跨组统一递增的，闭眼帧来自不同分组时也能按用户排好的先后播~
+function lipCollectMarkedClosedFrames(lists) {
+    var picked = [];
+    var srcLists = Array.isArray(lists) ? lists : [];
+    for (var li = 0; li < srcLists.length; li++) {
+        var list = srcLists[li];
+        if (!list || !list.items) { continue; }
+        var marked = lipPickMarkedClosedEyes(list);
+        for (var i = 0; i < marked.length; i++) {
+            var it = marked[i];
+            picked.push({
+                item: it,
+                order: (typeof it.closedEyeOrder === "number" && isFinite(it.closedEyeOrder)) ? it.closedEyeOrder : Infinity,
+                listIndex: li,
+                index: list.items.indexOf(it)
+            });
+        }
+    }
+    picked.sort(function (a, b) {
+        if (a.order !== b.order) { return a.order - b.order; }
+        if (a.listIndex !== b.listIndex) { return a.listIndex - b.listIndex; }
+        return a.index - b.index;
+    });
+    var out = [];
+    for (var k = 0; k < picked.length; k++) {
+        if (out.indexOf(picked[k].item) < 0) { out.push(picked[k].item); }
+    }
+    return out;
+}
+
 // 在一组眼睛素材里找眨眼方案：调整页显式指定的闭眼元素绝对优先（可以按顺序多个），
 // 只有完全没指定时才按素材名 / 画面特征 / 半闭帧推断~
 function lipFindEyeSwapInList(list, useUserMark) {
@@ -738,12 +783,76 @@ function lipFindEyeSwaps() {
     }
     var swaps = [];
     if (hasMarkInfo) {
-        // 明确标记：每个标记的眼睛分组都单独算一组，左右眼分开的立绘能同时眨~
+        // 明确标记的眼睛分组先收出来，闭眼元素现在跨组共用一条顺序（可以跨组挑）~
+        var markedLists = [];
         for (var i = 0; i < eyeLists.length; i++) {
             var markedList = eyeLists[i];
             if (!markedList || !markedList.items || !markedList.items.length) { continue; }
             if (mouthSet.indexOf(markedList) >= 0) { continue; }
-            var markedCand = lipFindEyeSwapInList(markedList, true);
+            markedLists.push(markedList);
+        }
+        var allMarkedFrames = lipCollectMarkedClosedFrames(markedLists);
+        if (allMarkedFrames.length) {
+            // 当前正勾选着的那张不能当闭眼帧（换不了自己，也不能点了变成取消）~
+            var frames = allMarkedFrames.filter(function (it) { return !it.isSelected; });
+            if (!frames.length) { return []; }
+            // 参与这次眨眼的组：显示着睁眼元素的组 + 拥有任意闭眼帧的组
+            var participants = [];
+            for (var pi = 0; pi < markedLists.length; pi++) {
+                var pl = markedLists[pi];
+                var plSel = pl.items.filter(function (it) { return it && it.isSelected; });
+                var ownsFrame = false;
+                for (var fi = 0; fi < frames.length; fi++) {
+                    if (pl.items.indexOf(frames[fi]) >= 0) { ownsFrame = true; break; }
+                }
+                if (plSel.length || ownsFrame) { participants.push(pl); }
+            }
+            if (!participants.length) { return []; }
+            if (participants.length === 1) {
+                // 只有一组参与：还是原来的单组眨眼方案，行为和老版本完全一致~
+                var onlyList = participants[0];
+                var onlySel = onlyList.items.filter(function (it) { return it && it.isSelected; });
+                if (onlySel.length > 1) { return []; }
+                var openOnly = onlySel.length === 1 ? onlySel[0] : null;
+                if (openOnly && !openOnly.img) { return []; }
+                var framesOnly = frames.filter(function (it) { return it !== openOnly; });
+                if (!framesOnly.length) { return []; }
+                return [{
+                    list: onlyList,
+                    open: openOnly,
+                    frames: framesOnly,
+                    half: framesOnly.length > 1 ? framesOnly[0] : null,
+                    closed: framesOnly[framesOnly.length - 1],
+                    approx: false,
+                    byPixel: false,
+                    byMark: true
+                }];
+            }
+            // 多组参与：真正绘制交给 lipBuildMultiEyePlan 的互斥方案，
+            // 这里返回每组一个占位方案给界面判断“有没有可用眨眼素材”~
+            for (var mi2 = 0; mi2 < participants.length; mi2++) {
+                var mList = participants[mi2];
+                var mSel = mList.items.filter(function (it) { return it && it.isSelected; });
+                var mOpen = mSel.length === 1 ? mSel[0] : null;
+                var ownFrames = frames.filter(function (it) { return mList.items.indexOf(it) >= 0 && it !== mOpen; });
+                swaps.push({
+                    list: mList,
+                    open: mOpen,
+                    frames: ownFrames,
+                    allFrames: frames,
+                    half: ownFrames.length > 1 ? ownFrames[0] : null,
+                    closed: ownFrames.length ? ownFrames[ownFrames.length - 1] : frames[frames.length - 1],
+                    approx: false,
+                    byPixel: false,
+                    byMark: true,
+                    multi: true
+                });
+            }
+            return swaps;
+        }
+        // 完全没有显式闭眼标记：照旧按组走名称 / 像素推断~
+        for (var ai = 0; ai < markedLists.length; ai++) {
+            var markedCand = lipFindEyeSwapInList(markedLists[ai], true);
             if (markedCand) { swaps.push(markedCand); }
         }
         return swaps;
@@ -868,6 +977,380 @@ function lipPickEyeByPixel(list, open) {
     return best;
 }
 
+// ============================================================
+// 二·六、多眼睛分组的闭眼计划（走立绘互斥那套）
+// ------------------------------------------------------------
+// 眼眶 / 眼珠分开的立绘：闭眼帧可能来自另一个分组。播放闭眼帧时，相当于替用户点了一下闭眼元素，
+// 让现有互斥规则把其它眼睛分组当前显示的睁眼元素清掉；睁眼时再按原来的勾选画回来。
+// 这里用一份「虚拟素材列表」把点击和互斥规则同步跑一遍，只记录每个闭眼帧最终该显示哪些元素，
+// 真正播放时只查表绘制，不反复改真实列表，不会闪也不会残留的说~
+// ============================================================
+
+// 当前能用的眨眼底层互斥规则：本机规则优先（空源码就是明确关闭），否则用立绘自带 actorHooks~
+function lipGetBlinkMutexInfo() {
+    var actorKey = (typeof nowActorKey === "string") ? nowActorKey : "";
+    var store = (typeof window !== "undefined") ? window.zseMutexStore : null;
+    var rule = null;
+    if (store && typeof store.getRule === "function" && actorKey) {
+        try { rule = store.getRule(actorKey); } catch (e) { rule = null; }
+    }
+    if (rule && typeof rule.source === "string") {
+        if (!rule.source.trim()) { return { kind: "empty", source: "", available: false }; }
+        return { kind: "rule", source: rule.source, available: true };
+    }
+    var rt = (typeof window !== "undefined") ? window.zseMutexRuntime : null;
+    if (rt && typeof rt.getBuiltinSource === "function" && actorKey) {
+        var bs = "";
+        try { bs = rt.getBuiltinSource(actorKey) || ""; } catch (e) { bs = ""; }
+        if (String(bs).trim()) { return { kind: "builtin", source: String(bs), available: true }; }
+    }
+    // 极端加载顺序的兜底：直接拿全局 actorHooks 的源码~
+    if (typeof actorHooks !== "undefined" && actorHooks && typeof nowActor === "string"
+        && typeof actorHooks[nowActor] === "function") {
+        var fnSrc = "";
+        try { fnSrc = Function.prototype.toString.call(actorHooks[nowActor]) || ""; } catch (e2) { fnSrc = ""; }
+        if (fnSrc.trim()) { return { kind: "builtin", source: fnSrc, available: true }; }
+    }
+    return { kind: "none", source: "", available: false };
+}
+
+// 照着真实列表克隆一份虚拟列表，规则只改这份克隆，真实界面一点都不会抖~
+function lipCreateVirtualMutexHost() {
+    var originals = (typeof allRowLists !== "undefined" && allRowLists) ? allRowLists : [];
+    var vLists = [];
+    var pairs = [];
+    for (var li = 0; li < originals.length; li++) {
+        var list = originals[li];
+        if (!list) { continue; }
+        var vList = {
+            id: list.id,
+            addLocation: list.addLocation,
+            multiSelectDefault: !!list.multiSelectDefault,
+            isAbleToSelectMulti: !!list.isAbleToSelectMulti,
+            _orig: list,
+            _visible: !(list.style && list.style.display === "none"),
+            _tempState: [],
+            items: [],
+            theTitle: {
+                innerText: (list.theTitle && list.theTitle.innerText != null) ? String(list.theTitle.innerText) : String(list.id || ""),
+                style: { display: (list.theTitle && list.theTitle.style) ? list.theTitle.style.display : "" }
+            }
+        };
+        var liveItems = list.items || [];
+        for (var ji = 0; ji < liveItems.length; ji++) {
+            var it = liveItems[ji];
+            if (!it) { continue; }
+            var vItem = {
+                id: it.id,
+                name: it.name,
+                img: it.img,
+                isSelected: !!it.isSelected,
+                multiSelectDefault: !!it.multiSelectDefault,
+                addTarget: vList,
+                _orig: it,
+                _list: vList
+            };
+            vList.items.push(vItem);
+            pairs.push({ orig: it, clone: vItem });
+        }
+        // 隐藏列表里原先暂存的勾选也映射成虚拟项，规则恢复显示时能像真实逻辑一样还原~
+        if (Array.isArray(list._tempState)) {
+            for (var ti = 0; ti < list._tempState.length; ti++) {
+                var tOrig = list._tempState[ti];
+                for (var oi = 0; oi < pairs.length; oi++) {
+                    if (pairs[oi].orig === tOrig && pairs[oi].clone._list === vList) {
+                        vList._tempState.push(pairs[oi].clone);
+                        break;
+                    }
+                }
+            }
+        }
+        vLists.push(vList);
+    }
+    function findLists(title) {
+        var out = [];
+        var key = String(title == null ? "" : title);
+        for (var i = 0; i < vLists.length; i++) {
+            if (String(vLists[i].id) === key) { out.push(vLists[i]); }
+        }
+        return out;
+    }
+    var host = {
+        getSelectedItem: function (title) {
+            var ls = findLists(title);
+            for (var i = 0; i < ls.length; i++) {
+                for (var j = 0; j < ls[i].items.length; j++) {
+                    if (ls[i].items[j].isSelected) { return ls[i].items[j]; }
+                }
+            }
+            return null;
+        },
+        getItemState: function (id) {
+            for (var i = 0; i < vLists.length; i++) {
+                for (var j = 0; j < vLists[i].items.length; j++) {
+                    if (vLists[i].items[j].id == id) { return !!vLists[i].items[j].isSelected; }
+                }
+            }
+            return false;
+        },
+        clearList: function (title) {
+            var ls = findLists(title);
+            for (var i = 0; i < ls.length; i++) {
+                for (var j = 0; j < ls[i].items.length; j++) { ls[i].items[j].isSelected = false; }
+            }
+        },
+        changeListVisibility: function (title, cause, show) {
+            var ls = findLists(title);
+            var causeText = (cause == null) ? "" : String(cause);
+            var suffix = "（" + causeText + "后使用）";
+            for (var i = 0; i < ls.length; i++) {
+                var l = ls[i];
+                if (causeText) {
+                    var cur = String(l.theTitle.innerText || "");
+                    var stripped = cur.split(suffix).join("");
+                    l.theTitle.innerText = show ? stripped : (stripped + suffix);
+                } else {
+                    l.theTitle.style.display = show ? "" : "none";
+                }
+                if (!show) {
+                    if (l._visible) {
+                        l._tempState = [];
+                        for (var j = 0; j < l.items.length; j++) {
+                            if (l.items[j].isSelected) { l._tempState.push(l.items[j]); }
+                            l.items[j].isSelected = false;
+                        }
+                    }
+                    l._visible = false;
+                } else {
+                    l._visible = true;
+                    var cached = l._tempState || [];
+                    for (var k = 0; k < cached.length; k++) { cached[k].isSelected = true; }
+                    l._tempState = [];
+                }
+            }
+        },
+        selectItem: function (id, selected) {
+            for (var i = 0; i < vLists.length; i++) {
+                for (var j = 0; j < vLists[i].items.length; j++) {
+                    if (vLists[i].items[j].id == id) { vLists[i].items[j].isSelected = selected !== false; }
+                }
+            }
+        },
+        tip: function () {},
+        getLists: function () { return vLists; }
+    };
+    return { lists: vLists, pairs: pairs, host: host };
+}
+
+// 模拟用户点了一下闭眼元素：先按多选设置勾上它，再跑现有互斥规则，最后收集每个列表的勾选结果~
+// 整个过程都发生在虚拟克隆上，返回 null 表示引擎不可用 / 规则没编译出来~
+function lipSimulateEyeMutexClick(frameItem, mutexInfo) {
+    if (!frameItem || !mutexInfo || !mutexInfo.available) { return null; }
+    var engine = (typeof window !== "undefined") ? window.zseMutexEngine : null;
+    if (!engine || typeof engine.createHook !== "function") { return null; }
+    var vscene = lipCreateVirtualMutexHost();
+    var frameClone = null;
+    for (var i = 0; i < vscene.pairs.length; i++) {
+        if (vscene.pairs[i].orig === frameItem) { frameClone = vscene.pairs[i].clone; break; }
+    }
+    if (!frameClone || !frameClone._list) { return null; }
+    var vList = frameClone._list;
+    var allowMulti = (typeof zsePreviewMode !== "undefined" && zsePreviewMode)
+        ? !!vList.multiSelectDefault
+        : !!vList.isAbleToSelectMulti;
+    if (!allowMulti) {
+        for (var j = 0; j < vList.items.length; j++) {
+            if (vList.items[j] !== frameClone) { vList.items[j].isSelected = false; }
+        }
+    }
+    frameClone.isSelected = true;
+    var hook = null;
+    try { hook = engine.createHook(mutexInfo.source, vscene.host); } catch (e) { hook = null; }
+    if (typeof hook !== "function") { return null; }
+    try { hook(frameClone); } catch (e2) { return null; }
+    var out = [];
+    for (var li = 0; li < vscene.lists.length; li++) {
+        var vl = vscene.lists[li];
+        var selected = [];
+        for (var k = 0; k < vl.items.length; k++) {
+            if (vl.items[k].isSelected && vl.items[k]._orig) { selected.push(vl.items[k]._orig); }
+        }
+        out.push({ list: vl._orig, selected: selected, visible: vl._visible });
+    }
+    return out;
+}
+
+// 什么时候算“需要互斥”：闭眼帧所在的组之外，还有别的眼睛分组显示着睁眼元素~
+function lipMultiEyePlanNeedsMutex(groups, frames) {
+    for (var fi = 0; fi < frames.length; fi++) {
+        var frame = frames[fi];
+        var owner = null;
+        for (var gi = 0; gi < groups.length; gi++) {
+            if (groups[gi].list && groups[gi].list.items
+                && groups[gi].list.items.indexOf(frame) >= 0) { owner = groups[gi]; break; }
+        }
+        for (var gj = 0; gj < groups.length; gj++) {
+            if (groups[gj] === owner) { continue; }
+            if (groups[gj].openItems && groups[gj].openItems.length) { return true; }
+        }
+    }
+    return false;
+}
+
+// 看当前的互斥状态，返回置灰原因（空字符串表示能用）~
+function lipPlanBlockedReason(plan) {
+    if (!plan || plan.mode !== "multi") { return ""; }
+    if (!plan.needsMutex) { return ""; }
+    if (typeof actorHooksEnabled !== "undefined" && !actorHooksEnabled) { return "mutexOff"; }
+    if (plan.mutexKind === "empty") { return "mutexOff"; }
+    if (plan.mutexKind !== "rule" && plan.mutexKind !== "builtin") { return "noMutex"; }
+    return "";
+}
+
+// 构造多眼睛分组的闭眼计划；只有多组参与且有可用闭眼帧时才返回，单组仍旧走原来的眼槽方案~
+function lipBuildMultiEyePlan() {
+    var mouthSet = lipGetMouthLists();
+    var rawEyeLists = lipGetEyeLists();
+    var eyeLists = [];
+    for (var ei = 0; ei < rawEyeLists.length; ei++) {
+        var el = rawEyeLists[ei];
+        if (!el || !el.items || !el.items.length) { continue; }
+        if (mouthSet.indexOf(el) >= 0) { continue; }
+        eyeLists.push(el);
+    }
+    if (eyeLists.length < 2) { return null; }
+    var allFrames = lipCollectMarkedClosedFrames(eyeLists);
+    if (!allFrames.length) { return null; }
+    var frames = allFrames.filter(function (it) { return !it.isSelected; });
+    if (!frames.length) { return null; }
+    var groups = [];
+    for (var gi = 0; gi < eyeLists.length; gi++) {
+        var list = eyeLists[gi];
+        var openItems = list.items.filter(function (it) { return it && it.isSelected; });
+        var ownsFrame = false;
+        for (var fi = 0; fi < frames.length; fi++) {
+            if (list.items.indexOf(frames[fi]) >= 0) { ownsFrame = true; break; }
+        }
+        if (!openItems.length && !ownsFrame) { continue; }
+        groups.push({ list: list, openItems: openItems, ownsFrame: ownsFrame });
+    }
+    if (groups.length < 2) { return null; }
+
+    var needsMutex = lipMultiEyePlanNeedsMutex(groups, frames);
+    var mutexInfo = lipGetBlinkMutexInfo();
+    var plan = {
+        mode: "multi",
+        frames: frames,
+        groups: [],
+        states: [],
+        needsMutex: needsMutex,
+        mutexKind: mutexInfo.kind
+    };
+    // 每个组睁眼时显示的元素下标（list.items 里的下标）~
+    var openState = [];
+    var neededIdxs = [];
+    for (var g0 = 0; g0 < groups.length; g0++) {
+        var gl = groups[g0].list;
+        var oi = [];
+        for (var ooi = 0; ooi < groups[g0].openItems.length; ooi++) {
+            var idx0 = gl.items.indexOf(groups[g0].openItems[ooi]);
+            if (idx0 >= 0 && oi.indexOf(idx0) < 0) { oi.push(idx0); }
+        }
+        openState.push(oi);
+        neededIdxs.push(oi.slice());
+    }
+    // 把闭眼帧所在下标也补进“需要画”的清单~
+    for (var g1 = 0; g1 < groups.length; g1++) {
+        var fl = groups[g1].list;
+        for (var f1 = 0; f1 < frames.length; f1++) {
+            var fidx = fl.items.indexOf(frames[f1]);
+            if (fidx >= 0 && neededIdxs[g1].indexOf(fidx) < 0) { neededIdxs[g1].push(fidx); }
+        }
+    }
+    for (var f2 = 0; f2 < frames.length; f2++) {
+        var frame = frames[f2];
+        var ownerIndex = -1;
+        var frameIdxInOwner = -1;
+        for (var g2 = 0; g2 < groups.length; g2++) {
+            var idx2 = groups[g2].list.items.indexOf(frame);
+            if (idx2 >= 0) { ownerIndex = g2; frameIdxInOwner = idx2; break; }
+        }
+        var state = [];
+        for (var g3 = 0; g3 < groups.length; g3++) { state.push(openState[g3].slice()); }
+        if (needsMutex && mutexInfo.available) {
+            var sim = lipSimulateEyeMutexClick(frame, mutexInfo);
+            if (sim) {
+                for (var g4 = 0; g4 < groups.length; g4++) {
+                    var targetList = groups[g4].list;
+                    var simEntry = null;
+                    for (var si = 0; si < sim.length; si++) {
+                        if (sim[si].list === targetList) { simEntry = sim[si]; break; }
+                    }
+                    if (!simEntry) { continue; }
+                    var idxs = [];
+                    for (var sj = 0; sj < simEntry.selected.length; sj++) {
+                        var selIdx = targetList.items.indexOf(simEntry.selected[sj]);
+                        if (selIdx >= 0 && idxs.indexOf(selIdx) < 0) { idxs.push(selIdx); }
+                    }
+                    // 闭眼帧所在的组无论如何都要把这张闭眼帧画出来（规则万一清掉自己也兜住）~
+                    if (g4 === ownerIndex && frameIdxInOwner >= 0 && idxs.indexOf(frameIdxInOwner) < 0) {
+                        idxs.push(frameIdxInOwner);
+                    }
+                    state[g4] = idxs;
+                }
+            } else if (ownerIndex >= 0) {
+                // 规则没跑起来就退化成只换当前组~
+                state[ownerIndex] = [frameIdxInOwner];
+            }
+        } else if (ownerIndex >= 0) {
+            // 没有互斥（会被置灰，不会真的播到）时按“只点闭眼元素”的朴素勾选结果保留一份数据~
+            var allowM = !!groups[ownerIndex].list.isAbleToSelectMulti;
+            if (!allowM) { state[ownerIndex] = [frameIdxInOwner]; }
+            else if (state[ownerIndex].indexOf(frameIdxInOwner) < 0) { state[ownerIndex].push(frameIdxInOwner); }
+        }
+        plan.states.push(state);
+        for (var g5 = 0; g5 < groups.length; g5++) {
+            for (var s5 = 0; s5 < state[g5].length; s5++) {
+                if (neededIdxs[g5].indexOf(state[g5][s5]) < 0) { neededIdxs[g5].push(state[g5][s5]); }
+            }
+        }
+    }
+    // 把需要的元素复制成绘制用的素材快照（带 _idx 方便查表）~
+    for (var gp = 0; gp < groups.length; gp++) {
+        var gpList = groups[gp].list;
+        var idxList = neededIdxs[gp].slice().sort(function (a, b) { return a - b; });
+        var copies = [];
+        for (var ci = 0; ci < idxList.length; ci++) {
+            var srcIt = gpList.items[idxList[ci]];
+            if (!srcIt || !srcIt.img) { continue; }
+            copies.push({
+                img: srcIt.img, x: srcIt.x, y: srcIt.y, width: srcIt.width, height: srcIt.height,
+                opacity: srcIt.opacity, rotation: srcIt.rotation, flipX: srcIt.flipX,
+                _idx: idxList[ci]
+            });
+        }
+        plan.groups.push({
+            list: gpList,
+            listId: gpList.id,
+            openIdxs: openState[gp],
+            items: copies
+        });
+    }
+    return plan;
+}
+
+// 多眼睛分组的绘制指令：把这一组需要的睁眼 / 闭眼素材塞进一个槽位里，播放时按计划查表画~
+function lipMultiEyeOp(plan, groupIndex) {
+    if (!plan || !plan.groups || !plan.groups[groupIndex]) { return null; }
+    var g = plan.groups[groupIndex];
+    return {
+        type: "eyeMulti",
+        group: groupIndex,
+        _plan: plan,
+        items: g.items
+    };
+}
+
 // 眨眼用的绘制槽位：和嘴部槽位一样，把用到的素材塞进绘制指令里，
 // 这样区间快照（每个片段各自的立绘样式）也能带着自己那套眨眼素材
 function lipEyeSlotOp(swap) {
@@ -900,7 +1383,15 @@ function lipEyeSlotOp(swap) {
 function lipPreloadEyeOps(ops, jobs) {
     for (var i = 0; i < ops.length; i++) {
         var op = ops[i];
-        if (!op || op.type !== "eye") { continue; }
+        if (!op) { continue; }
+        if (op.type === "eyeMulti") {
+            var mItems = op.items || [];
+            for (var mi = 0; mi < mItems.length; mi++) {
+                if (mItems[mi] && mItems[mi].img) { jobs.push(lipLoadImage(mItems[mi].img)); }
+            }
+            continue;
+        }
+        if (op.type !== "eye") { continue; }
         var parts = [op.open, op.half, op.closed];
         if (Array.isArray(op.frames)) {
             for (var fi = 0; fi < op.frames.length; fi++) { parts.push(op.frames[fi]); }
@@ -945,7 +1436,12 @@ function lipBuildBlinkWindows() {
 
 // 当前时刻处于某次眨眼的第几段：返回 -1 表示睁眼，0~1 表示眨眼进度
 function lipBlinkPhaseAt(timeSec) {
-    if (!lipState.blinkEnabled || !lipState.eyeSwaps || !lipState.eyeSwaps.length) { return -1; }
+    if (!lipState.blinkEnabled) { return -1; }
+    if (lipState.blinkBlocked) { return -1; }
+    var livePlan = lipState.eyePlan;
+    if (livePlan && lipPlanBlockedReason(livePlan)) { return -1; }
+    var hasPlanFrames = !!(livePlan && livePlan.frames && livePlan.frames.length);
+    if (!hasPlanFrames && (!lipState.eyeSwaps || !lipState.eyeSwaps.length)) { return -1; }
     var ws = lipState.blinkWindows;
     if (!ws || !ws.length) {
         lipBuildBlinkWindows();
@@ -962,6 +1458,15 @@ function lipBlinkPhaseAt(timeSec) {
     return (u >= 0 && u < 1) ? u : -1;
 }
 
+// 多帧闭眼时，按眨眼进度 u（0~1）算当前该播第几帧：整段均分成 n 段，边界夹紧~
+function lipEyeFrameIndexForPhase(u, n) {
+    if (!(n > 0)) { return 0; }
+    var idx = Math.floor(lipClamp(u, 0, 1) * n);
+    if (idx < 0) { idx = 0; }
+    if (idx >= n) { idx = n - 1; }
+    return idx;
+}
+
 // 按眨眼进度取素材：
 // - 有显式指定的闭眼帧序列时，按顺序把整段眨眼均分成 N 段，每段显示一帧（单帧时整段都是它）；
 // - 老推断方案没有 frames，就沿用 睁 → 半闭 → 闭 → 半闭 → 睁 的三段节奏~
@@ -969,10 +1474,8 @@ function lipEyeItemForPhase(op, u) {
     if (u < 0) { return op.open; }
     var frames = op.frames;
     if (Array.isArray(frames) && frames.length) {
-        var n = frames.length;
-        var idx = Math.floor(lipClamp(u, 0, 1) * n);
-        if (idx < 0) { idx = 0; }
-        if (idx >= n) { idx = n - 1; }
+        // 多帧按顺序均分整段眨眼时长，第 0 帧最先出现，最后一帧是完全闭眼~
+        var idx = lipEyeFrameIndexForPhase(u, frames.length);
         return frames[idx];
     }
     if (u < 0.30) { return op.half || op.closed; }
@@ -1102,6 +1605,24 @@ function lipCharacterAnchor(drawOps) {
             }
             continue;
         }
+        if (op.type === "eyeMulti") {
+            // 多组眼睛槽位：按睁眼那张的坐标算（没有睁眼就取槽位里第一张闭眼帧）~
+            var mPlan = op._plan;
+            var mGroup = mPlan && mPlan.groups ? mPlan.groups[op.group] : null;
+            var mOpenIdxs = mGroup ? (mGroup.openIdxs || []) : [];
+            var mItems = op.items || [];
+            var mRef = null;
+            for (var mr = 0; mr < mItems.length; mr++) {
+                if (mOpenIdxs.indexOf(mItems[mr]._idx) >= 0) { mRef = mItems[mr]; break; }
+            }
+            if (!mRef && mItems.length) { mRef = mItems[0]; }
+            if (mRef) {
+                if (mRef.x < minX) { minX = mRef.x; }
+                if (mRef.x + mRef.width > maxX) { maxX = mRef.x + mRef.width; }
+                if (mRef.y + mRef.height > bottom) { bottom = mRef.y + mRef.height; }
+            }
+            continue;
+        }
         if (op.x < minX) { minX = op.x; }
         if (op.x + op.width > maxX) { maxX = op.x + op.width; }
         if (op.y + op.height > bottom) { bottom = op.y + op.height; }
@@ -1161,6 +1682,29 @@ function lipDrawScene(ctx, w, h, openness, bgColor, timeSec) {
             var eImg = lipImgCache[eyeIt.img];
             if (!eImg) { continue; }
             lipDrawOpImage(ctx, eyeIt, eImg, sx, sy);
+        }
+        else if (op.type === "eyeMulti") {
+            // 多眼睛分组：睁眼画原来的勾选，闭眼按互斥计划查表画（其它组的睁眼元素自动消失）~
+            var mp = op._plan;
+            if (!mp || !mp.frames || !mp.frames.length) { continue; }
+            var mpPhase = lipBlinkPhaseAt(timeSec || 0);
+            var mpState = null;
+            if (mpPhase >= 0 && !lipPlanBlockedReason(mp)) {
+                var mpIdx = lipEyeFrameIndexForPhase(mpPhase, mp.frames.length);
+                mpState = mp.states[mpIdx] || null;
+            }
+            var mpGroup = mp.groups[op.group] || { openIdxs: [] };
+            var showIdxs = mpState ? (mpState[op.group] || []) : (mpGroup.openIdxs || []);
+            if (!showIdxs.length) { continue; }
+            var mpItems = op.items || [];
+            for (var mpi = 0; mpi < mpItems.length; mpi++) {
+                var mpIt = mpItems[mpi];
+                if (!mpIt || !mpIt.img) { continue; }
+                if (showIdxs.indexOf(mpIt._idx) < 0) { continue; }
+                var mpImg = lipImgCache[mpIt.img];
+                if (!mpImg) { continue; }
+                lipDrawOpImage(ctx, mpIt, mpImg, sx, sy);
+            }
         }
         else {
             var img = lipImgCache[op.img];
@@ -1281,6 +1825,11 @@ function lipCaptureRegionOps() {
     var mouthSet = lipGetMouthLists();
     // 眨眼素材按“抓取这一刻的勾选”算，所以每个区间带着自己那几套睁眼/半闭/闭眼
     var eyeSwaps = lipFindEyeSwaps();
+    var eyePlan = lipBuildMultiEyePlan();
+    var planGroupByList = [];
+    if (eyePlan) {
+        for (var pg = 0; pg < eyePlan.groups.length; pg++) { planGroupByList.push(eyePlan.groups[pg].list); }
+    }
     var ops = [];
     for (var li = allRowLists.length - 1; li >= 0; li--) {
         var list = allRowLists[li];
@@ -1289,9 +1838,15 @@ function lipCaptureRegionOps() {
             if (list === lipState.mouthList) { ops.push({ type: "mouth" }); }
             continue;
         }
+        var planGroupIdx = planGroupByList.indexOf(list);
+        if (planGroupIdx >= 0) {
+            var planOp = lipMultiEyeOp(eyePlan, planGroupIdx);
+            if (planOp) { ops.push(planOp); }
+            continue;
+        }
         var eyeSwapForList = null;
         for (var es = 0; es < eyeSwaps.length; es++) {
-            if (eyeSwaps[es].list === list) { eyeSwapForList = eyeSwaps[es]; break; }
+            if (eyeSwaps[es].list === list && !eyeSwaps[es].multi) { eyeSwapForList = eyeSwaps[es]; break; }
         }
         if (eyeSwapForList) {
             var eyeOp = lipEyeSlotOp(eyeSwapForList);
@@ -1344,6 +1899,14 @@ function lipRegionsReady() {
                 }
                 for (var k = 0; k < parts.length; k++) {
                     if (parts[k] && parts[k].img && !lipImgCache[parts[k].img]) { return false; }
+                }
+                continue;
+            }
+            if (op.type === "eyeMulti") {
+                // 多组互斥槽位里所有可能画到的睁眼 / 闭眼帧都加载好再导出~
+                var mItems = op.items || [];
+                for (var mk = 0; mk < mItems.length; mk++) {
+                    if (mItems[mk] && mItems[mk].img && !lipImgCache[mItems[mk].img]) { return false; }
                 }
                 continue;
             }
@@ -1828,6 +2391,14 @@ function lipRegionPresetCode(region) {
         if (op.type === "img" && op.img) { imgs.push(op.img); }
         // 眨眼槽位：预设码里只回填「睁眼」那一张（闭合/半闭是运行时换的，不该被固化进预设）
         else if (op.type === "eye" && op.open && op.open.img) { imgs.push(op.open.img); }
+        else if (op.type === "eyeMulti" && op._plan && op._plan.groups && op._plan.groups[op.group]) {
+            var preGroup = op._plan.groups[op.group];
+            var preOpen = preGroup.openIdxs || [];
+            var preItems = op.items || [];
+            for (var pi = 0; pi < preItems.length; pi++) {
+                if (preOpen.indexOf(preItems[pi]._idx) >= 0 && preItems[pi].img) { imgs.push(preItems[pi].img); }
+            }
+        }
     }
     var picks = presetPicksFromImages(imgs, true); //快照里不含嘴部图片
     var mouthPicks = (region.mouthPicks && region.mouthPicks.length)
@@ -1932,6 +2503,14 @@ function lipApplyRegionToSelection(region) {
         if (op.type === "img" && op.img) { imgs.push(op.img); }
         // 眼睛也是素材图层：只回填「睁眼」那张，否则回片段时眼睛层会被取消勾选
         else if (op.type === "eye" && op.open && op.open.img) { imgs.push(op.open.img); }
+        else if (op.type === "eyeMulti" && op._plan && op._plan.groups && op._plan.groups[op.group]) {
+            var applyGroup = op._plan.groups[op.group];
+            var applyOpen = applyGroup.openIdxs || [];
+            var applyItems = op.items || [];
+            for (var ai = 0; ai < applyItems.length; ai++) {
+                if (applyOpen.indexOf(applyItems[ai]._idx) >= 0 && applyItems[ai].img) { imgs.push(applyItems[ai].img); }
+            }
+        }
     }
     // 区间还没抓取过样式（默认空区间）时不改素材勾选，直接沿用当前选择
     if (!imgs.length) { return; }
@@ -3586,36 +4165,68 @@ document.getElementById("input_lipBobFreq").oninput = function () {
     lipDrawPreviewNow(true);
 };
 
-// 当前立绘有没有闭眼素材：没有就把开关压灰并说明原因（不偷偷改用户的开关状态）
+// 当前立绘有没有闭眼素材 / 互斥能不能用：不能用就把开关和速度条一起压灰（不偷偷改用户的开关状态），
+// 具体原因记到 lipState.blinkBlockedReason，点「动画」右侧的 ? 弹窗能看到说明~
 function lipSyncBlinkUI() {
     var input = document.getElementById("input_lipBlink");
     var slider = document.getElementById("input_lipBlinkSpeed");
-    var hint = document.getElementById("text_lipBlinkHint");
     if (!input) { return; }
     var swaps = lipState.eyeSwaps || [];
     if (!swaps.length && lipState.eyeSwap) { swaps = [lipState.eyeSwap]; }
-    var ok = swaps.length > 0;
+    var plan = lipState.eyePlan;
+    var hasPlanFrames = !!(plan && plan.frames && plan.frames.length);
+    var ok = hasPlanFrames || swaps.length > 0;
+    var reason = "";
+    if (hasPlanFrames) {
+        var blocked = lipPlanBlockedReason(plan);
+        if (blocked) { ok = false; reason = blocked; }
+    } else if (!swaps.length) {
+        ok = false;
+        reason = "noClosed";
+    }
+    lipState.blinkBlocked = !ok;
+    lipState.blinkBlockedReason = ok ? "" : reason;
     input.disabled = !ok;
     if (slider) { slider.disabled = !ok; }
+    // 肉眼可见的置灰态：开关盒子、整个开关行、速度文本都挂上同一个 isDisabled 类~
+    var box = document.getElementById("switchBox_lipBlink");
+    if (box) { box.classList.toggle("isDisabled", !ok); }
+    var row = input.parentNode;
+    while (row && row !== document.body && !(row.classList && row.classList.contains("switchRow"))) { row = row.parentNode; }
+    if (row && row.classList) { row.classList.toggle("isDisabled", !ok); }
+    var speedText = document.getElementById("text_lipBlinkSpeed");
+    if (speedText && speedText.classList) { speedText.classList.toggle("isDisabled", !ok); }
     lipSyncSwitchStyle("lipBlink", ok && input.checked);
-    if (hint) {
-        if (!ok) {
-            hint.textContent = "当前立绘的眼睛里没有闭眼素材，自动眨眼暂时用不了";
+}
+
+// 供「动画」右侧 ? 弹窗拼当前状态说明用：为什么压灰 / 按像素挑了哪张闭眼帧~
+function lipBlinkHelpStatus() {
+    var swaps = lipState.eyeSwaps || [];
+    if (!swaps.length && lipState.eyeSwap) { swaps = [lipState.eyeSwap]; }
+    var plan = lipState.eyePlan;
+    var hasPlanFrames = !!(plan && plan.frames && plan.frames.length);
+    var lines = [];
+    if (hasPlanFrames) {
+        var blocked = lipPlanBlockedReason(plan);
+        if (blocked === "mutexOff") {
+            lines.push("现在自动眨眼是压灰的：这个立绘用了多个眼睛分组，闭眼时需要靠立绘互斥让其它眼睛分组里显示着的睁眼元素暂时消失；你在对口型里关掉了「立绘互斥」（立绘设置里的「自动适配人物图层」）或者把互斥规则清空了，重新打开 / 补上规则后就能恢复~");
+        } else if (blocked === "noMutex") {
+            lines.push("现在自动眨眼是压灰的：这个立绘用了多个眼睛分组，闭眼时需要立绘互斥来隐藏其它眼睛分组的睁眼元素，但当前立绘没有可用的互斥规则；可以到立绘设置的「互斥逻辑」里写一条规则，或者只保留一个眼睛分组~");
         }
-        else {
-            // 素材名认不出闭眼，是按像素特征挑的：告诉用户用的是哪张，免得以为是乱挑
-            var pixelNames = [];
-            for (var i = 0; i < swaps.length; i++) {
-                if (swaps[i] && swaps[i].byPixel && swaps[i].closed) { pixelNames.push(swaps[i].closed.name); }
-            }
-            if (pixelNames.length) {
-                hint.textContent = "素材名里没有闭眼关键词，按画面特征挑了「" + pixelNames.join("」「") + "」当闭合帧";
-            }
-            else {
-                hint.textContent = "";
-            }
+    } else if (!swaps.length) {
+        lines.push("当前立绘的眼睛里没有闭眼素材，自动眨眼暂时用不了");
+    }
+    if (swaps.length) {
+        // 素材名认不出闭眼，是按像素特征挑的：告诉用户用的是哪张，免得以为是乱挑
+        var pixelNames = [];
+        for (var i = 0; i < swaps.length; i++) {
+            if (swaps[i] && swaps[i].byPixel && swaps[i].closed) { pixelNames.push(swaps[i].closed.name); }
+        }
+        if (pixelNames.length) {
+            lines.push("素材名里没有闭眼关键词，按画面特征挑了「" + pixelNames.join("」「") + "」当闭合帧");
         }
     }
+    return lines.join("\n");
 }
 
 // 动画：是否自动眨眼
@@ -3797,7 +4408,12 @@ var lipHelpTexts = {
     },
     bob: {
         title: "动画",
-        content: "开启「说话时上下浮动」后，立绘会随声音轻微上下浮动。\n幅度控制浮动大小，频率控制浮动快慢。\n\n「自动眨眼（BETA）」会在说话过程中随机眨眼：从当前立绘的眼睛里找半闭眼 / 闭眼那张，按 睁→半闭→闭→半闭→睁 过渡，约 18% 的几率连眨两下。\n速度同时控制眨眼间隔和合眼时长（0.5× 又慢又稀少，2.0× 又勤又快）；导出 GIF / MP4 / 手动录屏里同样会眨，且每次导出的眨眼时刻一致。\n如果当前立绘的眼睛里没有闭眼素材，这个开关会压灰。"
+        content: function () {
+            var base = "开启「说话时上下浮动」后，立绘会随声音轻微上下浮动。\n幅度控制浮动大小，频率控制浮动快慢。\n\n「自动眨眼（BETA）」会在说话过程中随机眨眼：从当前立绘的眼睛里找半闭眼 / 闭眼那张，按 睁→半闭→闭→半闭→睁 过渡，约 18% 的几率连眨两下。\n速度同时控制眨眼间隔和合眼时长（0.5× 又慢又稀少，2.0× 又勤又快）；导出 GIF / MP4 / 手动录屏里同样会眨，且每次导出的眨眼时刻一致。\n如果当前立绘的眼睛里没有闭眼素材，这个开关会压灰。\n"
+                + "如果立绘把眼眶、眼珠拆成了两个眼睛分组，闭眼元素可以跨组挑；播放闭眼帧时会按立绘互斥让其它眼睛分组的睁眼元素暂时消失，睁眼再还原，所以「立绘互斥」（自动适配人物图层）关掉时自动眨眼会压灰。";
+            var status = lipBlinkHelpStatus();
+            return status ? (base + "\n\n" + status) : base;
+        }
     },
     transition: {
         title: "片段衔接",

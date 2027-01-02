@@ -390,7 +390,29 @@
                 groups.push(outGroup);
             }
         }
-        return { version: 1, groups: groups };
+        // 闭眼元素跨所有眼睛分组共用一条播放顺序：新配置根部有 closedEyes 就按它还原（映射成 layerIndex，过滤不存在的），
+        // 老配置没有根部字段就把各分组自己的闭眼列表按分组顺序拼起来~
+        var allItems = [];
+        for (var ag = 0; ag < groups.length; ag++) {
+            var gItems = groups[ag].items || [];
+            for (var ai = 0; ai < gItems.length; ai++) { allItems.push(gItems[ai]); }
+        }
+        var layerKeyOf = function (it) { return it ? it.layerIndex : null; };
+        var rootClosedKeys = [];
+        if (raw && Array.isArray(raw.closedEyes)) {
+            var orderedRoot = rowList_readClosedEyes(allItems, raw.closedEyes, layerKeyOf);
+            rootClosedKeys = rowList_closedEyeKeys(orderedRoot, layerKeyOf);
+        } else {
+            var seenClosed = {};
+            for (var gc = 0; gc < groups.length; gc++) {
+                var gClosed = groups[gc].closedEyes || [];
+                for (var gci = 0; gci < gClosed.length; gci++) {
+                    var ck = String(gClosed[gci]);
+                    if (!seenClosed[ck]) { seenClosed[ck] = true; rootClosedKeys.push(gClosed[gci]); }
+                }
+            }
+        }
+        return { version: 1, groups: groups, closedEyes: rootClosedKeys };
     }
 
     // 读取某个自定义立绘记录对应的配置；显式传了 keepEmpty 就按调用方要求决定要不要保留空分组
@@ -415,6 +437,18 @@
             + " 个元素，按 PSD 的图层文件夹自动分组，可在「立绘管理 - 设置」里调整的说~";
         document.body.dataset.actor = nowActor;
 
+        // 跨组闭眼顺序：新配置读根部 closedEyes，老配置把各组自己的 closedEyes 按分组顺序拼起来~
+        var rootClosedKeys = Array.isArray(cfg.closedEyes) ? cfg.closedEyes.slice() : [];
+        if (!Array.isArray(cfg.closedEyes)) {
+            var seenRootClosed = {};
+            for (var cg = 0; cg < cfg.groups.length; cg++) {
+                var cKeys = cfg.groups[cg].closedEyes || [];
+                for (var cki = 0; cki < cKeys.length; cki++) {
+                    var ckStr = String(cKeys[cki]);
+                    if (!seenRootClosed[ckStr]) { seenRootClosed[ckStr] = true; rootClosedKeys.push(cKeys[cki]); }
+                }
+            }
+        }
         var built = 0;
         for (var gi = 0; gi < cfg.groups.length; gi++) {
             var group = cfg.groups[gi];
@@ -460,13 +494,10 @@
                 flips.push(itemFlipX);
                 layerIndexes.push(Number(entry.layerIndex));
             }
-            // 闭眼元素顺序：新配置读 group.closedEyes，旧配置退回元素上的 closedEye 标记（按配置顺序）~
-            var orderedClosed = rowList_readClosedEyes(items, group.closedEyes, function (it) {
-                return it ? it.layerIndex : null;
-            });
-            var closedOrderKeys = rowList_closedEyeKeys(orderedClosed, function (it) {
-                return it ? it.layerIndex : null;
-            });
+            // 老配置没有 eye 标记字段时按分组名兜底判断是不是眼睛分组（和历史行为保持一致）~
+            var eyeGroupAllowed = (typeof group.eye === "boolean")
+                ? !!group.eye
+                : (typeof rowList_isEyeId === "function" && rowList_isEyeId(group.name || ""));
             // 新建的空分组也照样建出来，保证调整页里的分组和编辑器里一致；多选参数和配置页里的勾选一致~
             rowList_init(group.name || "未命名分组", group.multiSelect !== false, bin);
             var list = allRowLists[allRowLists.length - 1];
@@ -486,11 +517,11 @@
                     // closedEyeMarked 保持布尔，closedEyeOrder 记播放顺序（注意 list.items 顺序是反过来的）~
                     var closedPos = -1;
                     if (layerIndexes[k] !== undefined) {
-                        for (var ci = 0; ci < closedOrderKeys.length; ci++) {
-                            if (String(closedOrderKeys[ci]) === String(layerIndexes[k])) { closedPos = ci; break; }
+                        for (var ci = 0; ci < rootClosedKeys.length; ci++) {
+                            if (String(rootClosedKeys[ci]) === String(layerIndexes[k])) { closedPos = ci; break; }
                         }
                     }
-                    if (group.eye && closedPos >= 0) {
+                    if (eyeGroupAllowed && closedPos >= 0) {
                         list.items[k].closedEyeMarked = true;
                         list.items[k].closedEyeOrder = closedPos;
                     } else {

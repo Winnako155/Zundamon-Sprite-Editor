@@ -578,6 +578,16 @@
         "立绘结构读取失败：": "Could not read the sprite structure: ",
         "立绘调整": "Sprite adjustment",
         "立绘调整说明": "Sprite adjustment help",
+        "点击修改立绘名称": "Click to rename this sprite",
+        "立绘名称": "Sprite name",
+        "分组名和元素名都可以直接输入修改；顶部淡绿色的立绘名也可以点一下直接改，改名只改显示用的名字，不会改动内置立绘的原始数据，点「应用」后列表和立绘管理面板都会跟着改名~ 需要新分组时点「新建分组」，想加自己的图片就点旁边的「插入素材」，分组右侧的垃圾桶图标可以删除分组（至少保留一个分组，删除前会先让你确认，分组里还有元素时会再让你选择要移到哪个分组）。": "Either the group name or item names can be edited directly; the pale green sprite name at the top is also click-to-edit. Renaming only changes the display name and never touches the built-in sprite's original data; after tapping Apply the sprite picker and sprite manager show the new name too~ Tap New group to add a group, Insert material next to it to add your own image, and the trash icon on a group deletes it (you must keep at least one group; it asks for confirmation first, and if the group still has items it asks which group to move them to).",
+        "「眼睛」开关用来指定自动眨眼模式使用的眼睛分组，可以同时标记多组（左右眼分开的立绘各标一组），取消勾选就会取消标记并清掉这组的闭眼元素；点亮后分组里会出现「闭眼元素」按钮，点它可以从所有已标记的眼睛分组里跨组挑一张或多张当闭眼帧，多选时按已选顺序逐帧切换，还能调整先后和删除；眨眼时其他眼睛分组里显示着的睁眼元素会按本机互斥规则暂时消失，睁眼后再换回原来的元素，所以要在对口型里开着互斥（自动适配人物图层）；选「自动推断」就交回按素材名 / 画面特征兜底；没标记过的老立绘会按「眼睛 / Eye」开头的分组自动推断并点亮~": "The Eye switch marks the eye groups used by auto blink; several groups can be marked (e.g. separate left/right eyes). Unticking removes the mark and clears that group's closed-eye items. Once marked, a Closed-eye element button appears in the group; tap it to pick one or more closed-eye frames from all marked eye groups (cross-group picking is allowed). Multiple frames play in the chosen order, and you can reorder or remove them; while a closed frame plays, open-eye items shown in other eye groups briefly disappear via the sprite mutex rules, then come back when the eyes open—so mutex (Auto-fit character layers) must stay on in lip-sync mode. Choose Auto-detect to fall back to asset names / pixel features; old sprites without marks automatically infer and tick groups whose names start with 眼睛 / Eye~",
+        "从当前所有已标记的眼睛分组里挑闭眼元素（可以跨组挑）：": "Pick closed-eye items from all currently marked eye groups (cross-group picking is allowed):",
+        "可以多选，眨眼时会按下面的顺序逐帧切换；播放闭眼帧时，其他眼睛分组里显示着的睁眼元素会按立绘互斥规则暂时消失，睁眼后再换回原来的元素~": "You can pick several; during a blink they play frame by frame in the order below. While a closed frame plays, open-eye items shown in other eye groups temporarily disappear via the sprite mutex rules and return when the eyes reopen~",
+        "点元素加入或移出，右侧按钮调整先后和删除的说~": "Tap an item to add or remove it; use the buttons on the right to reorder or delete~",
+        "如果立绘把眼眶、眼珠拆成了两个眼睛分组，闭眼元素可以跨组挑；播放闭眼帧时会按立绘互斥让其它眼睛分组的睁眼元素暂时消失，睁眼再还原，所以「立绘互斥」（自动适配人物图层）关掉时自动眨眼会压灰。": "If a sprite splits eye socket and pupil into two eye groups, closed-eye items can be picked across groups; while a closed frame plays, the sprite mutex temporarily hides open-eye items in other eye groups and restores them when the eyes reopen, so auto blink is greyed out when the sprite mutex (Auto-fit character layers) is turned off.",
+        "现在自动眨眼是压灰的：这个立绘用了多个眼睛分组，闭眼时需要靠立绘互斥让其它眼睛分组里显示着的睁眼元素暂时消失；你在对口型里关掉了「立绘互斥」（立绘设置里的「自动适配人物图层」）或者把互斥规则清空了，重新打开 / 补上规则后就能恢复~": "Auto blink is greyed out right now: this sprite uses several eye groups, so closing the eyes relies on the sprite mutex to temporarily hide the open-eye items shown in other eye groups. You turned off the sprite mutex (Auto-fit character layers in sprite settings in lip-sync mode) or cleared the mutex rule; turn it back on / add the rule to recover~",
+        "现在自动眨眼是压灰的：这个立绘用了多个眼睛分组，闭眼时需要立绘互斥来隐藏其它眼睛分组的睁眼元素，但当前立绘没有可用的互斥规则；可以到立绘设置的「互斥逻辑」里写一条规则，或者只保留一个眼睛分组~": "Auto blink is greyed out right now: this sprite uses several eye groups, so closing the eyes needs the sprite mutex to hide open-eye items in other eye groups, but this sprite has no usable mutex rule. Add a rule in Sprite settings -> Mutex logic, or keep only one eye group~",
         "素材": "Material",
         "结构脚本加载失败": "Could not load the structure script",
         "结构脚本加载超时": "Timed out loading the structure script",
@@ -1465,6 +1475,16 @@
         "立绘结构读取失败：": "立ち絵の構造の読み込みに失敗：",
         "立绘调整": "立ち絵の調整",
         "立绘调整说明": "立ち絵調整の説明",
+        "点击修改立绘名称": "クリックして立ち絵の名前を変更",
+        "立绘名称": "立ち絵の名前",
+        "分组名和元素名都可以直接输入修改；顶部淡绿色的立绘名也可以点一下直接改，改名只改显示用的名字，不会改动内置立绘的原始数据，点「应用」后列表和立绘管理面板都会跟着改名~ 需要新分组时点「新建分组」，想加自己的图片就点旁边的「插入素材」，分组右侧的垃圾桶图标可以删除分组（至少保留一个分组，删除前会先让你确认，分组里还有元素时会再让你选择要移到哪个分组）。": "グループ名と要素名は直接入力して変更できます。上部の薄緑の立ち絵名もクリックで変更できます。名前変更は表示名だけを変え、内蔵立ち絵の元データには触れません。「適用」を押すと立ち絵選択リストと立ち絵管理パネルにも新しい名前が反映されます～「新しいグループ」でグループを追加し、隣の「素材を挿入」で自分の画像を追加できます。グループ右側のゴミ箱アイコンでグループを削除できます（最低 1 つのグループが必要で、削除前に確認し、要素が残っている場合は移動先グループを選びます）。",
+        "「眼睛」开关用来指定自动眨眼模式使用的眼睛分组，可以同时标记多组（左右眼分开的立绘各标一组），取消勾选就会取消标记并清掉这组的闭眼元素；点亮后分组里会出现「闭眼元素」按钮，点它可以从所有已标记的眼睛分组里跨组挑一张或多张当闭眼帧，多选时按已选顺序逐帧切换，还能调整先后和删除；眨眼时其他眼睛分组里显示着的睁眼元素会按本机互斥规则暂时消失，睁眼后再换回原来的元素，所以要在对口型里开着互斥（自动适配人物图层）；选「自动推断」就交回按素材名 / 画面特征兜底；没标记过的老立绘会按「眼睛 / Eye」开头的分组自动推断并点亮~": "「目」スイッチは自動まばたきで使う目グループを指定します。複数グループを同時に指定でき（左右の目を分けた立ち絵など）、チェックを外すと指定を解除し、そのグループの閉じ目要素も消えます。指定するとグループ内に「閉じ目要素」ボタンが現れ、押すと指定済みの全目グループから閉じ目フレームを 1 枚以上選べます（グループをまたいで選択可能）。複数選ぶと選んだ順に順番に切り替わり、並べ替えや削除もできます。閉じ目フレームの再生中は、他の目グループに表示中の開き目要素が立ち絵の排他ルールで一時的に消え、開くと元の要素に戻ります。そのためリップシンクでは排他（キャラクターレイヤーの自動調整）を入れておく必要があります。「自動推定」を選ぶと素材名／画像特徴による推定に戻り、未指定の古い立ち絵は「眼睛 / Eye」で始まるグループを自動推定して指定します～",
+        "从当前所有已标记的眼睛分组里挑闭眼元素（可以跨组挑）：": "現在指定済みの全目グループから閉じ目要素を選びます（グループをまたいで選択可能）：",
+        "可以多选，眨眼时会按下面的顺序逐帧切换；播放闭眼帧时，其他眼睛分组里显示着的睁眼元素会按立绘互斥规则暂时消失，睁眼后再换回原来的元素~": "複数選択でき、まばたき中は下の順番で 1 フレームずつ切り替わります。閉じ目フレームの再生中は、他の目グループに表示中の開き目要素が立ち絵の排他ルールで一時的に消え、開くと元の要素に戻ります～",
+        "点元素加入或移出，右侧按钮调整先后和删除的说~": "要素をクリックすると追加／解除、右側のボタンで順番の変更や削除ができます～",
+        "如果立绘把眼眶、眼珠拆成了两个眼睛分组，闭眼元素可以跨组挑；播放闭眼帧时会按立绘互斥让其它眼睛分组的睁眼元素暂时消失，睁眼再还原，所以「立绘互斥」（自动适配人物图层）关掉时自动眨眼会压灰。": "立ち絵が目の枠と瞳を 2 つの目グループに分けている場合、閉じ目要素はグループをまたいで選べます。閉じ目フレームの再生中は立ち絵の排他ルールで他の目グループの開き目要素を一時的に隠し、開くと元に戻します。そのため「立ち絵の排他」（キャラクターレイヤーの自動調整）をオフにすると自動まばたきはグレーになります。",
+        "现在自动眨眼是压灰的：这个立绘用了多个眼睛分组，闭眼时需要靠立绘互斥让其它眼睛分组里显示着的睁眼元素暂时消失；你在对口型里关掉了「立绘互斥」（立绘设置里的「自动适配人物图层」）或者把互斥规则清空了，重新打开 / 补上规则后就能恢复~": "いま自動まばたきはグレーになっています：この立ち絵は複数の目グループを使っており、閉じるときに立ち絵の排他ルールで他の目グループに表示中の開き目要素を一時的に隠す必要があります。リップシンクで「立ち絵の排他」（立ち絵設定の「キャラクターレイヤーの自動調整」）をオフにしたか、排他ルールを空にしたためです。再びオンにする／ルールを追加すると元に戻ります～",
+        "现在自动眨眼是压灰的：这个立绘用了多个眼睛分组，闭眼时需要立绘互斥来隐藏其它眼睛分组的睁眼元素，但当前立绘没有可用的互斥规则；可以到立绘设置的「互斥逻辑」里写一条规则，或者只保留一个眼睛分组~": "いま自動まばたきはグレーになっています：この立ち絵は複数の目グループを使っており、閉じるときに立ち絵の排他ルールで他の目グループの開き目要素を隠す必要がありますが、この立ち絵には使える排他ルールがありません。立ち絵設定の「排他ロジック」でルールを書くか、目グループを 1 つだけにしてください～",
         "素材": "素材",
         "结构脚本加载失败": "構造スクリプトの読み込みに失敗",
         "结构脚本加载超时": "構造スクリプトの読み込みがタイムアウト",
@@ -1999,7 +2019,7 @@
         ".rowList", ".rowList_Item", "p[id^='text_']",
         ".localSpriteRow_name", ".decideView_item",
         ".zseMutexIdName", ".zseMutexIdItemName", ".zseMutexIdChipText", ".zseMutexIdItems", ".zseMutexGutter",
-        "#zseAdjustSelectedName", ".zseAdjustNameInput", ".zseAdjustGroupName", ".zseAdjustItemName",
+        "#zseAdjustSelectedName", "#zseAdjustSpriteName", "#zseAdjustSpriteNameInput", "#actorIntro_name", ".zseAdjustNameInput", ".zseAdjustGroupName", ".zseAdjustItemName",
         ".zseMutexPickItem", ".zseMutexPropSelect"
     ].join(",");
 
@@ -2010,7 +2030,7 @@
         ".rowList", ".rowList_Item", "p[id^='text_']",
         ".localSpriteRow_name", ".decideView_item",
         ".zseMutexIdName", ".zseMutexIdItemName", ".zseMutexIdChipText", ".zseMutexIdItems", ".zseMutexGutter",
-        "#zseAdjustSelectedName", ".zseAdjustNameInput", ".zseAdjustGroupName", ".zseAdjustItemName",
+        "#zseAdjustSelectedName", "#zseAdjustSpriteName", "#zseAdjustSpriteNameInput", "#actorIntro_name", ".zseAdjustNameInput", ".zseAdjustGroupName", ".zseAdjustItemName",
         ".zseMutexPickItem", ".zseMutexPropSelect"
     ].join(",");
 
@@ -2040,8 +2060,8 @@
             if (n.isContentEditable) { return true; }
             if (n.getAttribute && (n.getAttribute("data-i18n-skip") != null || n.getAttribute("data-no-i18n") != null)) { return true; }
             var cls = typeof n.className === "string" ? " " + n.className + " " : "";
-            if (/ rowList | rowList_Item | localSpriteRow_name | decideView_item | zseMutexIdName | zseMutexIdItemName | zseMutexIdChipText | zseMutexIdItems | zseMutexGutter | zseAdjustNameInput | zseAdjustGroupName | zseAdjustItemName | zseMutexPickItem | zseMutexPropSelect /.test(cls)) { return true; }
-            if (n.id === "zseAdjustSelectedName" || (n.id && n.id.indexOf("text_") === 0)) { return true; }
+            if (/ rowList | rowList_Item | localSpriteRow_name | decideView_item | zseMutexIdName | zseMutexIdItemName | zseMutexIdChipText | zseMutexIdItems | zseMutexGutter | zseAdjustNameInput | zseAdjustGroupName | zseAdjustItemName | zseAdjustSpriteName | zseAdjustSpriteNameInput | zseMutexPickItem | zseMutexPropSelect /.test(cls)) { return true; }
+            if (n.id === "zseAdjustSelectedName" || n.id === "zseAdjustSpriteName" || n.id === "zseAdjustSpriteNameInput" || n.id === "actorIntro_name" || (n.id && n.id.indexOf("text_") === 0)) { return true; }
         }
         return false;
     }

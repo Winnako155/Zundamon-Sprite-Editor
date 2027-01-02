@@ -41,10 +41,12 @@ function loadLipEyeFunctions() {
     "lipPickEyeByPattern",
     "lipPickMarkedClosedEyes",
     "lipPickMarkedClosedEye",
+    "lipCollectMarkedClosedFrames",
     "lipFindEyeSwapInList",
     "lipPickEyeByPixel",
     "lipEyePixelBusy",
     "lipFindEyeSwaps",
+    "lipEyeFrameIndexForPhase",
     "lipEyeSlotOp",
     "lipPreloadEyeOps",
     "lipEyeItemForPhase",
@@ -245,4 +247,151 @@ test("眨眼槽位：显式多帧的图片都会进入预加载列表，且指�
   const sameList = { id: "眼睛", items: sameItems, eyeMarked: true };
   sb.allRowLists = [sameList];
   assert.equal(sb.lipFindEyeSwaps().length, 0);
+});
+
+function loadLipPlanSandbox() {
+  const lipSource = readAndroid("lipSync.js");
+  const rowSource = readAndroid("rowList.js");
+  const engineSource = readAndroid("res", "js", "zse-mutex-engine.js");
+  const sandbox = createSandbox();
+  sandbox.window = sandbox;
+  runScriptInSandbox(engineSource, sandbox, "zse-mutex-engine.js");
+  let code = "";
+  for (const name of ["rowList_isMouthId", "rowList_isEyeId"]) {
+    code += extractFunction(rowSource, name) + "\n";
+  }
+  for (const name of [
+    "lipClamp",
+    "lipIsEyeList",
+    "lipMatchAny",
+    "lipItemText",
+    "lipGetEyeLists",
+    "lipGetMouthLists",
+    "lipPickMarkedClosedEyes",
+    "lipPickMarkedClosedEye",
+    "lipCollectMarkedClosedFrames",
+    "lipFindEyeSwaps",
+    "lipGetBlinkMutexInfo",
+    "lipCreateVirtualMutexHost",
+    "lipSimulateEyeMutexClick",
+    "lipMultiEyePlanNeedsMutex",
+    "lipPlanBlockedReason",
+    "lipBuildMultiEyePlan",
+    "lipEyeFrameIndexForPhase",
+  ]) {
+    code += extractFunction(lipSource, name) + "\n";
+  }
+  for (const name of ["lipEyeShutPats", "lipEyeSquintPats", "lipEyeBadPats"]) {
+    code += extractVar(lipSource, name) + "\n";
+  }
+  code += [
+    "var actorHooksEnabled = true;",
+    "var actorHooks = {};",
+    "var nowActor = '';",
+    "var nowActorKey = '';",
+    "var allRowLists = [];",
+    "var zsePreviewMode = false;",
+  ].join("\n");
+  runScriptInSandbox(code, sandbox, "lipSync.js");
+  return sandbox;
+}
+
+function mkEyeList(id, items) {
+  return {
+    id,
+    eyeMarked: true,
+    isAbleToSelectMulti: false,
+    multiSelectDefault: false,
+    addLocation: "#setView",
+    style: { display: "" },
+    theTitle: { innerText: id, style: { display: "" } },
+    items,
+  };
+}
+
+test("跨组闭眼：闭眼元素可以来自其它眼睛分组，全局 closedEyeOrder 仍然决定播放顺序", () => {
+  const sb = loadLipEyeFunctions();
+  const orbitOpen = mkItem("orbitOpen", "眼眶睁眼", { isSelected: true });
+  const orbitClosed = mkItem("orbitClosed", "眼眶半闭", { closedEyeMarked: true, closedEyeOrder: 1 });
+  const pupilOpen = mkItem("pupilOpen", "黑眼珠", { isSelected: true });
+  const eyeClosed = mkItem("eyeClosed", "闭眼线", { closedEyeMarked: true, closedEyeOrder: 0 });
+  const eyeHalf = mkItem("eyeHalf", "半闭线", { closedEyeMarked: true, closedEyeOrder: 2 });
+  const orbit = { id: "眼眶", eyeMarked: true, items: [orbitOpen, orbitClosed] };
+  const pupil = { id: "瞳孔", eyeMarked: true, items: [pupilOpen] };
+  const eyes = { id: "眼睛", eyeMarked: true, items: [eyeHalf, eyeClosed] };
+  sb.allRowLists = [eyes, orbit, pupil];
+
+  assert.deepEqual(
+    [...sb.lipCollectMarkedClosedFrames([eyes, orbit, pupil])].map((it) => it.name),
+    ["闭眼线", "眼眶半闭", "半闭线"],
+  );
+  const swaps = sb.lipFindEyeSwaps();
+  assert.ok(swaps.length >= 2);
+  assert.ok(swaps.every((s) => s.multi === true && s.byMark === true));
+  assert.deepEqual([...swaps[0].allFrames].map((it) => it.name), ["闭眼线", "眼眶半闭", "半闭线"]);
+});
+
+test("跨组闭眼：模拟点击闭眼帧时按现有互斥规则清掉其它眼睛分组，且不动真实勾选", () => {
+  const sb = loadLipPlanSandbox();
+  const eyeClosed = mkItem("eyeClosed", "闭眼线", { closedEyeMarked: true, closedEyeOrder: 0 });
+  const eyeOpen = mkItem("eyeOpen", "眼睛睁眼", { isSelected: false });
+  const orbitOpen = mkItem("orbitOpen", "眼眶睁眼", { isSelected: true });
+  const pupilOpen = mkItem("pupilOpen", "黑眼珠", { isSelected: true });
+  const eyes = mkEyeList("眼睛", [eyeClosed, eyeOpen]);
+  const orbit = mkEyeList("眼眶", [orbitOpen]);
+  const pupil = mkEyeList("瞳孔", [pupilOpen]);
+  sb.allRowLists = [eyes, orbit, pupil];
+  sb.nowActor = "测试人物";
+  sb.nowActorKey = "testActor";
+  // 模拟项目里常见的眼眶 / 瞳孔 / 眼睛互斥规则：点「眼睛」分组的闭眼时清掉瞳孔和眼眶~
+  sb.actorHooks["测试人物"] = function (clickItem) {
+    if (getListSelectStateByID("眼睛") && clickItem.addTarget.theTitle.innerText == "眼睛") {
+      clearTheRowListState("瞳孔");
+      clearTheRowListState("眼眶");
+    }
+  };
+
+  const plan = sb.lipBuildMultiEyePlan();
+  assert.ok(plan);
+  assert.equal(plan.needsMutex, true);
+  assert.equal(plan.mutexKind, "builtin");
+  assert.deepEqual([...plan.frames].map((it) => it.name), ["闭眼线"]);
+  assert.equal(plan.groups.length, 3);
+  const giEyes = plan.groups.findIndex((g) => g.list === eyes);
+  const giOrbit = plan.groups.findIndex((g) => g.list === orbit);
+  const giPupil = plan.groups.findIndex((g) => g.list === pupil);
+  assert.ok(giEyes >= 0 && giOrbit >= 0 && giPupil >= 0);
+
+  const state = plan.states[0];
+  const eyeClosedCopy = plan.groups[giEyes].items.find((it) => it._idx === 0);
+  assert.ok(eyeClosedCopy, "闭眼帧要进绘制槽位");
+  assert.ok(state[giEyes].includes(0), "闭眼帧自己应该显示");
+  assert.deepEqual([...state[giOrbit]], [], "眼眶的睁眼元素应该被互斥清掉");
+  assert.deepEqual([...state[giPupil]], [], "瞳孔的睁眼元素应该被互斥清掉");
+  // 睁眼状态仍然是原来那两个元素，且真实列表没被模拟过程改脏~
+  assert.deepEqual([...plan.groups[giOrbit].openIdxs], [0]);
+  assert.deepEqual([...plan.groups[giPupil].openIdxs], [0]);
+  assert.equal(orbitOpen.isSelected, true);
+  assert.equal(pupilOpen.isSelected, true);
+  assert.equal(eyeClosed.isSelected, false);
+
+  // 立绘互斥关掉 / 规则清空 / 没有规则时的置灰原因~
+  sb.actorHooksEnabled = false;
+  assert.equal(sb.lipPlanBlockedReason(plan), "mutexOff");
+  sb.actorHooksEnabled = true;
+  assert.equal(sb.lipPlanBlockedReason(plan), "");
+  assert.equal(sb.lipPlanBlockedReason({ mode: "multi", needsMutex: true, mutexKind: "empty" }), "mutexOff");
+  assert.equal(sb.lipPlanBlockedReason({ mode: "multi", needsMutex: true, mutexKind: "none" }), "noMutex");
+  assert.equal(sb.lipPlanBlockedReason({ mode: "multi", needsMutex: false, mutexKind: "none" }), "");
+});
+
+test("跨组闭眼：多帧均分眨眼进度，窗口边界逐帧不跳帧", () => {
+  const sb = loadLipEyeFunctions();
+  assert.equal(sb.lipEyeFrameIndexForPhase(0, 3), 0);
+  assert.equal(sb.lipEyeFrameIndexForPhase(0.33, 3), 0);
+  assert.equal(sb.lipEyeFrameIndexForPhase(0.34, 3), 1);
+  assert.equal(sb.lipEyeFrameIndexForPhase(0.67, 3), 2);
+  assert.equal(sb.lipEyeFrameIndexForPhase(1, 3), 2);
+  assert.equal(sb.lipEyeFrameIndexForPhase(0.99, 1), 0);
+  assert.equal(sb.lipEyeFrameIndexForPhase(0.5, 0), 0);
 });

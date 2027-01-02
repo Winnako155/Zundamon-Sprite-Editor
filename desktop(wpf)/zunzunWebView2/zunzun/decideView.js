@@ -158,6 +158,8 @@ function addItem(img,name,jsPath,actorKey,character,painter){
     item.querySelector(".item p").textContent = name;
     //图标留作介绍界面的备用图；人物和画师只用于选立绘界面的分组
     var info = { name: name, jsPath: jsPath, icon: img, character: character || name, painter: painter || "" };
+    // 原始的名字单独留一份，用户后来在调整页改名时只改显示名，不动这份内置数据~
+    info._zseBaseName = name;
     decideViewActorByKey[actorKey] = info;
     decideViewItemEntries.push({ actorKey: actorKey, item: item, info: info });
     item.querySelector(".item img").addEventListener("click",function(){
@@ -166,19 +168,69 @@ function addItem(img,name,jsPath,actorKey,character,painter){
             openExternalSpriteFromDecide(actorKey);
             return;
         }
+        // 用户可能已经给这个立绘改过名，点击时按最新的显示名来（原始 name 只是兜底）~
+        var displayName = info.name || name;
         // 区间快照绑定的是旧立绘的图层，切换立绘后没法继续用，
         // 已经裁切出多个区间时先确认，用户确认后才切换并重置区间
         if (typeof lipState !== "undefined" && lipState.regions && lipState.regions.length > 1) {
             showConfirmView("切换立绘",
-                "切换立绘会重置已有区间（当前 " + lipState.regions.length + " 个），切换后只保留一个默认区间。\n确定要切换到「" + name + "」吗？",
-                function () { switchActor(name, jsPath, actorKey); });
+                "切换立绘会重置已有区间（当前 " + lipState.regions.length + " 个），切换后只保留一个默认区间。\n确定要切换到「" + displayName + "」吗？",
+                function () { switchActor(displayName, jsPath, actorKey); });
             return;
         }
-        switchActor(name, jsPath, actorKey);
+        switchActor(displayName, jsPath, actorKey);
     });
     decideView_itemList.appendChild(item);
     
 }
+
+// 查一个立绘当前该显示的名字：改过名就用改后的，没改过用登记的原名~
+function getActorDisplayName(actorKey, fallbackName){
+    var info = decideViewActorByKey[actorKey];
+    if(info && info.name){ return info.name; }
+    return fallbackName || actorKey;
+}
+window.getActorDisplayName = getActorDisplayName;
+
+// 给立绘改显示名：只改界面上显示用的名字，不动立绘 js 里的原始名，也不动 nowActor（互斥 hook 靠它找规则）~
+// displayName 传空 / null 时恢复成原始内置名（清除本机调整记录里的改名时用）
+function setActorDisplayName(actorKey, displayName){
+    var info = decideViewActorByKey[actorKey];
+    if(!info){ return; }
+    if(!info._zseBaseName){ info._zseBaseName = info.name || actorKey; }
+    var rawName = (displayName == null) ? "" : String(displayName).trim();
+    var finalName = rawName || info._zseBaseName;
+    info.name = finalName;
+    // 选择立绘列表里的名字跟着更新
+    for(var i = 0; i < decideViewItemEntries.length; i++){
+        var entry = decideViewItemEntries[i];
+        if(entry && entry.actorKey === actorKey){
+            var p = entry.item ? entry.item.querySelector(".item p") : null;
+            if(p){ p.textContent = finalName; }
+        }
+    }
+    // 自定义立绘的配置对象（立绘管理面板读它）同步一份；内置 / 外部立绘的登记表保持原样不污染~
+    var cfg = externalSpriteConfigs[actorKey];
+    if(cfg && cfg.custom){
+        if(!cfg._zseBaseName){ cfg._zseBaseName = cfg.name || info._zseBaseName; }
+        cfg.name = rawName || cfg._zseBaseName;
+    }
+    // 顶栏「当前立绘」按钮
+    if(typeof nowActorKey !== "undefined" && nowActorKey === actorKey && typeof button_nowActor !== "undefined" && button_nowActor){
+        button_nowActor.innerHTML = (window.lipT ? lipT("当前立绘:") : "当前立绘:") + finalName;
+    }
+    // 人物介绍里的名字也跟着换，别一边新名字一边旧名字~
+    if(typeof nowActorKey !== "undefined" && nowActorKey === actorKey){
+        var introNameEl = document.getElementById("actorIntro_name");
+        if(introNameEl){ introNameEl.textContent = finalName; }
+    }
+    // 立绘管理面板开着的话顺手刷新一下，名字保持一致
+    var manager = document.getElementById("localSpriteView");
+    if(manager && manager.style.display && manager.style.display !== "none" && typeof window.renderLocalSpriteList === "function"){
+        window.renderLocalSpriteList();
+    }
+}
+window.setActorDisplayName = setActorDisplayName;
 
 //按当前排列方式重建立绘列表：无 = 原顺序，其余按人物/画师分组并显示分组标题
 function renderDecideViewItemList(){
@@ -291,7 +343,7 @@ function hideExternalSpriteView(){
 function chooseExternalSpritePsd(){
     var input = document.getElementById("input_externalSpritePsd");
     if(!input){ return; }
-    //部分 WebView 会把 .psd 这种未知扩展名当成图片类型，只弹出相机；
+    //部分 Android WebView 会把 .psd 这种未知扩展名当成图片类型，只弹出相机；
     //这里统一放宽为任意文件，选完再按大小和哈希校验是不是目标 PSD
     input.setAttribute("accept", "*/*");
     input.removeAttribute("capture");
@@ -679,21 +731,22 @@ function openExternalSpriteWithLayers(config, record, onLoaded, options){
         record.stats = { groups: allRowLists.length, items: itemCount, psdLayers: record.layers.length };
         record.savedAt = record.savedAt || Date.now();
         saveExternalSpriteModel(config.actorKey, record, function(ok){
-            if(!ok){ tip(config.name + "已导入；当前环境无法保存，下次需要重新导入"); }
+            if(!ok){ tip(getActorDisplayName(config.actorKey, config.name) + "已导入；当前环境无法保存，下次需要重新导入"); }
         });
         //导入预设码时要在介绍界面截图之前套用勾选，所以先回调
         if(typeof onLoaded === "function"){ onLoaded(); }
         var startIntro = function(){
+            var displayName = getActorDisplayName(config.actorKey, config.name);
             showActorIntro({
-                name: config.name,
+                name: displayName,
                 painter: window.painter || config.painter,
                 hint: window.readMe || config.importedHint
             });
             waitRenderFirstFrame(function(){
                 updateActorIntroSprite(config.ico);
             }, 1500);
-            button_nowActor.innerHTML = (window.lipT ? lipT("当前立绘:") : "当前立绘:") + config.name;
-            tip(config.name + "导入成功");
+            button_nowActor.innerHTML = (window.lipT ? lipT("当前立绘:") : "当前立绘:") + displayName;
+            tip(displayName + "导入成功");
         };
         //对不上的图层名要列出来报告，不静默丢弃
         if(result.missing.length || result.unused.length){
@@ -709,7 +762,7 @@ function openExternalSpriteWithLayers(config, record, onLoaded, options){
             return;
         }
         hideLoading();
-        showDialog("导入失败", config.name + "结构脚本加载失败，请检查 " + config.structureScript + " 是否存在。");
+        showDialog("导入失败", getActorDisplayName(config.actorKey, config.name) + "结构脚本加载失败，请检查 " + config.structureScript + " 是否存在。");
     };
     document.body.appendChild(script);
 }

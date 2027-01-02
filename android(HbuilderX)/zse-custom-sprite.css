@@ -59,7 +59,9 @@
 }
 .zseAdjustSpriteName{
     min-width: 0;
-    padding-top: 2px;
+    padding: 2px 5px;
+    margin-left: -5px;
+    border-radius: 4px;
     font-size: 13px;
     line-height: 1.4;
     color: var(--color-primary-dark);
@@ -67,6 +69,25 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    cursor: pointer;
+    transition: background-color 0.12s ease, opacity 0.12s ease;
+}
+.zseAdjustSpriteName:hover,
+.zseAdjustSpriteName:focus-visible{
+    opacity: 1;
+    background-color: var(--color-primary-light, rgba(0, 0, 0, 0.05));
+    outline: none;
+}
+.zseAdjustSpriteName:empty::before{
+    content: "点击改名";
+    opacity: 0.65;
+}
+.zseAdjustSpriteNameInput{
+    width: 180px;
+    max-width: 42vw;
+    height: 26px;
+    padding: 2px 7px;
+    font-size: 13px;
 }
 .zseAdjustHeaderActions{
     display: flex;

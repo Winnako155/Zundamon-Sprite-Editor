@@ -199,7 +199,9 @@
                         }
                         list.appendChild(createSpriteRow({
                             actorKey: config.actorKey,
-                            name: config.name,
+                            name: (typeof window.getActorDisplayName === "function")
+                                ? window.getActorDisplayName(config.actorKey, config.name)
+                                : config.name,
                             icon: config.ico || (model.layers[0] && model.layers[0].img) || "",
                             fallbackIcon: (model.layers[0] && model.layers[0].img) || "",
                             meta: metaText,

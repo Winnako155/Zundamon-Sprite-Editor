@@ -1203,3 +1203,35 @@ body.panelNavCompact #setView{
 
 /* 界面语言弹窗已经统一收进 dialog.css 的 #dialogView_lang 那一套，
    style.css 里不再单独维护一份语言选择层样式，免得两边跑偏的说~ */
+
+/* 不可用的开关统一压灰：自动眨眼在缺闭眼素材 / 立绘互斥关闭时用这个状态的说~ */
+.switchRow.isDisabled .switchLabel,
+.switchRow.isDisabled .switchLabel p{
+    cursor: not-allowed;
+    opacity: 0.45;
+    filter: grayscale(1);
+}
+.switchBox.isDisabled,
+.switchBox input:disabled + .switchTrack{
+    opacity: 0.45;
+    filter: grayscale(1);
+    cursor: not-allowed;
+}
+.switchBox input:disabled + .switchTrack,
+.switchBox.isDisabled .switchTrack{
+    background-color: #c9cfcd;
+}
+.switchBox input:disabled + .switchTrack::after,
+.switchBox.isDisabled .switchTrack::after{
+    transform: translateX(0);
+    background-color: #f3f5f4;
+}
+#text_lipBlinkSpeed.isDisabled{
+    opacity: 0.45;
+    filter: grayscale(1);
+}
+input[type="range"]:disabled{
+    opacity: 0.45;
+    filter: grayscale(1);
+    cursor: not-allowed;
+}
