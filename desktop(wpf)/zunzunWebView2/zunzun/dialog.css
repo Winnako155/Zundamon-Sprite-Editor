@@ -1182,7 +1182,12 @@
     align-items: center;
 }
 #remoteSpriteView_backGround{ z-index: 10005; }
-#remoteSpriteView{ z-index: 10006; }
+/* 远程面板内部用立绘调整页的 .zseAdjustHeader + 设置页的 .settingsBody，铺满面板宽度 */
+#remoteSpriteView{
+    z-index: 10006;
+    padding: 0;
+    align-items: stretch;
+}
 #localSpriteView h2,
 #remoteSpriteView h2{
     margin: 0;
@@ -1360,8 +1365,7 @@
 }
 /* 远程立绘弹窗：遮罩、面板和列表行都复用立绘管理面板的样式，这里只覆盖层级 */
 @media screen and (max-width: 600px) {
-    #localSpriteView,
-    #remoteSpriteView{
+    #localSpriteView{
         padding: 16px;
     }
     .localSpriteRow{

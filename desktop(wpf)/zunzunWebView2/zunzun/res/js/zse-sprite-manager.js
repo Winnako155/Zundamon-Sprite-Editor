@@ -315,6 +315,74 @@
     var remoteEntries = [];
     // 远程清单是否正在加载：收起面板时要把 GIF loading 一起收掉
     var remoteLoading = false;
+    // 远程预览：懒加载观察器 / 加载中 GIF / 失败提示去重
+    var REMOTE_PREVIEW_LOADING = "res/img/loading.gif";
+    var REMOTE_PREVIEW_PLACEHOLDER = "res/no-image.png";
+    var remotePreviewObserver = null;
+    var remotePreviewErrorNotified = false;
+
+    function notifyRemotePreviewError() {
+        if (remotePreviewErrorNotified) { return; }
+        remotePreviewErrorNotified = true;
+        if (typeof tip === "function") { tip("预览图加载失败，已显示占位图"); }
+    }
+
+    function resetRemotePreviewState() {
+        remotePreviewErrorNotified = false;
+        if (remotePreviewObserver) {
+            try { remotePreviewObserver.disconnect(); } catch (e) { }
+            remotePreviewObserver = null;
+        }
+    }
+
+    // 单条预览图：先显示现有 loading.gif，滚动到可见再懒加载；失败统一回退占位图
+    function loadRemotePreview(img, entry, myGen) {
+        var remote = window.zseSpriteRemote;
+        function showPlaceholder() {
+            img.onerror = null;
+            img.src = REMOTE_PREVIEW_PLACEHOLDER;
+            notifyRemotePreviewError();
+        }
+        if (!remote) { showPlaceholder(); return; }
+        if (entry && entry.preview) {
+            var direct = (typeof remote.resolvePreviewUrl === "function")
+                ? remote.resolvePreviewUrl(entry, remoteSourceId) : "";
+            if (!direct) { showPlaceholder(); return; }
+            img.onerror = showPlaceholder;
+            img.src = direct;
+            return;
+        }
+        if (typeof remote.fetchPreview !== "function") { showPlaceholder(); return; }
+        remote.fetchPreview(entry, remoteSourceId).then(function (result) {
+            if (myGen !== remoteRenderGen) { return; }
+            var url = result && result.url;
+            if (!url) { showPlaceholder(); return; }
+            img.onerror = showPlaceholder;
+            img.src = url;
+        }).catch(function () {
+            if (myGen !== remoteRenderGen) { return; }
+            showPlaceholder();
+        });
+    }
+
+    function watchRemotePreview(img, entry, myGen) {
+        function start() { loadRemotePreview(img, entry, myGen); }
+        if (typeof IntersectionObserver !== "function") { start(); return; }
+        if (!remotePreviewObserver) {
+            var list = document.getElementById("remoteSpriteView_list");
+            remotePreviewObserver = new IntersectionObserver(function (items) {
+                for (var i = 0; i < items.length; i++) {
+                    if (!items[i].isIntersecting) { continue; }
+                    var target = items[i].target;
+                    remotePreviewObserver.unobserve(target);
+                    var fn = target._zseRemotePreviewStart;
+                    if (typeof fn === "function") { fn(); }
+                }
+            }, { root: list, rootMargin: "80px" });
+        }
+        img._zseRemotePreviewStart = start;
+        remotePreviewObserver.observe(img);
+    }
 
     function finishRemoteLoading() {
         if (!remoteLoading) { return; }
@@ -347,6 +415,7 @@
             remoteRenderGen++;
             finishRemoteLoading();
         }
+        resetRemotePreviewState();
         bg.style.animation = "hideDialog_BackGround 0.3s forwards ease";
         view.style.animation = "hideDialog 0.3s forwards ease";
         remoteSpriteViewHideTimer = setTimeout(function () {
@@ -369,6 +438,7 @@
         var hint = document.getElementById("remoteSpriteView_hint");
         if (!list || !hint) { return; }
         var myGen = ++remoteRenderGen;
+        resetRemotePreviewState();
         list.innerHTML = "";
         hint.style.display = "none";
         hint.textContent = "";
@@ -401,6 +471,7 @@
         var list = document.getElementById("remoteSpriteView_list");
         var hint = document.getElementById("remoteSpriteView_hint");
         if (!list || !hint) { return; }
+        resetRemotePreviewState();
         list.innerHTML = "";
         if (!remoteEntries.length) {
             hint.style.display = "block";
@@ -415,6 +486,12 @@
                 row.className = "localSpriteRow";
                 var main = document.createElement("div");
                 main.className = "localSpriteRow_main";
+                var thumb = document.createElement("img");
+                thumb.className = "localSpriteRow_thumb";
+                thumb.alt = "";
+                thumb.loading = "lazy";
+                thumb.src = REMOTE_PREVIEW_LOADING;
+                main.appendChild(thumb);
                 var info = document.createElement("div");
                 info.className = "localSpriteRow_info";
                 var name = document.createElement("p");
@@ -449,6 +526,7 @@
                 actions.appendChild(importBtn);
                 row.appendChild(actions);
                 list.appendChild(row);
+                watchRemotePreview(thumb, entry, myGen);
             })(remoteEntries[i]);
         }
     }

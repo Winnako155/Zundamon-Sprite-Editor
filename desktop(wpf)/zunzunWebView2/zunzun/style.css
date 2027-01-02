@@ -1034,7 +1034,7 @@ body.panelNavCompact #setView{
 #setView .lipHelpButton, #dialogView .lipHelpButton,
 #dialogView_export .lipHelpButton, #dialogView_preset .lipHelpButton, #dialogView_region .lipHelpButton,
 #dialogView_lang .lipHelpButton,
-#zseSpriteAdjust .lipHelpButton, #localSpriteView .lipHelpButton, #settingsView .lipHelpButton, #projectPanel .lipHelpButton{
+#zseSpriteAdjust .lipHelpButton, #localSpriteView .lipHelpButton, #remoteSpriteView .lipHelpButton, #settingsView .lipHelpButton, #projectPanel .lipHelpButton{
     width: 18px;
     height: 18px;
     min-width: 18px;
@@ -1056,7 +1056,7 @@ body.panelNavCompact #setView{
 #setView .lipHelpButton:hover, #dialogView .lipHelpButton:hover,
 #dialogView_export .lipHelpButton:hover, #dialogView_preset .lipHelpButton:hover, #dialogView_region .lipHelpButton:hover,
 #dialogView_lang .lipHelpButton:hover,
-#zseSpriteAdjust .lipHelpButton:hover, #localSpriteView .lipHelpButton:hover, #settingsView .lipHelpButton:hover, #projectPanel .lipHelpButton:hover{
+#zseSpriteAdjust .lipHelpButton:hover, #localSpriteView .lipHelpButton:hover, #remoteSpriteView .lipHelpButton:hover, #settingsView .lipHelpButton:hover, #projectPanel .lipHelpButton:hover{
     opacity: 1;
     transform: none;
     background-color: var(--color-primary-dark); /* 悬浮统一深色主题色 */
@@ -1067,7 +1067,7 @@ body.panelNavCompact #setView{
 #setView .lipHelpButton:active, #dialogView .lipHelpButton:active,
 #dialogView_export .lipHelpButton:active, #dialogView_preset .lipHelpButton:active, #dialogView_region .lipHelpButton:active,
 #dialogView_lang .lipHelpButton:active,
-#zseSpriteAdjust .lipHelpButton:active, #localSpriteView .lipHelpButton:active, #settingsView .lipHelpButton:active, #projectPanel .lipHelpButton:active{
+#zseSpriteAdjust .lipHelpButton:active, #localSpriteView .lipHelpButton:active, #remoteSpriteView .lipHelpButton:active, #settingsView .lipHelpButton:active, #projectPanel .lipHelpButton:active{
     transform: scale(0.9);
 }
 /* 电脑端 WebView2：「复制」按钮，把成品图写入系统剪贴板

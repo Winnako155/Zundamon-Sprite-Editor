@@ -16,6 +16,8 @@
    - 对外接口：
      zseSpriteRemote.getManifest()      拉清单，返回 { source, sprites }
      zseSpriteRemote.fetchPack(entry, id) 拉一个打包文件，返回 { source, pack }
+     zseSpriteRemote.resolvePreviewUrl(entry, id) 解析清单里的预览图地址
+     zseSpriteRemote.fetchPreview(entry, id) 懒加载一张预览图（不下载整个包）
    ========================================================= */
 (function () {
     "use strict";
@@ -36,20 +38,26 @@
             label: "Gitee",
             kind: "gitee-api",
             apiBase: "https://gitee.com/api/v5/repos/styisme/zundamon-sprite-packs/contents/",
+            rawBase: "https://gitee.com/styisme/zundamon-sprite-packs/raw/master/",
             branch: "master"
         },
         {
             id: "github",
             label: "GitHub",
             kind: "github-raw",
-            prefix: "https://raw.githubusercontent.com/styisme/zundamon-sprite-packs/main/"
+            prefix: "https://raw.githubusercontent.com/styisme/zundamon-sprite-packs/main/",
+            rawBase: "https://raw.githubusercontent.com/styisme/zundamon-sprite-packs/main/"
         }
     ];
     var MANIFEST_PATH = "manifest.json";
+    // 预览图字段候选：清单条目里任意一个非空字符串都可以直接当封面/缩略图用
+    var PREVIEW_FIELDS = ["preview", "previewUrl", "thumb", "thumbnail", "cover", "icon", "image"];
+    // 从包里抠一张图时的最大读取范围：按块递增，拿到一张完整图层图就停，绝不整包下载
+    var PREVIEW_RANGE_SIZES = [65536, 131072, 262144];
 
     // 带超时的 fetch：新版 WebView 用 AbortController 真取消，老环境靠定时器兜底，
     // 到点一定给调用方一个结果（和 checkUpdate.js 的写法保持一致）。
-    function fetchResponse(url, timeoutMs) {
+    function fetchResponse(url, timeoutMs, extraInit) {
         return new Promise(function (resolve, reject) {
             var settled = false;
             var controller = (typeof AbortController === "function") ? new AbortController() : null;
@@ -61,7 +69,7 @@
                 err.isTimeout = true;
                 reject(err);
             }, timeoutMs);
-            var init = {};
+            var init = extraInit ? Object.assign({}, extraInit) : {};
             if (controller) { init = Object.assign({}, init, { signal: controller.signal }); }
             try {
                 if (typeof fetch !== "function") { throw new Error("fetch unavailable"); }
@@ -147,6 +155,20 @@
         return src.prefix + String(rel || "").replace(/^\/+/, "");
     }
 
+    // 拼原始文件直链：预览图走 <img> 或 Range 请求时用，不经过 contents API 的 base64 包装
+    function rawUrl(src, rel) {
+        var base = (src && src.rawBase) ? src.rawBase : "";
+        if (!base) { return ""; }
+        return base + String(rel || "").replace(/^(?:\.\/|\/)+/, "");
+    }
+
+    function sourceById(id) {
+        for (var i = 0; i < SOURCES.length; i++) {
+            if (SOURCES[i].id === id) { return SOURCES[i]; }
+        }
+        return null;
+    }
+
     // 从响应里读出文本：github-raw 直接取正文；gitee-api 解 base64
     function responseToText(src, res) {
         if (src.kind === "gitee-api") {
@@ -166,6 +188,15 @@
         return fetchResponse(url, FETCH_TIMEOUT).then(function (res) {
             return responseToText(src, res);
         });
+    }
+
+    // 清单里如果带了现成的缩略图 / 封面字段就直接拿来用；没带返回空串，交给包内兜底
+    function pickPreviewField(entry) {
+        for (var i = 0; i < PREVIEW_FIELDS.length; i++) {
+            var v = entry[PREVIEW_FIELDS[i]];
+            if (typeof v === "string" && v.trim()) { return v.trim(); }
+        }
+        return "";
     }
 
     // 校验并归一化清单：返回兜底后的立绘条目数组；格式不符直接抛错
@@ -193,6 +224,7 @@
                 painter: String(e.painter || ""),
                 note: String(e.note || ""),
                 file: file,
+                preview: pickPreviewField(e),
                 sha256: e.sha256 ? String(e.sha256) : ""
             });
         }
@@ -264,12 +296,103 @@
         return tryNext(0);
     }
 
+    // 解析清单里的预览图地址：完整 URL / data URL 直接用，相对路径按当前源的 raw 地址拼
+    function resolvePreviewUrl(entry, sourceId) {
+        var preview = String((entry && entry.preview) || "").trim();
+        if (!preview) { return ""; }
+        if (/^(?:https?:|data:|blob:)/i.test(preview)) { return preview; }
+        var src = sourceById(sourceId) || SOURCES[0];
+        return rawUrl(src, preview);
+    }
+
+    // 从包开头的分片文本里挑一张能代表整体的图：
+    // 1) 包自己带 preview 字段时优先用；2) 否则挑已完整返回的可见图层里面积最大的一张
+    function extractPreviewFromPartial(text) {
+        if (!text) { return ""; }
+        var pm = /"preview"\s*:\s*"(data:image\/[^"]+)"/.exec(text);
+        if (pm) { return pm[1]; }
+        var re = /\{[^{}]*"img"\s*:\s*"(data:image\/[^"]+)"[^{}]*\}/g;
+        var m, best = "", bestArea = -1;
+        while ((m = re.exec(text))) {
+            var block = m[0];
+            if (/"hidden"\s*:\s*true/.test(block)) { continue; }
+            if (/"visible"\s*:\s*false/.test(block)) { continue; }
+            var wm = /"width"\s*:\s*(\d+)/.exec(block);
+            var hm = /"height"\s*:\s*(\d+)/.exec(block);
+            var area = (wm ? Number(wm[1]) : 0) * (hm ? Number(hm[1]) : 0);
+            if (area > bestArea) { bestArea = area; best = m[1]; }
+        }
+        return best;
+    }
+
+    // 只按 Range 读包开头一段；服务器不支持分段（返回 200）就中止，不把整个包拉下来
+    function fetchRangeText(url, bytes) {
+        return fetchResponse(url, FETCH_TIMEOUT, {
+            headers: { Range: "bytes=0-" + (bytes - 1) }
+        }).then(function (res) {
+            if (res.status !== 206) {
+                try {
+                    if (res.body && typeof res.body.cancel === "function") { res.body.cancel(); }
+                } catch (e) { }
+                throw new Error("远程源不支持分段读取。");
+            }
+            return res.text();
+        });
+    }
+
+    function fetchPreviewFromPack(entry, preferSourceId) {
+        var order = SOURCES.slice();
+        if (preferSourceId) {
+            order.sort(function (a, b) {
+                return (b.id === preferSourceId) - (a.id === preferSourceId);
+            });
+        }
+        var errors = [];
+        function tryNextSource(i) {
+            if (i >= order.length) {
+                var agg = new Error("远程预览图获取失败。");
+                agg.errors = errors;
+                return Promise.reject(agg);
+            }
+            var src = order[i];
+            var url = rawUrl(src, entry.file);
+            if (!url) { return tryNextSource(i + 1); }
+            function trySize(si) {
+                if (si >= PREVIEW_RANGE_SIZES.length) { return tryNextSource(i + 1); }
+                return fetchRangeText(url, PREVIEW_RANGE_SIZES[si]).then(function (text) {
+                    var img = extractPreviewFromPartial(text);
+                    if (img) { return { url: img, source: src }; }
+                    return trySize(si + 1);
+                }).catch(function (e) {
+                    errors.push({ source: src.id, message: (e && e.message) || String(e) });
+                    return tryNextSource(i + 1);
+                });
+            }
+            return trySize(0);
+        }
+        return tryNextSource(0);
+    }
+
+    // 懒加载预览图：清单有预览字段就直接给地址；没有才从包里按范围取一张图，不下载整包
+    function fetchPreview(entry, preferSourceId) {
+        if (entry && entry.preview) {
+            return Promise.resolve({
+                url: resolvePreviewUrl(entry, preferSourceId),
+                source: sourceById(preferSourceId) || SOURCES[0]
+            });
+        }
+        return fetchPreviewFromPack(entry, preferSourceId);
+    }
+
     window.zseSpriteRemote = {
         MANIFEST_FORMAT: MANIFEST_FORMAT,
         MANIFEST_VERSION: MANIFEST_VERSION,
         SOURCES: SOURCES,
         getManifest: getManifest,
         fetchPack: fetchPack,
-        normalizeManifest: normalizeManifest
+        normalizeManifest: normalizeManifest,
+        resolvePreviewUrl: resolvePreviewUrl,
+        fetchPreview: fetchPreview,
+        extractPreviewFromPartial: extractPreviewFromPartial
     };
 })();

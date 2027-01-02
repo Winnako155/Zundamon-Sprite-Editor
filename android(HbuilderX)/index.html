@@ -1138,14 +1138,18 @@
     <!-- 远程立绘：从远程素材仓清单拉取可导入的 .zsepsd 打包，Gitee 优先、GitHub 回退 -->
     <div id="remoteSpriteView_backGround" onclick="hideRemoteSpriteView()"></div>
     <div id="remoteSpriteView">
-        <div class="localSpriteTitleRow">
-            <h2>远程立绘</h2>
-            <button class="lipHelpButton" type="button" onclick="showRemoteSpriteHelp()" aria-label="远程立绘说明">?</button>
+        <div class="zseAdjustHeader">
+            <div class="zseAdjustTitleRow">
+                <p class="zseAdjustTitle">远程立绘</p>
+                <button class="lipHelpButton" type="button" onclick="showRemoteSpriteHelp()" aria-label="远程立绘说明">?</button>
+            </div>
+            <div class="zseAdjustHeaderActions">
+                <button type="button" class="zseAdjustBtn isPrimary" id="button_remoteSpriteClose" onclick="hideRemoteSpriteView()">关闭</button>
+            </div>
         </div>
-        <p id="remoteSpriteView_hint">正在获取远程立绘清单...</p>
-        <div id="remoteSpriteView_list"></div>
-        <div class="localSpriteView_buttons">
-            <button type="button" id="button_remoteSpriteClose" onclick="hideRemoteSpriteView()">关闭</button>
+        <div class="settingsBody">
+            <p id="remoteSpriteView_hint">正在获取远程立绘清单...</p>
+            <div id="remoteSpriteView_list"></div>
         </div>
     </div>
 
