@@ -59,17 +59,47 @@ ICON_DIR="${ICON_DIR_OVERRIDE:-$ICON_BASE/512x512/apps}"
 ICON_FILE="$ICON_DIR/$APP_ID.png"
 LAUNCHER="$BIN_DIR/$APP_ID"
 
-# 只允许删这几个根下面的东西，防止清单被改坏之后误删家目录
-inside_allowed() {
-    case "$1" in
-        "$PREFIX"/*|"$PREFIX") return 0 ;;
-        "$BIN_DIR"/*) return 0 ;;
-        "$APP_DIR"/*) return 0 ;;
-        "$ICON_BASE"/*) return 0 ;;
-        "$ICON_DIR"/*|"$ICON_DIR") return 0 ;;
-        "$PROFILE_DIR"/*|"$PROFILE_DIR") return 0 ;;
-        *) return 1 ;;
+# 只允许删这几个根下面的东西，防止清单被改坏之后误删家目录。
+# 光做前缀匹配不够：`$PREFIX/../..` 之类照样匹配 `"$PREFIX"/*`，再往下就出界了。
+# 所以先把路径按字面归一（realpath -m，不要求文件存在），再逐段拒绝 ".."，
+# 最后用「等于根 或 根 + / 开头」判containment。
+path_normalize() {
+    realpath -m -- "$1" 2>/dev/null || printf '%s\n' "$1"
+}
+
+has_dotdot() {
+    local seg
+    local oldifs="$IFS"
+    IFS='/'
+    for seg in $1; do
+        if [ "$seg" = ".." ]; then
+            IFS="$oldifs"
+            return 0
+        fi
+    done
+    IFS="$oldifs"
+    return 1
+}
+
+under_root() {
+    # $1 = 已归一的根，$2 = 已归一的路径
+    case "$2" in
+        "$1"|"$1"/*) return 0 ;;
     esac
+    return 1
+}
+
+inside_allowed() {
+    local raw="$1" target root
+    [ -n "$raw" ] || return 1
+    has_dotdot "$raw" && return 1
+    target=$(path_normalize "$raw")
+    has_dotdot "$target" && return 1
+    for root in "$PREFIX" "$BIN_DIR" "$APP_DIR" "$ICON_BASE" "$ICON_DIR" "$PROFILE_DIR"; do
+        [ -n "$root" ] || continue
+        under_root "$(path_normalize "$root")" "$target" && return 0
+    done
+    return 1
 }
 
 remove_path() {
