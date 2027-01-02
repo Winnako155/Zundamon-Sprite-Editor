@@ -9,6 +9,9 @@
  *   4. 渲染结果不是全透明（防止素材缺失导致的静默空白）；
  *   5. 同一段音频两次合成的 GIF 字节一致（口型动画同样可复现）；
  *   6. 自动眨眼（BETA）开关能真的改变睁/闭眼帧，速度决定眨眼次数，且同参数可复现。
+ *   7. 项目文件（.zseproj）：采集 → 套用 → 回读一致；打开项目要清掉上一份音频，
+ *      区间等音频就绪信号一次性补上；项目里的导出设置不能被 CLI 默认值盖掉；
+ *      项目里的立绘不在本机时必须拒绝，而不是把勾选套到当前立绘上。
  *
  * 运行： npm test
  */
@@ -16,6 +19,7 @@ import assert from "node:assert/strict";
 import { Engine } from "../lib/engine.mjs";
 import { resolvePaths } from "../lib/paths.mjs";
 import { setQuiet } from "../lib/log.mjs";
+import { exportDefaults } from "../lib/proj-defaults.mjs";
 
 const ACTOR = process.env.ZSE_TEST_ACTOR || "ankomon";
 
@@ -232,12 +236,16 @@ async function main() {
     assert.equal(applied.actorKey, ACTOR, "套用项目后立绘 id 变了");
     const after = await engine.project();
     assert.equal(after.lip.sensitivity, "37", `灵敏度没还原：${after.lip.sensitivity}`);
+    // 打开项目会先把上一份音频清掉，区间挂起等音频就绪（见 6e），所以这里先确认它挂起，
+    // 再把音频喂回去，区间必须一次性补齐到项目里的个数
+    assert.equal(after.lip.regions.length, 0, "打开项目时旧音频已清，区间不该立刻落位");
+    const regionsBack = await engine.exportLipGif({ ...gifOpt, audio: makeWav(2) });
     assert.equal(
-      after.lip.regions.length,
+      regionsBack.regions,
       snap.lip.regions.length,
-      `区间没还原：${after.lip.regions.length} / ${snap.lip.regions.length}`
+      `区间没还原：${regionsBack.regions} / ${snap.lip.regions.length}`
     );
-    ok(`项目套用：灵敏度 ${after.lip.sensitivity}、区间 ${after.lip.regions.length} 个`);
+    ok(`项目套用：灵敏度 ${after.lip.sensitivity}、音频就绪后区间 ${regionsBack.regions} 个`);
 
     // 同一份项目套两次、各导一次：字节必须一致（项目是真的可复现，不是碰巧）
     const p1 = await engine.exportLipGif({ ...gifOpt, audio: makeWav(2) });
@@ -246,6 +254,92 @@ async function main() {
     assert.ok(p1.buffer.equals(p2.buffer), "两次套用同一项目后导出不一致");
     assert.equal(p1.frames, projGif.frames, "套用项目后帧数变了");
     ok("同一项目两次导出字节一致");
+
+    // 6c) 项目里的导出设置不能被 CLI 的默认值盖掉（评审第 5 条）
+    const projExport = { kind: "mp4", size: "720", fps: "24", bg: "#112233", mp4Mode: "offline" };
+    const dProj = exportDefaults({ export: projExport }, {});
+    assert.equal(dProj.width, "720", "项目里的尺寸没被采用");
+    assert.equal(dProj.fps, "24", "项目里的帧率没被采用");
+    assert.equal(dProj.bg, "#112233", "项目里的背景色没被采用");
+    assert.equal(dProj.format, "mp4", "项目里的导出类型没被采用");
+    assert.equal(dProj.encoder, "offline", "项目里的编码方式没被采用");
+    const dJob = exportDefaults({ export: projExport }, { width: 480, fps: 30, bg: "none", format: "gif", encoder: "record" });
+    assert.equal(dJob.width, 480, "任务里显式写的尺寸没优先");
+    assert.equal(dJob.fps, 30, "任务里显式写的帧率没优先");
+    assert.equal(dJob.bg, "none", "任务里显式写的背景没优先");
+    assert.equal(dJob.format, "gif", "任务里显式写的格式没优先");
+    assert.equal(dJob.encoder, "record", "任务里显式写的编码方式没优先");
+    assert.equal(exportDefaults(null, {}).bg, "#0000FF", "没有项目时的内建默认背景色变了");
+    ok("项目导出设置的优先级：任务 > 项目 > 内建默认");
+
+    // 6d) 套用项目后回读：导出类型 / 尺寸 / 帧率都要真的落回界面
+    const snap2 = JSON.parse(JSON.stringify(snap));
+    snap2.export = { ...snap2.export, ...projExport };
+    snap2.lip.blink = { enabled: true, speed: "200" };
+    await engine.applyProject(snap2);
+    const back = await engine.project();
+    assert.equal(back.export.kind, "mp4", "导出类型没恢复");
+    assert.equal(back.export.size, "720", "导出尺寸没恢复");
+    assert.equal(back.export.fps, "24", "帧率没恢复");
+    assert.equal(back.export.mp4Mode, "offline", "编码方式没恢复");
+    assert.equal(back.lip.blink.enabled, true, "眨眼开关没恢复");
+    assert.equal(String(back.lip.blink.speed), "200", "眨眼速度没恢复");
+    // 不传 width / fps 时，_prepareLip 不能再把页面改回 480 / 30
+    const mp4 = await engine.exportLipMp4Offline({ audio: makeWav(2) });
+    assert.equal(mp4.width, 720, `导出被默认值盖掉了：实际 ${mp4.width} 宽`);
+    assert.equal(mp4.fps, 24, `导出帧率被默认值盖掉了：实际 ${mp4.fps}`);
+    assert.equal(mp4.blink.speed, 2, `眨眼速度被默认值盖掉了：${mp4.blink.speed}`);
+    ok(`项目导出回读：${mp4.width}p / ${mp4.fps}fps / 眨眼 ${mp4.blink.speed}×`);
+
+    // 6e) 打开项目要先把上一份音频和区间清干净，区间等音频就绪后一次性补上
+    await engine.applyProject(snap);
+    const cleared = await engine.page.evaluate(() => ({
+      hasFile: !!window.lipState.file,
+      duration: window.lipState.duration,
+      regions: window.lipState.regions.length,
+      ready: (typeof window.zseProjReady === "function") ? window.zseProjReady() : true,
+    }));
+    assert.equal(cleared.hasFile, false, "打开项目后旧音频还留着");
+    assert.equal(cleared.duration, 0, "打开项目后旧音频时长还留着");
+    assert.equal(cleared.regions, 0, `打开项目后旧区间还留着：${cleared.regions} 个`);
+    assert.equal(cleared.ready, false, "项目里的区间没有挂起等音频");
+    const regDone = await engine.exportLipGif({ ...gifOpt, audio: makeWav(2) });
+    assert.equal(regDone.regions, snap.lip.regions.length, `音频就绪后区间没补齐：${regDone.regions}/${snap.lip.regions.length}`);
+    const ready2 = await engine.page.evaluate(() => (typeof window.zseProjReady === "function") ? window.zseProjReady() : true);
+    assert.equal(ready2, true, "区间补上之后仍然挂着未就绪");
+    ok(`打开项目清旧状态：区间 ${regDone.regions} 个在音频就绪后补上`);
+
+    // 6f) 项目里的立绘不在本机：必须拒绝，且不能把它的勾选套到当前立绘上
+    const beforeKey = await engine.page.evaluate(() => window.nowActorKey);
+    let missingErr = null;
+    try {
+      await engine.applyProject({
+        ...JSON.parse(JSON.stringify(snap)),
+        sprite: { ...snap.sprite, actorKey: "no-such-actor", picks: [[1, 1]] },
+      });
+    } catch (e) {
+      missingErr = e;
+    }
+    assert.ok(missingErr, "缺立绘的项目没有被拒绝");
+    assert.match(missingErr.message, /no-such-actor/, `报错里没提到缺的立绘：${missingErr.message}`);
+    const afterKey = await engine.page.evaluate(() => window.nowActorKey);
+    assert.equal(afterKey, beforeKey, "缺立绘时立绘被换掉了");
+    ok("缺立绘的项目被拒绝，界面没被污染");
+
+    // 6g) 自动保存的基准不含时间戳：没有改动时不能每轮都重写
+    const autoT1 = await engine.page.evaluate(() => {
+      window.zseProjSetAutoSave(true);
+      const raw = localStorage.getItem("zse-auto-project");
+      return raw ? JSON.parse(raw).savedAt : "";
+    });
+    assert.ok(autoT1, "打开自动保存后没有立刻写下基准");
+    await new Promise((r) => setTimeout(r, 9000)); // 覆盖两轮 4 秒的检测
+    const autoT2 = await engine.page.evaluate(() => {
+      const raw = localStorage.getItem("zse-auto-project");
+      return raw ? JSON.parse(raw).savedAt : "";
+    });
+    assert.equal(autoT2, autoT1, "没改动也在重写自动保存（时间戳进了比较基准）");
+    ok("自动保存空转已修：无改动时不再重写");
 
     // 6b) 不是项目文件的数据必须拒绝
     let rejected = false;

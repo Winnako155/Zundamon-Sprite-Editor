@@ -28,6 +28,7 @@ import { readCatalog, matchActors } from "../lib/catalog.mjs";
 import { Engine, loadPlaywright } from "../lib/engine.mjs";
 import { startServer } from "../lib/server.mjs";
 import { hasFfmpeg, muxMp4WithAudio, ffmpegVersion } from "../lib/mux.mjs";
+import { exportDefaults } from "../lib/proj-defaults.mjs";
 import { log, out, setQuiet, emit, timer, fmtDuration, color } from "../lib/log.mjs";
 
 const HELP = `${color.bold("zse")} —— 俊达萌立绘编辑器命令行工具 v${cliVersion()}
@@ -439,12 +440,14 @@ async function animJob(engine, j, ctx = {}) {
   if (!j.audio) throw new Error("anim 任务需要 audio 音频文件");
 
   const { abs: audioAbs, audio } = await readAudioFile(j.audio);
-  const format = String(j.format || "gif").toLowerCase();
+  // 导出设置：任务字段优先，缺了取项目里的，都没有才用内建默认（README 说「全按项目来」就靠这里）
+  const defaults = exportDefaults(j.project, j);
+  const format = String(defaults.format).toLowerCase();
   if (!["gif", "mp4", "webm"].includes(format)) {
     throw new Error(`未知 format=${format}，可选 gif / mp4 / webm`);
   }
   // mp4 的编码方式：auto 先试离线，不行退实时录制；offline 只走离线；record 保留老路
-  const encoder = String(j.encoder || "auto").toLowerCase();
+  const encoder = String(defaults.encoder).toLowerCase();
   if (!["auto", "offline", "record"].includes(encoder)) {
     throw new Error(`未知 encoder=${encoder}，可选 auto / offline / record`);
   }
@@ -465,8 +468,9 @@ async function animJob(engine, j, ctx = {}) {
   const lipOpt = {
     audio,
     audioName: path.basename(audioAbs),
-    width: num(j.width, 480, "width"),
-    fps: num(j.fps, 30, "fps"),
+    // 项目里存了 1080 / 24 就按项目来，任务里显式写了才盖掉
+    width: num(defaults.width, 480, "width"),
+    fps: num(defaults.fps, 30, "fps"),
     sensitivity: j.sensitivity === undefined ? undefined : num(j.sensitivity, 100, "sensitivity"),
     smooth: j.smooth === undefined ? undefined : num(j.smooth, 40, "smooth"),
     bob: j.bob !== undefined ? !!j.bob : j["no-bob"] ? false : undefined,
@@ -481,7 +485,7 @@ async function animJob(engine, j, ctx = {}) {
   // mp4 走离线编码：页面逐帧渲染 + WebCodecs 编 H.264，不再等音频实时播完
   const wantAudio = !j["no-audio"];
   // --bg none 表示透明底：MP4 不支持 alpha，页面会填黑（和编辑器里看到的一致），这里如实传下去
-  const bgRaw = j.bg === undefined ? "#0000FF" : String(j.bg);
+  const bgRaw = String(defaults.bg);
   const bg = /^(none|transparent|透明)$/i.test(bgRaw) ? null : bgRaw;
   // 有 ffmpeg 时更愿意让它封 AAC（剪映、手机相册都认），页面只出画面；
   // 没 ffmpeg 才让页面自己编音轨（AAC 优先，退 Opus）
@@ -1152,15 +1156,17 @@ async function cmdAnim(opts, paths) {
     direct: !!opts.direct,
     audio: opts.audio,
     out: opts.out,
-    format: opts.format || "gif",
+    // 格式 / 编码方式 / 尺寸 / 帧率都不在这里补默认值：留 undefined，
+    // 交给 animJob 按「任务 > 项目 > 内建默认」的次序决定，项目里的导出设置才不会被盖掉
+    format: opts.format,
     "frames-dir": opts["frames-dir"],
-    encoder: opts.encoder || "auto",
+    encoder: opts.encoder,
     bg: opts.bg,
     bitrate: opts.bitrate,
     "no-audio": !!opts["no-audio"],
     "audio-bitrate": opts["audio-bitrate"],
-    width: num(opts.width, 480, "width"),
-    fps: num(opts.fps, 30, "fps"),
+    width: opts.width === undefined ? undefined : num(opts.width, 480, "width"),
+    fps: opts.fps === undefined ? undefined : num(opts.fps, 30, "fps"),
     sensitivity: opts.sensitivity === undefined ? undefined : num(opts.sensitivity, 100, "sensitivity"),
     smooth: opts.smooth === undefined ? undefined : num(opts.smooth, 40, "smooth"),
     bob: opts.bob !== undefined ? !!opts.bob : opts["no-bob"] ? false : undefined,
