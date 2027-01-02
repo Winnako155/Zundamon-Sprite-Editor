@@ -142,7 +142,11 @@ fi
 
 # 把 zip / tar.gz 解到临时目录，返回含 index.html 的那一层
 staging=""
-cleanup_staging() { [ -n "$staging" ] && rm -rf "$staging"; }
+cleanup_staging() {
+    if [ -n "$staging" ]; then
+        rm -rf "$staging"
+    fi
+}
 trap cleanup_staging EXIT
 
 pick_web_root() {
