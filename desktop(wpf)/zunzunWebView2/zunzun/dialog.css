@@ -1431,6 +1431,14 @@ button.settingsRow:hover{
     margin-left: auto;
     flex-shrink: 0;
 }
+/* 设置页分区底部的小字状态（项目文件的「上次自动保存」「上一次操作反馈」）
+   只放动态状态，说明文字一律收进标题右侧的 ? 弹窗里 */
+.settingsSectionFoot{
+    margin: 0 4px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--ui-text-dim);
+}
 .settingsFooter{
     width: 100%;
     max-width: 560px;
