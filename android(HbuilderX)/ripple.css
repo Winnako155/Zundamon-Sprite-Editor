@@ -45,6 +45,14 @@
     animation: zseRippleGrow 520ms cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
 }
 
+/* 被动结束（失焦 / 指针离开 / 窗口切走）时的短促渐隐：
+   JS 会先把生长动画停住，把当前透明度和 transform 尺寸一起冻在这一帧，
+   再加上这个类只过渡 opacity 到 0，过渡完才删节点；
+   180ms 与 ripple.js 里的 FADE_OUT_DURATION 对齐，别只改一边的说~ */
+.zseRippleWave.zseRippleFade{
+    transition: opacity 180ms ease-out;
+}
+
 @keyframes zseRippleGrow{
     0%{
         transform: translate(-50%, -50%) scale(0);
@@ -66,5 +74,6 @@
     .zseRippleWave{
         display: none !important;
         animation: none !important;
+        transition: none !important;
     }
 }

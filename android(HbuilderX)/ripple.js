@@ -7,8 +7,10 @@
    - 只监听 pointerdown / pointermove 这些被动事件（passive），
      不 preventDefault、不 stopPropagation、不抢指针捕获，
      所以立绘调整、蓝图节点那些拖拽操作完全不会被波纹拦住
-   - 鼠标连点、长按、触摸滑动 / 取消都会及时收掉波纹；
-     prefers-reduced-motion 开启时直接不创建波纹
+   - 鼠标连点、长按会及时收掉波纹；失焦、指针离开、窗口切走、
+     按住拖拽 / 滑动超过阈值都改成短促渐隐，不再瞬删；
+     只有 pointercancel / touchcancel 这种彻底作废的情况立刻清除~
+   - prefers-reduced-motion 开启时直接不创建波纹（也不玩渐隐）
    ============================================================ */
 (function () {
     'use strict';
@@ -37,7 +39,8 @@
 
     var MOVE_LIMIT = 10;          // 指针移动超过这个距离就当拖拽 / 滑动，直接收掉波纹
     var RIPPLE_DURATION = 520;    // 与 ripple.css 里 zseRippleGrow 的时长保持一致
-    var CLEANUP_GRACE = 160;      // animationend 万一没来的兜底清理延迟
+    var FADE_OUT_DURATION = 180;  // 被动结束后的渐隐时长，与 ripple.css 里 zseRippleFade 对齐~
+    var CLEANUP_GRACE = 160;      // animationend / transitionend 万一没来的兜底清理延迟
     var MAX_LIVE_RIPPLES = 12;    // 极端狂点时的保护上限，超过先把最早那层收掉
 
     var motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
@@ -165,6 +168,47 @@
         if (idx >= 0) { liveRipples.splice(idx, 1); }
     }
 
+    // 被动结束（失焦 / 指针离开 / 窗口切走 / 同按钮连点顶掉上一发）时别瞬删：
+    // 先把当前这一帧的透明度冻住，再过渡到 0，过渡完才收节点，
+    // 看着就像波纹自己散掉一样，没那么生硬的说~
+    function fadeRipple(rec) {
+        if (!rec || rec.removed || rec.fading) { return; }
+        if (reducedMotion()) { removeRipple(rec); return; }
+        rec.fading = true;
+        if (rec.timer) {
+            clearTimeout(rec.timer);
+            rec.timer = 0;
+        }
+        var wave = rec.wave;
+        if (wave) {
+            var frozenOpacity = '';
+            var frozenTransform = '';
+            if (window.getComputedStyle) {
+                try {
+                    var waveStyle = window.getComputedStyle(wave);
+                    frozenOpacity = waveStyle.opacity;
+                    frozenTransform = waveStyle.transform;
+                } catch (e) { frozenOpacity = ''; frozenTransform = ''; }
+            }
+            // 关键点：停掉生长动画时要把 transform 也冻在当前这一帧！
+            // 不然会掉回 CSS 里的 scale(0)，波纹啪一下缩没，看着就像被瞬间删掉一样，
+            // 明明节点和透明度过渡都还在的说~
+            wave.style.animation = 'none';
+            if (frozenTransform && frozenTransform !== 'none') {
+                wave.style.transform = frozenTransform;
+            }
+            if (frozenOpacity !== '' && isFinite(parseFloat(frozenOpacity))) {
+                wave.style.opacity = frozenOpacity;
+            }
+            wave.classList.add('zseRippleFade');
+            // 强制一次回流，让浏览器把冻住的透明度和尺寸当成过渡起点~
+            void wave.offsetWidth;
+            wave.style.opacity = '0';
+        }
+        // 正常情况下 transitionend 就收尾了，这里只兜底过渡没触发（或被动画取消打断）的情况~
+        rec.timer = setTimeout(function () { removeRipple(rec); }, FADE_OUT_DURATION + CLEANUP_GRACE);
+    }
+
     function spawnRipple(host, clientX, clientY) {
         var rect = host.getBoundingClientRect();
         if (!rect || rect.width <= 0 || rect.height <= 0) { return null; }
@@ -214,10 +258,21 @@
         wave.style.left = x + 'px';
         wave.style.top = y + 'px';
 
-        var rec = { layer: layer, wave: wave, timer: 0, removed: false };
-        var onEnd = function () { removeRipple(rec); };
+        var rec = { layer: layer, wave: wave, timer: 0, removed: false, fading: false, host: host };
+        var onEnd = function () {
+            // 开始淡出后我们把生长动画停掉了，这时候的 animationend / cancel 不算数，
+            // 交给过渡结束和兜底定时器收尾，别把渐隐截断成瞬删~
+            if (rec.fading) { return; }
+            removeRipple(rec);
+        };
+        var onFaded = function (ev) {
+            if (!rec.fading) { return; }
+            if (ev && ev.propertyName && ev.propertyName !== 'opacity') { return; }
+            removeRipple(rec);
+        };
         wave.addEventListener('animationend', onEnd);
         wave.addEventListener('animationcancel', onEnd);
+        wave.addEventListener('transitionend', onFaded);
         layer.appendChild(wave);
 
         // 每次点击只建「裁剪层 + 波纹圆」两个小节点，动画结束或兜底定时器到点就一起清掉~
@@ -229,15 +284,28 @@
         return rec;
     }
 
+    // 把一个宿主上还在播的波纹都改成渐隐：失焦、同按钮连点时用~
+    function fadeHostRipples(host) {
+        if (!host) { return; }
+        // 先拷一份再遍历：淡出过程里 liveRipples 会增删，直接遍历容易漏~
+        var list = liveRipples.slice();
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].host === host) { fadeRipple(list[i]); }
+        }
+    }
+
     // ---------- 按下 / 移动 / 抬起：每根指针一条记录 ----------
     function startPress(key, target, clientX, clientY) {
         if (reducedMotion()) { return; }
         var host = findHost(target);
         if (!host) { return; }
-        if (pressMap[key]) { endPress(key, true); }
+        if (pressMap[key]) { fadePress(key); }
+        // 同一个按钮连点时，把上一发还在播的波纹先淡掉，
+        // 免得越叠越多攒出一堆半截残影~
+        fadeHostRipples(host);
         var rec = spawnRipple(host, clientX, clientY);
         if (!rec) { return; }
-        pressMap[key] = { ripple: rec, startX: clientX, startY: clientY };
+        pressMap[key] = { ripple: rec, startX: clientX, startY: clientY, host: host };
     }
 
     function movePress(key, clientX, clientY) {
@@ -245,9 +313,10 @@
         if (!press) { return; }
         var dx = clientX - press.startX;
         var dy = clientY - press.startY;
-        // 触摸滑动列表、按住拖拽时超过阈值就直接收掉当前波纹，不留半截~
+        // 触摸滑动列表、按住拖拽超过阈值时也算被动结束，走短促渐隐，
+        // 别在按钮外面猛地闪没了；真正作废的情况才在 cancel 里立即清~
         if (dx * dx + dy * dy > MOVE_LIMIT * MOVE_LIMIT) {
-            endPress(key, true);
+            fadePress(key);
         }
     }
 
@@ -258,12 +327,34 @@
         if (removeNow && press.ripple) { removeRipple(press.ripple); }
     }
 
-    function cancelAllPresses() {
+    // 指针离开宿主 / 拖拽超过阈值都算被动结束，改走渐隐而不是删掉；
+    // 记录先摘掉，防止后面的 pointerout / pointerup 再对它做二次收尾~
+    function fadePress(key) {
+        var press = pressMap[key];
+        if (!press) { return; }
+        delete pressMap[key];
+        if (press.ripple) { fadeRipple(press.ripple); }
+    }
+
+    // 切窗口 / 系统失焦：按住记录清空，场上波纹统一淡出，
+    // 免得鼠标在窗口外松开留下一堆不动弹的残影~
+    function fadeAllRipples() {
         var keys = [];
         for (var key in pressMap) {
             if (Object.prototype.hasOwnProperty.call(pressMap, key)) { keys.push(key); }
         }
-        for (var i = 0; i < keys.length; i++) { endPress(keys[i], true); }
+        for (var i = 0; i < keys.length; i++) {
+            delete pressMap[keys[i]];
+        }
+        var list = liveRipples.slice();
+        for (var j = 0; j < list.length; j++) {
+            fadeRipple(list[j]);
+        }
+    }
+
+    function isSameHost(host, node) {
+        if (!host || !node) { return false; }
+        return node === host || !!(host.contains && host.contains(node));
     }
 
     function bindPointerEvents() {
@@ -283,6 +374,15 @@
         };
         document.addEventListener('pointerup', onEnd, { passive: true, capture: true });
         document.addEventListener('pointercancel', onEnd, { passive: true, capture: true });
+
+        // 按住期间指针移出按钮（但还没到拖拽阈值）算被动结束，慢慢淡掉就好；
+        // 在按钮内部子元素之间挪来挪去不算离开~
+        document.addEventListener('pointerout', function (ev) {
+            var press = pressMap['p' + ev.pointerId];
+            if (!press || !press.host) { return; }
+            if (isSameHost(press.host, ev.relatedTarget)) { return; }
+            fadePress('p' + ev.pointerId);
+        }, { passive: true, capture: true });
     }
 
     // 老内核没有 PointerEvent 时退回 touch + mouse 两套被动监听
@@ -327,6 +427,14 @@
         document.addEventListener('mouseup', function () {
             endPress('mouse', false);
         }, { passive: true, capture: true });
+
+        // 老内核没有 pointerout，用 mouseout 兜底判断鼠标是不是真离开按钮了~
+        document.addEventListener('mouseout', function (ev) {
+            var press = pressMap.mouse;
+            if (!press || !press.host) { return; }
+            if (isSameHost(press.host, ev.relatedTarget)) { return; }
+            fadePress('mouse');
+        }, { passive: true, capture: true });
     }
 
     if (window.PointerEvent) {
@@ -334,6 +442,14 @@
     } else {
         bindFallbackEvents();
     }
-    // 切窗口 / 失焦时把按住中的波纹收掉，避免鼠标在窗口外松开留下残留~
-    window.addEventListener('blur', cancelAllPresses);
+    // 按钮失焦时把它的波纹短促淡掉，快速切换焦点也不会攒下一堆残影；
+    // 焦点只是在同一个宿主内部挪（比如子元素之间）就不打断~
+    document.addEventListener('focusout', function (ev) {
+        var host = closest(ev.target, HOST_SELECTOR);
+        if (!host) { return; }
+        if (isSameHost(host, ev.relatedTarget)) { return; }
+        fadeHostRipples(host);
+    }, { passive: true, capture: true });
+    // 窗口失焦 / 切走同样走渐隐收尾~
+    window.addEventListener('blur', fadeAllRipples);
 })();
