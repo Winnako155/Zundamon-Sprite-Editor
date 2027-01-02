@@ -1,17 +1,20 @@
+/* 底部弹层动效（选择立绘 / 设置 / 立绘调整共用）：
+   用 translate3d 直接走合成层，避免动画起头临时提层的抖动；
+   时长和曲线在 decideView.js 的 zseSheetMotion 里统一管，这里只管关键帧的说~ */
 @keyframes decideView_show {
     0% {
-        transform: translateY(100%);
+        transform: translate3d(0, 100%, 0);
     }
     100% {
-        transform: translateY(0);
+        transform: translate3d(0, 0, 0);
     }
 }
 @keyframes decideView_hide {
     0% {
-        transform: translateY(0);
+        transform: translate3d(0, 0, 0);
     }
     100% {
-        transform: translateY(100%);
+        transform: translate3d(0, 100%, 0);
     }
 }
 @keyframes backGround_show {
@@ -56,6 +59,9 @@
     background-color: rgba(0, 0, 0, 0.5);
     z-index: 1000;
     display: none;
+    /* 收起时默认透明：动画播完清掉 animation 也保持隐藏，不会闪一下遮罩~
+       选择立绘页收起后不切 display:none，靠这个透明度 + 面板的 translateY(100%) 躲在屏幕外 */
+    opacity: 0;
 }
 #decideView, .decideViewSheet{
     position: fixed;
@@ -66,6 +72,8 @@
     box-shadow: 0 -10px 10px rgba(0, 0, 0, 0.1);
     border-radius: 8px 8px 0 0;
     display: none;
+    /* 默认停在屏幕下方；选择立绘页收起后保留布局停在这里，下次进场直接滑上来省一次重排的说~ */
+    transform: translateY(100%);
 
     flex-direction: column;
     align-items: center;

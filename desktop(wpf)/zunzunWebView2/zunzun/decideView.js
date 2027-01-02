@@ -1,21 +1,88 @@
 let decideView_backGround = document.querySelector("#decideView_backGround");
 let decideView = document.getElementById("decideView");
 let decideView_itemList = document.getElementById("decideView_itemList");
+
+//========== 底部弹层共用动效（选择立绘 / 设置 / 立绘调整） ==========
+// 原来 0.5s 的曲线前段冲得太急，再叠上一次性渲染整页卡片，看着就一顿一顿；
+// 这里把进场放慢到 0.62s、换成收尾更柔的缓动，收起保持利落 0.42s 的说~
+// 三个页面都走这一套，想统一调速只改这几行，别去动居中弹窗的 showDialog / hideDialog~
+var ZSE_SHEET_SHOW_MS = 620;
+var ZSE_SHEET_HIDE_MS = 420;
+var ZSE_SHEET_SHOW_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
+var ZSE_SHEET_HIDE_EASE = "cubic-bezier(0.4, 0, 0.2, 1)";
+var zseSheetAnimTimer = 0;
+var zseSheetAnimRestore = [];
+// 动画期间临时给几处元素补合成层提示、关掉顶栏毛玻璃，播完立刻还原~
+// 这里直接改对应元素的内联样式，不挂 class：class 一变会把整棵子树重新算样式，
+// 主视图下面还压着一堆面板，动它反而比动画本身还贵的说~
+function zseClearSheetAnimating(){
+    if(zseSheetAnimTimer){ clearTimeout(zseSheetAnimTimer); zseSheetAnimTimer = 0; }
+    for(var i = 0; i < zseSheetAnimRestore.length; i++){
+        zseSheetAnimRestore[i]();
+    }
+    zseSheetAnimRestore = [];
+}
+function zseMarkSheetAnimating(ms, view, bg){
+    zseClearSheetAnimating();
+    function hint(el, prop, value){
+        if(!el){ return; }
+        var old = el.style[prop];
+        el.style[prop] = value;
+        zseSheetAnimRestore.push(function(){ el.style[prop] = old; });
+    }
+    hint(view, "willChange", "transform");
+    hint(bg, "willChange", "opacity");
+    hint(document.getElementById("mainView"), "willChange", "transform");
+    hint(document.getElementById("topBar"), "backdropFilter", "none");
+    zseSheetAnimTimer = setTimeout(zseClearSheetAnimating, ms + 40);
+}
+window.zseSheetMotion = {
+    SHOW_MS: ZSE_SHEET_SHOW_MS,
+    HIDE_MS: ZSE_SHEET_HIDE_MS,
+    SHOW_EASE: ZSE_SHEET_SHOW_EASE,
+    HIDE_EASE: ZSE_SHEET_HIDE_EASE,
+    markAnimating: zseMarkSheetAnimating,
+    // 只负责套上关键帧；要不要先清旧动画再强制回流由调用方决定~
+    playShow: function(view, bg){
+        view.style.animation = "decideView_show " + ZSE_SHEET_SHOW_MS + "ms forwards " + ZSE_SHEET_SHOW_EASE;
+        if(bg){ bg.style.animation = "backGround_show " + ZSE_SHEET_SHOW_MS + "ms forwards " + ZSE_SHEET_SHOW_EASE; }
+        zseMarkSheetAnimating(ZSE_SHEET_SHOW_MS, view, bg);
+    },
+    playHide: function(view, bg){
+        view.style.animation = "decideView_hide " + ZSE_SHEET_HIDE_MS + "ms forwards " + ZSE_SHEET_HIDE_EASE;
+        if(bg){ bg.style.animation = "backGround_hide " + ZSE_SHEET_HIDE_MS + "ms forwards " + ZSE_SHEET_HIDE_EASE; }
+        zseMarkSheetAnimating(ZSE_SHEET_HIDE_MS, view, bg);
+    }
+};
+
+var decideViewHideTimer = 0;
 function showDecideView(){
+    if(decideViewHideTimer){ clearTimeout(decideViewHideTimer); decideViewHideTimer = 0; }
     decideView_backGround.style.display = "block";
-    decideView.style.display = "flex"; 
-    decideView.style.animation = "decideView_show 0.5s forwards cubic-bezier(0.00, 0.74, 0.01, 1.00)";
-    decideView_backGround.style.animation = "backGround_show 0.5s forwards cubic-bezier(0.00, 0.74, 0.01, 1.00)";
-    mainView.style.animation = "body_show 0.5s forwards cubic-bezier(0.00, 0.74, 0.01, 1.00)";
+    decideView.style.display = "flex";
+    // 上次收起后只是躲在屏幕外，这里把交互和辅助技术重新放开~
+    decideView.removeAttribute("inert");
+    decideView.removeAttribute("aria-hidden");
+    decideView_backGround.style.pointerEvents = "";
+    // 收起动画叫 decideView_hide、进场叫 decideView_show，名字不一样直接套上就能重播；
+    // 这里不再强制回流，23 张卡片的布局一直留着，一来一回都省一次重排的说~
+    window.zseSheetMotion.playShow(decideView, decideView_backGround);
+    mainView.style.animation = "body_show " + ZSE_SHEET_SHOW_MS + "ms forwards " + ZSE_SHEET_SHOW_EASE;
 }
 function hideDecideView(){
-    decideView.style.animation = "decideView_hide 0.5s forwards cubic-bezier(0.25, 0.10, 0.25, 1.00)";
-    decideView_backGround.style.animation = "backGround_hide 0.5s forwards cubic-bezier(0.25, 0.10, 0.25, 1.00)";
-    mainView.style.animation = "body_hide 0.5s forwards cubic-bezier(0.25, 0.10, 0.25, 1.00)";
-    setTimeout(() => {
-        decideView_backGround.style.display = "none";
-        decideView.style.display = "none";
-    }, 500);
+    if(decideViewHideTimer){ clearTimeout(decideViewHideTimer); }
+    window.zseSheetMotion.playHide(decideView, decideView_backGround);
+    mainView.style.animation = "body_hide " + ZSE_SHEET_HIDE_MS + "ms forwards " + ZSE_SHEET_HIDE_EASE;
+    decideViewHideTimer = setTimeout(function(){
+        decideViewHideTimer = 0;
+        // 收起后不切 display:none：保留卡片布局停在下方，遮罩先断掉点击、面板挂上 inert，
+        // 动画清掉后由 CSS 的基础状态继续藏好，下次进场不用把 23 张卡片重新排一遍~
+        decideView_backGround.style.pointerEvents = "none";
+        decideView.setAttribute("inert", "");
+        decideView.setAttribute("aria-hidden", "true");
+        decideView.style.animation = "";
+        decideView_backGround.style.animation = "";
+    }, ZSE_SHEET_HIDE_MS);
 }
 
 if (typeof zsePreviewMode !== "undefined" && zsePreviewMode) {
@@ -147,15 +214,21 @@ addItem("res/Kotoba Akane/ico.png","琴叶茜","res/js/Kotoba Akane.js","KotobaA
 addItem("res/noyaZundamon/ico.png","noya俊达萌","res/js/noyaZundamon.js","noyaZundamon","俊达萌","のや");
 addItem("res/sozai/ico.png","雨衣","res/js/sozai.js","sozai","雨衣","坂本アヒル");
 
-
+// 首屏选择页先画出来，卡片等开场动画播完再摆：别和进场动画抢同一帧~
+// 等启动遮罩淡出的时候卡片和缩略图早就摆好了，用户看不到这个过程的说~
+scheduleDecideViewInitialRender();
 
 function addItem(img,name,jsPath,actorKey,character,painter){
     let item = document.createElement("div");
     item.classList.add("decideView_item");
     //不用「id=" + 名字」再 querySelector("#" + 名字) 去找了：
     //名字里带空格、括号、# 之类的字符时 CSS 选择器会直接失效，中文名字虽然能用但也不稳~
-    item.innerHTML = '<div class="item"><img src="' + img + '" alt=""><p></p></div>';
+    // 卡片先在内存里搭好，不马上插进列表也不急着给 img 设 src：
+    // 23 张卡片 + 23 张图一口气上屏，进场第一帧直接就被布局和解码堵死了~
+    item.innerHTML = '<div class="item"><img alt="" decoding="async" loading="lazy" draggable="false"><p></p></div>';
     item.querySelector(".item p").textContent = name;
+    // 缩略图地址先挂在 data-src 上，等分帧加载器轮到它才真正设 src~
+    if(img){ item.querySelector(".item img").setAttribute("data-src", img); }
     //图标留作介绍界面的备用图；人物和画师只用于选立绘界面的分组
     var info = { name: name, jsPath: jsPath, icon: img, character: character || name, painter: painter || "" };
     // 原始的名字单独留一份，用户后来在调整页改名时只改显示名，不动这份内置数据~
@@ -180,8 +253,43 @@ function addItem(img,name,jsPath,actorKey,character,painter){
         }
         switchActor(displayName, jsPath, actorKey);
     });
-    decideView_itemList.appendChild(item);
-    
+}
+
+//========== 卡片分帧上屏 + 缩略图懒加载 ==========
+// 23 张卡片一次插进列表，会让进场那一帧同时扛布局、绘制和 23 张 PNG 解码；
+// 首屏等进场动画播完再摆卡片，缩略图再按每帧 5 张慢慢给，别抢动画帧的说~
+var DECIDE_VIEW_ICON_BATCH = 5;
+var decideViewIconQueue = [];
+var decideViewIconTimer = 0;
+var decideViewListReady = false;
+function pumpDecideViewIcons(){
+    if(decideViewIconTimer || !decideViewIconQueue.length){ return; }
+    var raf = window.requestAnimationFrame || function(fn){ return setTimeout(fn, 16); };
+    decideViewIconTimer = raf(function(){
+        decideViewIconTimer = 0;
+        for(var i = 0; i < DECIDE_VIEW_ICON_BATCH && decideViewIconQueue.length; i++){
+            var img = decideViewIconQueue.shift();
+            if(!img || !img.parentNode){ continue; }
+            // 自定义立绘可能已经自己换过图，这里就别再拿旧地址盖回去了~
+            if(img.hasAttribute("src")){ img.removeAttribute("data-src"); continue; }
+            var src = img.getAttribute("data-src");
+            img.removeAttribute("data-src");
+            if(src){ img.setAttribute("src", src); }
+        }
+        if(decideViewIconQueue.length){ pumpDecideViewIcons(); }
+    });
+}
+function queueDecideViewIcons(){
+    decideViewIconQueue = [];
+    var imgs = decideView_itemList.querySelectorAll("img[data-src]");
+    for(var i = 0; i < imgs.length; i++){ decideViewIconQueue.push(imgs[i]); }
+    pumpDecideViewIcons();
+}
+// 首屏渲染排在开场动画之后：启动遮罩还在盖着，不差这一下，动画帧里就干干净净了~
+function scheduleDecideViewInitialRender(){
+    setTimeout(function(){
+        if(!decideViewListReady && !decideView_itemList.childNodes.length){ renderDecideViewItemList(); }
+    }, ZSE_SHEET_SHOW_MS + 80);
 }
 
 // 查一个立绘当前该显示的名字：改过名就用改后的，没改过用登记的原名~
@@ -234,42 +342,47 @@ window.setActorDisplayName = setActorDisplayName;
 
 //按当前排列方式重建立绘列表：无 = 原顺序，其余按人物/画师分组并显示分组标题
 function renderDecideViewItemList(){
-    decideView_itemList.innerHTML = "";
+    decideViewListReady = true;
+    // 先在文档片段里把结构拼好，最后一次性换进列表，只触发一次布局的说~
+    var frag = document.createDocumentFragment();
     decideView_itemList.classList.toggle("isGrouped", decideViewSortMode !== "none");
     if(decideViewSortMode === "none"){
         for(var i = 0; i < decideViewItemEntries.length; i++){
-            decideView_itemList.appendChild(decideViewItemEntries[i].item);
+            frag.appendChild(decideViewItemEntries[i].item);
         }
-        return;
-    }
-    //按人物或画师聚合，分组顺序跟随列表里第一次出现的顺序
-    var groups = [], groupIndex = {};
-    for(var j = 0; j < decideViewItemEntries.length; j++){
-        var entry = decideViewItemEntries[j];
-        var title = (decideViewSortMode === "character")
-            ? (entry.info.character || entry.info.name)
-            : (entry.info.painter || "未知画师");
-        if(!groupIndex[title]){
-            groupIndex[title] = { title: title, entries: [] };
-            groups.push(groupIndex[title]);
+    } else {
+        //按人物或画师聚合，分组顺序跟随列表里第一次出现的顺序
+        var groups = [], groupIndex = {};
+        for(var j = 0; j < decideViewItemEntries.length; j++){
+            var entry = decideViewItemEntries[j];
+            var title = (decideViewSortMode === "character")
+                ? (entry.info.character || entry.info.name)
+                : (entry.info.painter || "未知画师");
+            if(!groupIndex[title]){
+                groupIndex[title] = { title: title, entries: [] };
+                groups.push(groupIndex[title]);
+            }
+            groupIndex[title].entries.push(entry);
         }
-        groupIndex[title].entries.push(entry);
-    }
-    for(var g = 0; g < groups.length; g++){
-        var group = document.createElement("div");
-        group.className = "decideView_group";
-        var titleEl = document.createElement("p");
-        titleEl.className = "decideView_groupTitle";
-        titleEl.textContent = groups[g].title;
-        var itemsEl = document.createElement("div");
-        itemsEl.className = "decideView_groupItems";
-        for(var k = 0; k < groups[g].entries.length; k++){
-            itemsEl.appendChild(groups[g].entries[k].item);
+        for(var g = 0; g < groups.length; g++){
+            var group = document.createElement("div");
+            group.className = "decideView_group";
+            var titleEl = document.createElement("p");
+            titleEl.className = "decideView_groupTitle";
+            titleEl.textContent = groups[g].title;
+            var itemsEl = document.createElement("div");
+            itemsEl.className = "decideView_groupItems";
+            for(var k = 0; k < groups[g].entries.length; k++){
+                itemsEl.appendChild(groups[g].entries[k].item);
+            }
+            group.appendChild(titleEl);
+            group.appendChild(itemsEl);
+            frag.appendChild(group);
         }
-        group.appendChild(titleEl);
-        group.appendChild(itemsEl);
-        decideView_itemList.appendChild(group);
     }
+    decideView_itemList.textContent = "";
+    decideView_itemList.appendChild(frag);
+    queueDecideViewIcons();
 }
 
 //切换排列方式：更新按钮选中态并重建列表

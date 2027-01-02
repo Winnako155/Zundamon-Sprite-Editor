@@ -1820,8 +1820,12 @@
         view.style.animation = "none";
         bg.style.animation = "none";
         void view.offsetWidth;
-        view.style.animation = "decideView_show 0.5s forwards cubic-bezier(0.00, 0.74, 0.01, 1.00)";
-        bg.style.animation = "backGround_show 0.5s forwards cubic-bezier(0.00, 0.74, 0.01, 1.00)";
+        if (typeof window.zseSheetMotion === "object" && window.zseSheetMotion) {
+            window.zseSheetMotion.playShow(view, bg);
+        } else {
+            view.style.animation = "decideView_show 620ms forwards cubic-bezier(0.22, 1, 0.36, 1)";
+            bg.style.animation = "backGround_show 620ms forwards cubic-bezier(0.22, 1, 0.36, 1)";
+        }
         schedulePreviewDraw();
     }
 
@@ -1835,15 +1839,20 @@
         if (window.zseMutexEditor && typeof window.zseMutexEditor.close === "function") {
             window.zseMutexEditor.close();
         }
-        view.style.animation = "decideView_hide 0.5s forwards cubic-bezier(0.25, 0.10, 0.25, 1.00)";
-        bg.style.animation = "backGround_hide 0.5s forwards cubic-bezier(0.25, 0.10, 0.25, 1.00)";
+        if (typeof window.zseSheetMotion === "object" && window.zseSheetMotion) {
+            window.zseSheetMotion.playHide(view, bg);
+        } else {
+            view.style.animation = "decideView_hide 420ms forwards cubic-bezier(0.4, 0, 0.2, 1)";
+            bg.style.animation = "backGround_hide 420ms forwards cubic-bezier(0.4, 0, 0.2, 1)";
+        }
+        var hideMs = (window.zseSheetMotion && window.zseSheetMotion.HIDE_MS) || 420;
         adjustHideTimer = setTimeout(function () {
             adjustHideTimer = 0;
             bg.style.display = "none";
             view.style.display = "none";
             bg.style.animation = "";
             view.style.animation = "";
-        }, 500);
+        }, hideMs);
     }
 
     function cancelAdjustPage() {
