@@ -337,6 +337,23 @@
         else if (media.addListener) { media.addListener(onSystemThemeChange); }
     }
 
+    // 开机就把设置页里的动态值刷成实际的：不然没打开过设置页时，语言那行还留着
+    // index.html 里写死的「跟随系统」，英文 / 日文界面会显示成中文，跟语言选择面板
+    // 里的当前项对不上。主题开关要等 theme.js 挂上 window.zseTheme 才好读，没有就先不动，
+    // 反正打开设置页时 settingsRefresh() 会再同步一遍~
+    function settingsBootRefresh() {
+        refreshLanguageValue();
+        if (window.zseTheme && typeof window.zseTheme.get === "function") {
+            refreshThemeSwitches();
+        }
+    }
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", settingsBootRefresh);
+    } else {
+        settingsBootRefresh();
+    }
+
     window.openSettingsView = openSettingsView;
     window.hideSettingsView = hideSettingsView;
     window.settingsRefresh = settingsRefresh;
