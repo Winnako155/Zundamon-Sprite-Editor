@@ -31,6 +31,12 @@
             ? window.zseCustomSprite : null;
     }
 
+    // 互斥规则存在独立的本机存储里（按 actorKey），分享打包时要一并带走
+    function mutexApi() {
+        return (window.zseMutexStore && typeof window.zseMutexStore === "object")
+            ? window.zseMutexStore : null;
+    }
+
     function packNow() {
         var d = new Date();
         var off = -d.getTimezoneOffset();
@@ -82,6 +88,16 @@
             // 软件私有配置：分组结构、单选互斥、元素变换、闭眼与嘴眼标记
             config: record.config || null
         };
+        // 互斥规则（用户在调整页写的联动逻辑）也属于软件私有部分，有就一并带走
+        var mutex = mutexApi();
+        var rule = (mutex && record.actorKey) ? mutex.getRule(record.actorKey) : null;
+        if (rule && typeof rule.source === "string") {
+            sprite.mutex = {
+                source: rule.source,
+                blueprint: rule.blueprint || null,
+                blueprintSource: rule.blueprintSource != null ? rule.blueprintSource : rule.source
+            };
+        }
         return {
             format: PACK_FORMAT,
             version: PACK_VERSION,
@@ -166,7 +182,9 @@
             canvasWidth: Number(sprite.canvasWidth) || 1000,
             canvasHeight: Number(sprite.canvasHeight) || 1000,
             layers: cleanedLayers,
-            config: sprite.config || null
+            config: sprite.config || null,
+            // 互斥规则原样带回，导入登记后再写回本机存储
+            mutex: sprite.mutex || null
         };
 
         // 配置交给自定义立绘模块做字段兜底；拿不到模块就原样保留，交给结构脚本兜底
@@ -206,16 +224,29 @@
         });
     }
 
-    // 解析后走现有自定义立绘通道登记到本机（等价于导入 PSD 后点应用）
+    // 把一条已校验、归一化的立绘记录登记到本机（本地文件导入 / 远程拉取共用）。
+    // 等价于导入 PSD 后点应用；打包里带的互斥规则一并写回本机存储，没有就不动现有规则。
+    function importRecord(record) {
+        var api = customApi();
+        if (!api || typeof api.commitNew !== "function") {
+            throw new Error("自定义立绘模块没有加载，无法登记打包立绘。");
+        }
+        api.commitNew(record);
+        var mutex = mutexApi();
+        if (record.mutex && mutex && typeof mutex.saveRule === "function") {
+            return new Promise(function (resolve) {
+                mutex.saveRule(record.actorKey, record.mutex.source, {
+                    blueprint: record.mutex.blueprint || null,
+                    blueprintSource: record.mutex.blueprintSource
+                }, function () { resolve(record); });
+            });
+        }
+        return record;
+    }
+
+    // 解析后走现有自定义立绘通道登记到本机
     function importFile(file) {
-        return parseFile(file).then(function (record) {
-            var api = customApi();
-            if (!api || typeof api.commitNew !== "function") {
-                throw new Error("自定义立绘模块没有加载，无法登记打包立绘。");
-            }
-            api.commitNew(record);
-            return record;
-        });
+        return parseFile(file).then(importRecord);
     }
 
     // 绑定隐藏的文件选择框；脚本在 body 末尾执行，DOM 一般已就绪，否则等 DOMContentLoaded
@@ -246,6 +277,7 @@
         download: download,
         validate: validate,
         parseFile: parseFile,
+        importRecord: importRecord,
         importFile: importFile
     };
 
