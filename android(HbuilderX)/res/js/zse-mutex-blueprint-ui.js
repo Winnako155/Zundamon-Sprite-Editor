@@ -86,17 +86,24 @@
             + '<path d="M17.6 15.4l-2.5-.1.4-2.5"></path>'
             + '</svg><span class="zseMutexOrientText zseMutexCanvasBtnText"></span>';
         var orientText = orientBtn.querySelector(".zseMutexOrientText");
-        var zoomOutBtn = makeEl("button", "zseAdjustBtn zseMutexCanvasBtn zseMutexZoomBtn", "－");
+        // 缩放按钮平时显示原来的符号文字，全屏精简工具条里换成同风格的 SVG 图标~
+        var zoomOutBtn = makeEl("button", "zseAdjustBtn zseMutexCanvasBtn zseMutexZoomBtn");
         zoomOutBtn.type = "button";
         zoomOutBtn.title = "缩小画布";
         zoomOutBtn.setAttribute("aria-label", "缩小画布");
+        zoomOutBtn.innerHTML = '<svg class="zseMutexZoomIcon" viewBox="0 0 20 20" aria-hidden="true">'
+            + '<path d="M5 10h10"></path>'
+            + '</svg><span class="zseMutexZoomBtnText">－</span>';
         var zoomLabel = makeEl("button", "zseAdjustBtn zseMutexCanvasBtn zseMutexZoomLabel", "100%");
         zoomLabel.type = "button";
         zoomLabel.title = "点一下恢复 100%";
-        var zoomInBtn = makeEl("button", "zseAdjustBtn zseMutexCanvasBtn zseMutexZoomBtn", "＋");
+        var zoomInBtn = makeEl("button", "zseAdjustBtn zseMutexCanvasBtn zseMutexZoomBtn");
         zoomInBtn.type = "button";
         zoomInBtn.title = "放大画布";
         zoomInBtn.setAttribute("aria-label", "放大画布");
+        zoomInBtn.innerHTML = '<svg class="zseMutexZoomIcon" viewBox="0 0 20 20" aria-hidden="true">'
+            + '<path d="M5 10h10M10 5v10"></path>'
+            + '</svg><span class="zseMutexZoomBtnText">＋</span>';
         var tidyBtn = makeEl("button", "zseAdjustBtn zseMutexCanvasBtn");
         tidyBtn.type = "button";
         tidyBtn.title = "按连线层级自动排一下节点位置";
